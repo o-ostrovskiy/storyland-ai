@@ -73,10 +73,16 @@ DEMOTION_RUNS = {
 }
 
 
+SCREEN_DEMOTIONS = {name for name in DEMOTION_RUNS if name != "downgrade_ungrounded_match_types"}
+
+
 @pytest.mark.parametrize("name", sorted(DEMOTION_RUNS))
 def test_every_demotion_clears_the_book_hook(name):
     stop = DEMOTION_RUNS[name]()
     assert stop["match_type"] == "vibe", f"{name} did not demote the stop, so this test proves nothing"
+    if name in SCREEN_DEMOTIONS:
+        # The screen stops start as vibe, so match_type alone can't show a demotion ran.
+        assert stop["screen_claim"] == "filmed_here", f"{name} did not demote the stop, so this test proves nothing"
     assert stop["book_hook"] is None, f"{name} demoted the stop but kept its hook"
 
 
