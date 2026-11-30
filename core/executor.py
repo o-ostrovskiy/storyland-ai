@@ -2015,8 +2015,10 @@ class WorkflowExecutor:
             # ai-private#20 (MYS-660 on the expansion path): a new place whose
             # address names a DIFFERENT city on this trip is saved under that
             # city and left out of this event, which carries one parent_city
-            # (the SSE contract stays as it is). The reader sees it under the
-            # right city when the journey is next loaded.
+            # (the SSE contract stays as it is). Web never reloads a journey
+            # from /status and saves the on-screen itinerary, so the reader
+            # does not see a re-filed place: it is dropped from what they see,
+            # save and share. Sending it under its own city is a separate card.
             refiled: dict = {}
             if home_index is not None:
                 matched_city = source_cities[home_index].get("name", parent_city)
