@@ -82,6 +82,11 @@ _SEARCH_LIMIT = 7
 _DOMINANCE = 3.0
 # Caps: works pulled by location, and works returned.
 _MAX_LOCATION_ROWS = 500
+# The MCP server's row cap (K) per SPARQL call: one above the location
+# template's LIMIT, so that query never reaches it. A template with no LIMIT
+# (the details query: one row per author x ISBN x OLID) that comes back with
+# K rows was cut by the server, and is unavailable, never "found".
+_MCP_ROW_CAP = _MAX_LOCATION_ROWS + 1
 _MAX_WORKS = 60
 
 # "literary work": novels, plays, poems, short stories and their subclasses.
@@ -137,6 +142,8 @@ class WikidataSource(Protocol):
 
 class HttpWikidataSource:
     """``WikidataSource`` over the public entity-search API and query service."""
+
+    transport = "http"
 
     def __init__(self, client: Optional[httpx.AsyncClient] = None) -> None:
         self._client = client
@@ -208,7 +215,10 @@ _MCP_NO_DATA = "SPARQL query returned no data"
 
 
 def parse_mcp_search(text: str) -> list[dict[str, Any]]:
-    """``search_items`` text (``QID: label \u2014 description`` per line) as entity-search hits."""
+    """``search_items`` text (``QID: label \u2014 description`` per line) as entity-search hits.
+
+    Blank text is no hits. Non-blank text with no hit line is a ``WikidataError``.
+    """
     hits: list[dict[str, Any]] = []
     for line in text.splitlines():
         match = _MCP_SEARCH_LINE.fullmatch(line.strip())
@@ -216,6 +226,10 @@ def parse_mcp_search(text: str) -> list[dict[str, Any]]:
             continue
         qid, label, description = match.groups()
         hits.append({"id": qid, "label": label.strip(), "description": (description or "").strip()})
+    if not hits and text.strip():
+        # Text that holds no hit line is a changed or broken answer, not "no
+        # such place": the lookup must read it as unavailable, not not_found.
+        raise WikidataError("MCP search answer has no hit lines")
     return hits
 
 
@@ -276,9 +290,14 @@ class McpWikidataSource:
     The toolset is built with ``tool_filter=MCP_TOOLS``, and a call to any
     other name is refused before it reaches the server. The SPARQL it sends is
     the same fixed templates the HTTP source sends; the model never sees this
-    toolset. ``K`` (the server's row cap) is set to the location template's
-    LIMIT, so the server never cuts a template's answer shorter than HTTP would.
+    toolset. ``K`` (the server's row cap) is one above the location template's
+    LIMIT, so that query is never cut. A template with no LIMIT can still reach
+    the cap, and an answer of ``K`` rows raises ``WikidataError`` (the lookup
+    reads it as unavailable) rather than passing on a shorter answer than HTTP
+    would give.
     """
+
+    transport = "mcp"
 
     def __init__(self, toolset: Any = None) -> None:
         self._toolset = toolset
@@ -333,8 +352,12 @@ class McpWikidataSource:
         return parse_mcp_search(await self._call("search_items", {"query": name, "lang": "en"}))
 
     async def sparql(self, query: str) -> list[dict[str, Any]]:
-        text = await self._call("execute_sparql", {"sparql": query, "K": _MAX_LOCATION_ROWS})
-        return parse_mcp_table(text)
+        text = await self._call("execute_sparql", {"sparql": query, "K": _MCP_ROW_CAP})
+        rows = parse_mcp_table(text)
+        if len(rows) >= _MCP_ROW_CAP:
+            # Cut by the server: HTTP would have answered in full.
+            raise WikidataError(f"MCP SPARQL answer reached the row cap ({_MCP_ROW_CAP})")
+        return rows
 
 
 def make_wikidata_source(transport: str = "http") -> "WikidataSource":

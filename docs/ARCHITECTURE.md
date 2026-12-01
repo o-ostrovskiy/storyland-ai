@@ -1507,16 +1507,21 @@ query, with `isError` false.
    work titled with its own QID stays a literal, so `parse_works` still skips it. The "no data" sentence is an empty
    answer. Any other text that is not a table is a `WikidataError`, so the lookup fails open as `unavailable`,
    never as "no works here".
-3. `K` (the server's row cap) is set to the location template's `LIMIT` (500), so the server never cuts an answer
-   shorter than HTTP would. Every search hit is kept, because more same-name places can only make `pick_place` more
-   careful.
+3. `K` (the server's row cap) is 501, one above the location template's `LIMIT` (500), so that query is never cut.
+   The details template has no `LIMIT` (one row per author × ISBN-13 × ISBN-10 × Open Library id), so a big city's
+   answer can reach the cap. An answer of `K` rows is treated as cut: a `WikidataError`, so the lookup reads it as
+   `unavailable`, never as a shorter `found` than HTTP would give. Every search hit is kept, because more same-name
+   places can only make `pick_place` more careful. A search answer with text but no `QID: label` line is also a
+   `WikidataError`, never zero hits (which would read as `not_found`).
 4. The tools run with `tool_context=None`. The Wikidata nodes are plain code under no agent, and with no auth, no
    confirmation and no progress callback configured, `McpTool.run_async` never reads the context (checked on
    google-adk 2.12; the replay tests run the real parsing path but a fake toolset, so a bump that starts reading it
    shows up in the live eval run, not in CI).
 5. The transport is chosen per eval run: `run_place_to_book_eval.py --transport http|mcp` (default `http`) builds the
    source with `make_wikidata_source()` and hands it to `PlaceToBookResolver.with_variant(variant,
-   wikidata_source=...)`. Runs through MCP are named `<variant>-mcp`. The API keeps `HttpWikidataSource`, and
+   wikidata_source=...)`. Runs through MCP are named `<variant>-mcp`, and their cache key carries the same segment
+   (`cache_key(place, variant, transport)`), so an MCP run never serves an HTTP run's cached answer. The run closes the
+   source in a `finally`, so a failed run does not leak the MCP session. The API keeps `HttpWikidataSource`, and
    production stays on `search` (ADR #42).
 6. The MCP client comes from ADK's own `mcp` extra (`google-adk[db,mcp]`), so its version is the one ADK is tested
    against. It adds `mcp`, `mcp-types`, `httpx2`, `aiohttp` and `pyjwt` to the lock.

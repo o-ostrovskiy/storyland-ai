@@ -327,3 +327,24 @@ def test_run_label_names_the_mcp_runs_apart():
     assert run_label("wikidata", "mcp") == "wikidata-mcp"
     with pytest.raises(ValueError):
         run_label("both", "grpc")
+
+
+async def test_a_failed_run_still_closes_its_wikidata_source(monkeypatch):
+    """A run that raises after opening the MCP source must not leak its
+    session (ai#329 round 1)."""
+    from evaluation.tools import run_place_to_book_eval as tool
+
+    class Source:
+        closed = False
+
+        async def aclose(self):
+            Source.closed = True
+
+    async def failing_run(max_cases, register, output_dir, variant, transport, opened):
+        opened.append(Source())
+        raise RuntimeError("Langfuse went away mid-run")
+
+    monkeypatch.setattr(tool, "_run", failing_run)
+    with pytest.raises(RuntimeError):
+        await tool.run(1, False, "/tmp", variant="both", transport="mcp")
+    assert Source.closed

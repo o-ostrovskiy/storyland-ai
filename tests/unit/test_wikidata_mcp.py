@@ -73,8 +73,12 @@ def _replaying(place: str) -> tuple[FakeToolset, list[FakeTool]]:
 
     def by_arguments(tool: str):
         def answer(args):
+            # K is compared on its own (test_every_sparql_sent_…): the
+            # recordings were made with K=500, the source now sends the cap.
+            sent = {k: v for k, v in args.items() if k != "K"}
             for call in recorded:
-                if call["tool"] == tool and call["arguments"] == args:
+                kept = {k: v for k, v in call["arguments"].items() if k != "K"}
+                if call["tool"] == tool and kept == sent:
                     return _answer(call["text"])
             raise AssertionError(f"unrecorded {tool} call: {args}")
 
@@ -119,8 +123,46 @@ async def test_every_sparql_sent_is_one_of_the_fixed_templates():
     assert sparql[0]["sparql"].startswith("SELECT ?item ?sitelinks ?coord WHERE {")
     assert sparql[1]["sparql"] == wd.works_by_location_query("Q1761")
     assert sparql[2]["sparql"].startswith("SELECT ?work ?workLabel ?authorLabel")
-    # The server's row cap never cuts a template shorter than its own LIMIT.
-    assert {call["K"] for call in sparql} == {wd._MAX_LOCATION_ROWS}
+    # The server's row cap sits above the location template's LIMIT, so that
+    # query is never cut; an answer that reaches it is refused (below).
+    assert {call["K"] for call in sparql} == {wd._MCP_ROW_CAP}
+    assert wd._MCP_ROW_CAP > wd._MAX_LOCATION_ROWS
+
+
+def _table(columns: list[str], rows: int) -> str:
+    """An execute_sparql table of ``rows`` rows, shaped like the server's."""
+    lines = [";" + ";".join(columns)]
+    for i in range(rows):
+        lines.append(f"{i};" + ";".join(f"Q{i + 1}" if c in ("work", "loc") else f"v{i}" for c in columns))
+    return "\n".join(lines) + "\n"
+
+
+async def test_an_answer_cut_at_the_row_cap_is_unavailable_not_found():
+    """The details template has no LIMIT. Over MCP a big city's answer can be
+    cut at K and would still read as found, losing works or identifiers
+    (ai#329 round 1, Codex P2). An answer of K rows is refused."""
+    columns = ["work", "workLabel", "authorLabel", "isbn13", "isbn10", "olid"]
+
+    def sparql(args):
+        query = args["sparql"]
+        if query.startswith("SELECT ?item"):
+            return _answer(";item;sitelinks;coord\n0;Q1761;239;Point(-6.26 53.35)\n")
+        if "?loc" in query:
+            return _answer(_table(["work", "loc"], 3))
+        return _answer(_table(columns, wd._MCP_ROW_CAP))
+
+    toolset = FakeToolset(
+        [FakeTool("search_items", _answer("Q1761: Dublin — capital of Ireland")), FakeTool("execute_sparql", sparql)]
+    )
+    lookup = await lookup_works_set_in(McpWikidataSource(toolset), "Dublin")
+    assert lookup.status == "unavailable"
+    assert "row cap" in lookup.reason
+
+
+async def test_an_answer_one_row_under_the_cap_is_kept():
+    toolset = FakeToolset([FakeTool("execute_sparql", _answer(_table(["work", "loc"], wd._MCP_ROW_CAP - 1)))])
+    rows = await McpWikidataSource(toolset).sparql(wd.works_by_location_query("Q1761"))
+    assert len(rows) == wd._MCP_ROW_CAP - 1
 
 
 # --- the allow-list -----------------------------------------------------------
@@ -174,6 +216,14 @@ async def test_a_broken_answer_is_unavailable(answer):
     assert lookup.status == "unavailable"
 
 
+async def test_a_search_answer_with_no_hit_lines_is_unavailable_not_not_found():
+    """Non-blank text that holds no ``QID: label`` line is a changed or broken
+    answer; reading it as zero hits would answer not_found (ai#329 round 1)."""
+    toolset = FakeToolset([FakeTool("search_items", _answer("Search backend error: upstream timed out"))])
+    lookup = await lookup_works_set_in(McpWikidataSource(toolset), "Dublin")
+    assert lookup.status == "unavailable"
+
+
 async def test_no_data_is_an_empty_answer_not_an_error():
     no_data = _answer("SPARQL query returned no data.\nRe-discover QIDs with search tools, then retry.")
     toolset = FakeToolset([FakeTool("search_items", _answer("")), FakeTool("execute_sparql", no_data)])
@@ -204,6 +254,16 @@ def test_search_lines_become_hits():
     dublin = next(h for h in hits if h["id"] == "Q1761")
     assert dublin == {"id": "Q1761", "label": "Dublin", "description": "capital and largest city of Ireland"}
     assert parse_mcp_search("not a hit\nQ0: nope\nQ5: human") == [{"id": "Q5", "label": "human", "description": ""}]
+
+
+@pytest.mark.parametrize("text", ["", "  \n"], ids=["empty", "blank"])
+def test_blank_search_text_is_no_hits(text):
+    assert parse_mcp_search(text) == []
+
+
+def test_search_text_with_no_hit_line_is_an_error():
+    with pytest.raises(WikidataError):
+        parse_mcp_search("No results.\nTry another query.")
 
 
 def test_a_table_becomes_binding_rows():

@@ -229,6 +229,24 @@ class TestVariantKeysAndDefault:
         keys = {cache_key("Dublin", v) for v in PLACE_TO_BOOK_VARIANTS}
         assert len(keys) == 3
 
+    def test_http_and_mcp_runs_of_a_variant_have_their_own_keys(self):
+        """A --transport mcp run must never serve the HTTP run's cached answer
+        for the same place and variant (ai#329 round 1, Codex P2)."""
+        for variant in ("wikidata", "both"):
+            assert cache_key("Dublin", variant) == cache_key("Dublin", variant, "http")
+            assert cache_key("Dublin", variant, "mcp") != cache_key("Dublin", variant, "http")
+            assert f":{variant}-mcp:" in cache_key("Dublin", variant, "mcp")
+        # search asks no Wikidata: one production key whatever the transport.
+        assert cache_key("Dublin", "search", "mcp") == cache_key("Dublin")
+
+    def test_the_resolver_keys_by_its_sources_transport(self):
+        from core.wikidata import McpWikidataSource
+
+        base = PlaceToBookResolver(model=object())
+        http = base.with_variant("both")
+        mcp = base.with_variant("both", wikidata_source=McpWikidataSource(toolset=object()))
+        assert (http.transport, mcp.transport) == ("http", "mcp")
+
     def test_resolver_defaults_to_search(self):
         assert PlaceToBookResolver(model=object()).variant == "search"
 

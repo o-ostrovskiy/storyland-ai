@@ -252,6 +252,20 @@ async def run(
     max_cases: Optional[int], register: bool, output_dir: str, variant: str = "search",
     transport: str = "http",
 ) -> Dict[str, Any]:
+    """Run the eval. A Wikidata source the run opens is closed however the run
+    ends, so a failed run never leaks the MCP session (ai#329 round 1)."""
+    opened: List[Any] = []
+    try:
+        return await _run(max_cases, register, output_dir, variant, transport, opened)
+    finally:
+        for source in opened:
+            await source.aclose()
+
+
+async def _run(
+    max_cases: Optional[int], register: bool, output_dir: str, variant: str,
+    transport: str, opened: List[Any],
+) -> Dict[str, Any]:
     config = load_config()
     configure_logging(level=config.log_level, enable_adk_debug=config.enable_adk_debug)
 
@@ -274,11 +288,11 @@ async def run(
     from api import dependencies
     await dependencies.initialize()
     resolver = dependencies.get_place_to_book_resolver()
-    source = None
     if variant != "search":
         # Same model, cache and Langfuse config; the cache key carries the
         # variant, so this run never writes into the production keys.
         source = make_wikidata_source(transport)
+        opened.append(source)
         resolver = resolver.with_variant(variant, wikidata_source=source)
     label = run_label(variant, transport)
 
@@ -382,8 +396,6 @@ async def run(
                 )
 
     langfuse.flush()
-    if source is not None:
-        await source.aclose()
 
     evaluated = [c for c in case_results if "pass" in c]
     passed = sum(1 for c in evaluated if c["pass"])
