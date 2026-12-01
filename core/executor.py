@@ -86,6 +86,7 @@ from .extraction import (
     audit_discovery_grounding,
     extract_itinerary_from_response,
     extract_expansion_from_state,
+    refile_expansion_places,
     extract_book_recommendations_from_state,
     filter_grounded_recommendations,
     validate_composer_envelope,
@@ -1998,23 +1999,39 @@ class WorkflowExecutor:
                     matched_city = city["name"]
                     break
 
-            # Merge new places into final_itinerary in session state
+            # Merge new places into final_itinerary in session state. The home
+            # city is the first one whose name matches; with no match the
+            # places go to the first city, as before.
             updated_itinerary = dict(itinerary)
-            updated_cities = []
-            merged = False
-            for city in updated_itinerary.get("cities", []):
-                city = dict(city)
-                if city.get("name", "").lower() == matched_city.lower():
-                    city["stops"] = list(city.get("stops", [])) + new_places
-                    merged = True
-                updated_cities.append(city)
-
-            if not merged and updated_cities:
-                updated_cities[0] = dict(updated_cities[0])
-                updated_cities[0]["stops"] = (
-                    list(updated_cities[0].get("stops", [])) + new_places
+            source_cities = list(updated_itinerary.get("cities", []))
+            home_index = next(
+                (
+                    i
+                    for i, city in enumerate(source_cities)
+                    if city.get("name", "").lower() == matched_city.lower()
+                ),
+                0 if source_cities else None,
+            )
+            # ai-private#20 (MYS-660 on the expansion path): a new place whose
+            # address names a DIFFERENT city on this trip is saved under that
+            # city and left out of this event, which carries one parent_city
+            # (the SSE contract stays as it is). Web never reloads a journey
+            # from /status and saves the on-screen itinerary, so the reader
+            # does not see a re-filed place: it is dropped from what they see,
+            # save and share. Sending it under its own city is a separate card.
+            refiled: dict = {}
+            if home_index is not None:
+                matched_city = source_cities[home_index].get("name", parent_city)
+                new_places, refiled = refile_expansion_places(
+                    source_cities, home_index, new_places
                 )
-                matched_city = updated_cities[0].get("name", parent_city)
+            updated_cities = []
+            for i, city in enumerate(source_cities):
+                city = dict(city)
+                added = (new_places if i == home_index else []) + refiled.get(i, [])
+                if added:
+                    city["stops"] = list(city.get("stops", [])) + added
+                updated_cities.append(city)
 
             updated_itinerary["cities"] = updated_cities
 
