@@ -422,10 +422,14 @@ class PlaceToBookResolver:
         self._langfuse_public_key = langfuse_public_key
         self._langfuse_host = langfuse_host
 
-    def with_variant(self, variant: str) -> "PlaceToBookResolver":
+    def with_variant(
+        self, variant: str, wikidata_source: Optional[WikidataSource] = None
+    ) -> "PlaceToBookResolver":
         """A resolver that shares this one's model, sessions, cache and
         Langfuse config but runs ``variant``. The cache key carries the
-        variant, so the copies never read each other's answers."""
+        variant, so the copies never read each other's answers.
+        ``wikidata_source`` swaps the Wikidata transport (the eval's
+        ``--transport mcp``); by default the copy keeps this one's."""
         return PlaceToBookResolver(
             self._model,
             session_service=self._session_service,
@@ -434,7 +438,7 @@ class PlaceToBookResolver:
             langfuse_public_key=self._langfuse_public_key,
             langfuse_host=self._langfuse_host,
             variant=variant,
-            wikidata_source=self._wikidata_source,
+            wikidata_source=wikidata_source or self._wikidata_source,
         )
 
     def close(self) -> None:

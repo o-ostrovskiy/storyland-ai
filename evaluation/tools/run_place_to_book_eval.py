@@ -35,6 +35,7 @@ from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # no
 
 from common.config import load_config
 from common.logging import configure_logging, get_logger
+from core.wikidata import make_wikidata_source
 
 try:
     from langfuse import Langfuse
@@ -235,8 +236,21 @@ def format_variant_cost(stats: Dict[str, Any]) -> str:
     return f"${stats['cost_usd']:.4f}"
 
 
+TRANSPORTS = ("http", "mcp")
+
+
+def run_label(variant: str, transport: str) -> str:
+    """The run's name part: ``search``, ``wikidata``, ``both``; ``-mcp`` when
+    a Wikidata variant went through the MCP server, so the table tells the
+    two transports apart. ``search`` never asks Wikidata, so it has none."""
+    if transport not in TRANSPORTS:
+        raise ValueError(f"unknown Wikidata transport {transport!r}")
+    return f"{variant}-mcp" if variant != "search" and transport == "mcp" else variant
+
+
 async def run(
-    max_cases: Optional[int], register: bool, output_dir: str, variant: str = "search"
+    max_cases: Optional[int], register: bool, output_dir: str, variant: str = "search",
+    transport: str = "http",
 ) -> Dict[str, Any]:
     config = load_config()
     configure_logging(level=config.log_level, enable_adk_debug=config.enable_adk_debug)
@@ -260,10 +274,13 @@ async def run(
     from api import dependencies
     await dependencies.initialize()
     resolver = dependencies.get_place_to_book_resolver()
+    source = None
     if variant != "search":
         # Same model, cache and Langfuse config; the cache key carries the
         # variant, so this run never writes into the production keys.
-        resolver = resolver.with_variant(variant)
+        source = make_wikidata_source(transport)
+        resolver = resolver.with_variant(variant, wikidata_source=source)
+    label = run_label(variant, transport)
 
     langfuse = Langfuse(
         secret_key=config.langfuse_secret_key,
@@ -275,12 +292,13 @@ async def run(
     if max_cases is not None:
         items = items[:max_cases]
 
-    run_name = f"p2b_eval_{variant}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_name = f"p2b_eval_{label}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     run_metadata = {
         "dataset_name": DATASET_NAME,
         "evaluation_type": "place_to_book_grounding",
         "model_under_test": config.model_name,
         "variant": variant,
+        "transport": transport if variant != "search" else None,
     }
     case_results: List[Dict[str, Any]] = []
 
@@ -364,6 +382,8 @@ async def run(
                 )
 
     langfuse.flush()
+    if source is not None:
+        await source.aclose()
 
     evaluated = [c for c in case_results if "pass" in c]
     passed = sum(1 for c in evaluated if c["pass"])
@@ -372,6 +392,7 @@ async def run(
         "run_name": run_name,
         "model_under_test": config.model_name,
         "variant": variant,
+        "transport": transport if variant != "search" else None,
         "timestamp": datetime.now().isoformat(),
         "total": len(case_results),
         "evaluated": len(evaluated),
@@ -382,7 +403,7 @@ async def run(
         "case_results": case_results,
     }
 
-    out_path = Path(output_dir) / f"place_to_book_{variant}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+    out_path = Path(output_dir) / f"place_to_book_{label}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
 
@@ -399,8 +420,8 @@ async def run(
     print("=" * 60)
     print(f"Result: {passed}/{len(evaluated)} PASS | Langfuse run: {run_name}")
     print(f"Metrics: {json.dumps(summary['metrics'])}")
-    print(f"Variant {variant}: {json.dumps(summary['variant_stats'])}")
-    print(f"Variant {variant} cost: {format_variant_cost(summary['variant_stats'])}")
+    print(f"Variant {label}: {json.dumps(summary['variant_stats'])}")
+    print(f"Variant {label} cost: {format_variant_cost(summary['variant_stats'])}")
     print(f"Results saved to {out_path}")
     summary["_results_path"] = str(out_path)
     return summary
@@ -426,11 +447,15 @@ def main():
         "--variant", choices=VARIANTS, default="search",
         help="Where candidates come from: search (production) · wikidata · both (ai-private#81)",
     )
+    parser.add_argument(
+        "--transport", choices=TRANSPORTS, default="http",
+        help="How a wikidata/both run reaches Wikidata: http (query.wikidata.org) · mcp (the Wikidata MCP server)",
+    )
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args()
     summary = asyncio.run(run(
         max_cases=args.max_cases, register=not args.no_register,
-        output_dir=args.output_dir, variant=args.variant,
+        output_dir=args.output_dir, variant=args.variant, transport=args.transport,
     ))
     path = summary.pop("_results_path", None)
     sys.exit(exit_with_verdict(summary, args.min_pass_rate, HARD_METRICS, results_path=path))

@@ -242,6 +242,16 @@ class TestVariantKeysAndDefault:
         assert both.variant == "both" and both._cache is base._cache
         assert both._wikidata_source is not None
 
+    def test_with_variant_can_swap_the_wikidata_transport(self):
+        from core.wikidata import McpWikidataSource
+
+        base = PlaceToBookResolver(model=object(), variant="both")
+        mcp = McpWikidataSource(toolset=object())
+        swapped = base.with_variant("wikidata", wikidata_source=mcp)
+        assert swapped._wikidata_source is mcp and swapped._cache is base._cache
+        # Without a swap the copy keeps the base's source.
+        assert base.with_variant("wikidata")._wikidata_source is base._wikidata_source
+
     def test_old_cached_answers_and_plain_candidates_still_validate(self):
         old = {
             "place": "Dublin", "query": "dublin", "found": True, "message": None,
