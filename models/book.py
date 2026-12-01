@@ -5,8 +5,10 @@ Contains models for book metadata from Google Books API and book context
 (setting, time period, themes).
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional, List
+
+from models.urls import https_only
 
 
 class BookMetadata(BaseModel):
@@ -29,6 +31,11 @@ class BookMetadata(BaseModel):
         description="Whether the book was found via Google Books API. False when search returned no results.",
     )
 
+    @field_validator("image_url", mode="before")
+    @classmethod
+    def _image_url_https_only(cls, value):
+        return https_only(value)
+
 
 class BookContext(BaseModel):
     """Book setting and context information"""
@@ -40,6 +47,13 @@ class BookContext(BaseModel):
         default=None, description="Historical era or time period of the story"
     )
     themes: List[str] = Field(description="Main themes of the book")
+    # Prompt v7 (2026-11-25): the names the itinerary page bolds wherever they
+    # appear (core/reading_highlights.py). Optional: older cached discovery
+    # and the local-atmosphere flow leave it empty.
+    main_characters: List[str] = Field(
+        default_factory=list,
+        description="Main characters (or, for non-fiction, main real people), as the book spells them",
+    )
     # Book identity (prompts v6). A web search can resolve a title to a
     # DIFFERENT work -- "dddd" by "ddd" came back as Inio Asano's "Dead Dead
     # Demon's Dededede Destruction", set in Tokyo -- and every later agent then
@@ -76,6 +90,11 @@ class BookRecommendation(BaseModel):
     recommendation_basis: Literal["destination", "themes", "author"] = Field(
         description="Primary reason for this recommendation: 'destination' (set in same place), 'themes' (similar mood/themes), or 'author' (same author)"
     )
+
+    @field_validator("image_url", mode="before")
+    @classmethod
+    def _image_url_https_only(cls, value):
+        return https_only(value)
 
 
 def _rec_min_results() -> int:
@@ -126,3 +145,9 @@ class BookInfo(BaseModel):
     image_url: Optional[str] = Field(
         default=None, description="Book cover image URL"
     )
+
+    @field_validator("image_url", mode="before")
+    @classmethod
+    def _image_url_https_only(cls, value):
+        return https_only(value)
+

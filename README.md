@@ -89,7 +89,7 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 - **Region Analyzer** - Groups cities by geographic proximity using LLM world knowledge
 - **Trip Composer** - Creates personalized itinerary based on user preferences
 - **Reader preferences** - `user:preferences` from session state go straight into the composer prompt (`core/prompts.py`); the separate reader-profile agent was removed in MYS-436
-- **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30)
+- **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30). Wikidata (`core/wikidata.py`, P840 "narrative location") is a second source behind a `variant` switch: `search` (production), `wikidata`, `both`; Wikidata candidates carry their work and place QIDs (ADR #42)
 - **Local Atmosphere Pipeline** - Single-phase researcher → formatter that finds nearby places (within ~80 km of the user) whose mood and aesthetic evoke the book, for readers who can't travel to the actual setting
 - **Expansion Pipeline** - On-demand researcher → formatter that adds 3-5 new places to an existing city when the user clicks a suggestion chip
 - **Book Recommendation Agent** - On-demand single agent that recommends 5 books based on the source book, destination cities, and themes (triggered by the "Find books like this" chip)
@@ -141,7 +141,7 @@ The service includes a FastAPI server with Server-Sent Events streaming for web/
 # Start the API server
 make run-api   # http://localhost:8080
 
-# Health check (always open — no secret required)
+# Health check (always open — no secret required). Answers {"status", "version"} only; it never names the model.
 curl http://localhost:8080/api/v1/health
 
 # Discover locations (phase 1) — streams progress events, returns regions
@@ -289,7 +289,8 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `SENTRY_ENABLE_LOGS` | Ship INFO+ logs to Sentry Logs (searchable/alertable). Kill switch — only takes effect when `SENTRY_DSN` is set. structlog error/critical become Sentry events, info/warning become Sentry logs, debug stays local (LLM prompts can appear there). | `true` |
 | `SENTRY_ENABLE_METRICS` | Emit Sentry metrics. Every non-debug structlog event is auto-counted as `log.events` `{event, level}`, making timeouts/cache-hits/failures chartable; new call sites can use `sentry_sdk.metrics` directly (examples in `api/sentry.py`). | `true` |
 | `SENTRY_TRACES_SAMPLE_RATE` | Sentry performance-tracing sample rate (0.0–1.0) | `0.0` |
-| `CORS_ORIGINS` | Allowed CORS origins for API (comma-separated) | `*` |
+| `CORS_ORIGINS` | Allowed CORS origins for the API (comma-separated). Unset or empty means no CORS at all: no browser calls this service (browser → gateway → AI service), so a cross-origin preflight gets no `Access-Control-Allow-Origin`. Prod sets `https://${DOMAIN_NAME}`. | unset (no CORS) |
+| `ENVIRONMENT` | `production` makes the service log JSON lines (`structlog` `JSONRenderer`); any other value logs coloured console text. Also the Sentry environment tag. | `local` |
 | `INTERNAL_API_SECRET` | Shared secret with the gateway service — when set, all itinerary endpoints require an `X-Internal-Secret` header with this value. The health endpoint (`/health`) is always open. Leaving it empty (standalone/dev use) also requires `REQUIRE_GATEWAY_SECRET=false`, otherwise the service refuses to start. | — |
 | `REQUIRE_GATEWAY_SECRET` | Fail-closed switch for gateway auth: when `true`, an empty `INTERNAL_API_SECRET` is a fatal boot error instead of an open service that trusts the forgeable `X-User-ID` header. Set `false` explicitly for standalone/dev use without a gateway (`.env.example` ships this opt-out). | `true` |
 
@@ -318,6 +319,7 @@ storyland-ai/
 │   ├── expansion_agent.py           # Researcher+formatter for place expansion chips
 │   ├── book_recommendation_agent.py # Researcher+formatter for "Find books like this" chip
 │   ├── place_to_book_agent.py        # Researcher+formatter for place→book reverse discovery
+│   ├── wikidata_nodes.py             # Wikidata lookup + evidence graph nodes for place→book (no model call)
 │   ├── region_analyzer_agent.py     # Geographic region grouping
 │   ├── orchestrator.py              # Two-phase + local-atmosphere + expansion + book-rec + place→book workflows
 │   ├── prompts.py                   # AgentPrompts dataclass + versioned loader

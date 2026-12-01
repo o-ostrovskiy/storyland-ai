@@ -1079,6 +1079,7 @@ Tech Radar's AI review (2026-07-09, MYS-401) flagged that `expand()`'s and `reco
 - **Bounded lock registry, eviction strictly before insertion (r4, re-owned r6).** `_session_locks` is an `OrderedDict`, not an unbounded `defaultdict`. `_get_session_lock` moves an entry to MRU on access and evicts least-recently-used, currently-unheld entries once the registry reaches `_SESSION_LOCK_REGISTRY_CAP` — never evicting a lock that's held or has a pending waiter, so a genuinely-overlapping second caller for the same `job_id` can never be handed a different `Lock` instance. r4's version ran eviction *after* inserting the new entry: usually harmless (a brand-new entry sorts last), but not structural — if every pre-existing entry happened to be held or waited-on at cap, the eviction loop would walk past all of them and delete the entry the same call had just created, handing the caller a `Lock` no longer in the registry. r6 reorders this: eviction now runs *before* the new entry is created, so it is never a candidate — the entry simply doesn't exist yet when eviction runs, independent of how many older entries are evictable. This is the fix Eng Lead review asked for after r5, framed as re-owning the guard rather than a sixth incremental patch (see PR discussion); no further hardening was layered onto this diff beyond it.
 - **Merge re-validation.** Before `expand()` persists the merged `FINAL_ITINERARY`, it now runs the merge through `validate_trip_itinerary` (the same `TripItinerary.model_validate` helper `core/extraction.py` already uses elsewhere). On failure, the merge is **not** persisted — `FINAL_ITINERARY` stays whatever it already was, so `/status` keeps re-serving the last-known-good result instead of a newly-degraded one — and the client gets a typed `MergeValidationError` instead of a silently-corrupted success.
 - **Word-boundary city match, hyphen-aware (r4).** `expand()`'s target-city scan uses `_matches_city_as_standalone_word(city_name, action_prompt, other_city_names)` — a regex word-boundary match that rejects a match only when the preceding word forms another trip city (not any capitalized word — r2). The boundary itself is plain `\w` adjacency, not `[\w-]` (r4): a hyphen already ends a word on its own, so a city immediately followed by a hyphenated compound ("Bath-based") is no longer misrouted to `cities[0]`. Moved to `core/extraction.py` (r4) so `_drop_suggestions_naming_removed_cities` (MYS-660) can call the exact same predicate `expand()` uses, instead of the plain substring test that used to let the two silently drift apart. Not a gazetteer; documented as a heuristic, tradeoffs included, in its own docstring.
+- **Addendum (2026-11-30, ai-private#20): the stop/city guard covers expansions.** Composition already re-files a stop whose address names a different city on the same trip (`reconcile_stop_city_grouping`, MYS-660). An expansion used to merge its 3-5 places into its one `parent_city` unchecked. `expand()` now runs each NEW place through `refile_expansion_places` (the same `_find_reconciliation_target` test: own-city evidence wins, case and accents ignored, country-checked, no address or an off-trip city stays put). A re-filed place is saved under its own city in `FINAL_ITINERARY` and left out of `ExpansionReady.places` and the `EXPANSIONS` history entry, because the event carries one `parent_city` and the SSE contract stays unchanged. The reader does not see a re-filed place: web never reloads a journey from `/status` and saves the itinerary on screen, so the place is dropped from what the reader sees, saves and shares (the card allows "dropped, re-filed"). Sending it under its own city would change the SSE contract and is a separate card. Only new places are checked, so no city can be emptied here. Every move logs `stop_city_mismatch_refiled` with `path="expansion"` (composition moves now carry `path="composition"`), so the rate can be read per path.
 
 ### Files Affected
 
@@ -1422,10 +1423,10 @@ The discovery user message read like a trip-planning order: "Discover travel loc
 - The `vibe` and `taste_context` clauses weigh places the research already tied to the book and never add one; "factual grounding always wins" stays.
 - The request reaches every discovery researcher. Under the ADK 2 graph (ADR #24) the user message reaches only `book_context_researcher`; the city, landmark and author researchers (the ones that skipped search) see only BookContext and their instruction. So `agents/prompts.py::book_facts_block` carries the same request, vibe and taste clauses, from one function (`discovery_request`) that `build_discovery_prompt` also returns. It lives in `agents/prompts.py`, which the discovery cache fingerprints.
 - `run_scheduled_eval.py` builds its message with the same function (it had a copy of the old text, so a prompt eval would have measured the old wording).
-- Labelled prompt version `v7` for evals; each agent's own instruction text in `v7.json` is byte-identical to v6. The discovery cache flips by itself (`core.prompts` is fingerprinted); `CURRENT_PROMPT_VERSION` is not bumped, so the place-to-book cache is untouched.
+- Labelled prompt version `v8` for evals; each agent's own instruction text in `v8.json` is byte-identical to v7. The discovery cache flips by itself (`core.prompts` is fingerprinted); `CURRENT_PROMPT_VERSION` is not bumped, so the place-to-book cache is untouched.
 
 ### Trade-offs
-The effect is measured by one paid eval run (pinned judge) against the v6 baseline; until then the change rests on the 11-04 sample. If grounding doesn't rise, the fallback on the card is an explicit query step built in code.
+The effect is measured by one paid eval run (pinned judge) against the v7 baseline; until then the change rests on the 11-04 sample. If grounding doesn't rise, the fallback on the card is an explicit query step built in code.
 
 ## 39. Cancel Cleanup Runs Shielded; a Reader Leaving Is Counted, Not Reported (2026-11-23)
 
@@ -1464,6 +1465,56 @@ Only `discover()` was cached. On mystoryland.ai on 2026-11-22, a first search fo
 - The guards after the model run on every hit, but the model output itself does not change. A fix that needs the model to answer differently (a prompt or schema change) flips the namespace instead.
 - If two first readers of an uncached book arrive at the same moment, both compose and both store, and the later write wins. The discovery cache accepts the same race.
 - The compose cache starts empty after the first deploy of this change, while the discovery cache keeps its entries. Sessions created by a discover before the deploy have no `discovery_cache_key`, so they compose fresh.
+
+## 41. Reading Highlights: Names by Code, One Fact by the Model (2026-11-25)
+
+### Context
+The itinerary page bolds up to two phrases per paragraph (storyland-web#814). Three live runs on prompt v7 asked the composer to pick them while it wrote: about half the picks were generic ("central hub", "visual splendor") even when the prompt banned them, and some were not in the text.
+
+### Decision
+Split the choice. `core/reading_highlights.py` bolds the book's known names in code: the title, the author (and surname) and the main characters (and their first or last names), which `book_context` now returns as `main_characters`. The composer adds at most one other phrase per field; it is kept only if it appears verbatim, holds a name or a number, and does not overlap. The step runs last in `extract_itinerary_from_response._finalize`, so a replayed compose-cache envelope gets it too, and the eval runner applies the same function. Main places are not bolded: a city name already sits in the heading above its overview.
+
+### Trade-offs
+- Known names are exact and free; a character missing from `main_characters` (older cached discovery, a thin search) is simply not bolded.
+- A first or last name alone ("Theo") is matched as a whole word; a character who shares a common word as a name would be bolded where the word appears capitalized.
+- The model's one pick can still be weak; the page and this step both drop it unless it holds a name or number.
+
+## 42. Wikidata Is a Second Place→Book Source Behind a Variant Switch; Production Stays on Search (2026-11-26)
+
+**Context.** `place_to_book` finds books for a place with one technique: a Gemini researcher running Google Search,
+then a formatter. Wikidata already states the fact in structured form (P840, narrative location, with a stable QID for
+every work and place). storyland-ai-private#81 asks for Wikidata as a second source and a measured comparison before
+anything changes for readers. Part 1 (ai#324) built the lookup (`core/wikidata.py`): fixed SPARQL templates filled only
+with validated QIDs, a name resolved only to one clear place, written works only, fail-open with a status.
+
+**Decision.**
+1. `create_place_to_book_workflow` takes a `variant`: `search` (unchanged graph, production), `wikidata`
+   (`START → wikidata_lookup → wikidata_evidence → formatter`, no researcher) or `both` (the researcher and
+   `wikidata_lookup` run side by side into a `JoinNode`, then `wikidata_evidence → formatter`). Running Wikidata beside
+   the researcher means it adds latency only when it is the slower branch (Dublin measured ~13 s on 2026-11-25).
+2. Both Wikidata nodes are plain code (`agents/wikidata_nodes.py`); neither calls a model. `wikidata_lookup` writes the
+   parsed `WikidataLookup` to `state["wikidata_lookup"]`. `wikidata_evidence` gives the formatter the researcher text
+   unchanged plus a fixed note and the records as a JSON data block (title and authors only, capped at 20). QIDs never
+   reach the model, so it cannot copy or invent one.
+3. The merge happens where it does today: the formatter keeps each book once. Code then labels the result
+   (`attach_receipts`): `search` when the title is grounded in the researcher text, `wikidata` with `work_qid` and
+   `place_qid` (the place the P840 statement names) when a record is the same book (title key, plus an author when both
+   name one). The grounding filter checks titles against the researcher text plus the records, so a title from neither
+   is still dropped. Under `wikidata` there is no researcher, so a lookup with no works (`empty`, `not_found`,
+   `unavailable`) leaves no evidence: every candidate is dropped and the answer is an unwritten "couldn't check", never
+   a found answer the grounding filter let through on empty evidence.
+4. The receipts live on `PlaceBookCandidateWithReceipts`, used only in `PlaceToBookResult`. The formatter's
+   `output_schema` stays `PlaceBookCandidate`. All three fields are optional and null under `search`, so
+   `/place-to-book` stays backward compatible and answers cached before this change still validate.
+5. Each non-search variant gets its own cache-key segment (`place2book:v2:<prompt>:<variant>:<place>`); the `search`
+   key is unchanged. `run_place_to_book_eval.py --variant` runs any of the three and records latency, search calls,
+   tokens, cost and the cases where Wikidata returned nothing. Tokens and search calls add up over every pipeline run
+   one `resolve()` makes (the no-book-search retry runs it twice), because latency covers the whole call.
+
+**Consequences.** Production behaviour is unchanged until Olga picks a default from the comparison table. A Wikidata
+outage leaves `both` on search alone. The card's MCP transport (the Wikidata project's MCP server as a second
+`WikidataSource`) and reusing the gateway's place QID (services#210) come in Part 3; the HTTP source stays the
+transport here.
 
 ## Summary: Key Architectural Patterns
 
@@ -1505,5 +1556,6 @@ Only `discover()` was cached. On mystoryland.ai on 2026-11-22, a first search fo
 | **Book-identity guard (ADR #35)** | A title the search resolves to a different work stops with BookNotFound ("did you mean …?") instead of a trip for that other book | Runs after the full discovery graph; trusts the model's label (fails open when silent) |
 | **Screen prompts as an overlay (ADR #36)** | A film or series journey gets its own instructions on the same graph; a book journey does not move by a byte | Overlay edits re-key film entries only; a book version bump also changes the film text the overlay does not replace |
 | **Compose cache (ADR #40)** | A reader who opens a book the site offers gets the first journey without a composer call; every guard still runs on the replayed envelope | The same journey for every reader of that book for the TTL; one more on-disk store |
+| **Reading highlights (ADR #41)** | Bolded names are exact and cost nothing; the model adds one checked fact per field | Bolds only names discovery returned; a first name shared with a common word can over-bold |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.

@@ -43,6 +43,16 @@ This creates the Langfuse datasets:
   them (*Piranesi*, *Project Hail Mary*) are **fictional/non-Earth-setting**
   books, a shape the set carried none of until 2026-08-09.
 
+### Reading highlights (deterministic, prompt v7)
+
+The itinerary runner also reports `reading_highlights` per case and as a
+dataset roll-up: how many bold phrases the composer picked, how many appear
+verbatim in their field (`verbatim_rate`; None when nothing was picked), how
+many fields exceed the two-phrase cap, how many stops carry a `book_hook`, and
+how many cases have a `headline`. The page bolds only verbatim phrases, so a
+low `verbatim_rate` means wasted picks, not a broken page. Measured, not
+judged; no pass rule yet. See `PROMPT_CHANGELOG.md` v7.
+
 ### Search grounding (deterministic, MYS-817)
 
 The itinerary runner reports `search_grounding` per case and as a dataset
@@ -103,8 +113,18 @@ not-found state with no fabricated list. It has its own runner:
 ```bash
 make eval-place-to-book
 # Or directly (re-registers the dataset items from the evalset, then runs all cases):
-python evaluation/tools/run_place_to_book_eval.py [--max-cases N] [--no-register]
+python evaluation/tools/run_place_to_book_eval.py [--max-cases N] [--no-register] [--variant search|wikidata|both]
 ```
+
+`--variant` (ai-private#81, ADR #42) picks where the candidates come from: `search` (the default and production:
+the Google Search researcher), `wikidata` (Wikidata's P840 "narrative location" records only, no search) or `both`
+(the two side by side, merged by the formatter). The variant is stamped next to `model_under_test` in the Langfuse run
+metadata, the run name (`p2b_eval_<variant>_…`) and the results JSON, which also carries a `variant_stats` block:
+p50/p95 latency over the cases the resolver ran (cache hits excluded), search calls, tokens and cost (null without
+Langfuse credentials, and null with `cost_complete: false` when any case ran on a model with no pricing row; the
+printed cost line then reads `unknown`, never `$0`), and `wikidata_nothing`, the cases where Wikidata was asked and returned no written work. Each
+variant caches under its own key, so a `wikidata` or `both` run never writes into the answers production reads.
+Comparing the three costs three live runs (paid Gemini): ask Olga first.
 
 Each case logs a Langfuse dataset run (`p2b_eval_YYYYMMDD_HHMMSS`) under `place_to_book_v1`
 with scores: `case_pass` (0/1), `found_classification` (0/1), `literal_grounded` (count),

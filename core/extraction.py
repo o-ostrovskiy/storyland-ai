@@ -9,11 +9,12 @@ Extracted from api/streaming.py lines 89-104 and 564-598.
 
 import json
 import re
-from typing import Optional, Sequence, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 from pydantic import ValidationError
 
 from common.logging import get_logger
+from core.reading_highlights import apply_reading_highlights, names_from_state
 from core.guardrails import (
     sanitize_itinerary_explanations,
     sanitize_expansion_explanations,
@@ -175,8 +176,8 @@ def downgrade_ungrounded_match_types(
     ``literal``/``historical`` whose name is not grounded in the discovery
     research (city/landmark/author/context; see ``is_title_grounded`` for the
     token-overlap matching rule) is downgraded to the
-    weakest claim (``vibe``) and has its ``grounding_source`` cleared, since the
-    cited evidence didn't hold up. Stops are never dropped and never upgraded.
+    weakest claim (``vibe``) and has its ``grounding_source`` and ``book_hook``
+    cleared, since the cited evidence didn't hold up. Stops are never dropped and never upgraded.
 
     Conservative and fail-open by design (it must never make results worse):
       * No grounding text captured -> return unchanged (we cannot prove anything
@@ -209,6 +210,11 @@ def downgrade_ungrounded_match_types(
                 continue
             stop["match_type"] = _DOWNGRADE_TARGET
             stop["grounding_source"] = None
+            # The v7 hook ("Where Theo stays") asserts the very book event that
+            # just failed the check, so it goes too. `highlights` stay: they are
+            # copied from `reason`, not from the hook.
+            if "book_hook" in stop:
+                stop["book_hook"] = None
             downgraded += 1
 
     if downgraded:
@@ -410,6 +416,20 @@ def _find_reconciliation_target(
     return None
 
 
+def _city_indices_by_slug(cities: list) -> dict:
+    """EVERY CityPlan index sharing a given name slug (not just the first) --
+    needed so a same-named different-country city can be disambiguated
+    rather than silently shadowed by an earlier entry of the same name."""
+    city_indices_by_slug: dict = {}
+    for i, city in enumerate(cities):
+        if not isinstance(city, dict):
+            continue
+        name_slug = slug(city.get("name")) if isinstance(city.get("name"), str) else ""
+        if name_slug:
+            city_indices_by_slug.setdefault(name_slug, []).append(i)
+    return city_indices_by_slug
+
+
 def reconcile_stop_city_grouping(itinerary_dict: Optional[dict]) -> Optional[dict]:
     """MYS-660: never render a stop under a city its own address contradicts.
 
@@ -451,16 +471,7 @@ def reconcile_stop_city_grouping(itinerary_dict: Optional[dict]) -> Optional[dic
     if not isinstance(cities, list) or not cities:
         return itinerary_dict
 
-    # EVERY CityPlan index sharing a given name slug (not just the first) --
-    # needed so a same-named different-country city can be disambiguated
-    # rather than silently shadowed by an earlier entry of the same name.
-    city_indices_by_slug: dict = {}
-    for i, city in enumerate(cities):
-        if not isinstance(city, dict):
-            continue
-        name_slug = slug(city.get("name")) if isinstance(city.get("name"), str) else ""
-        if name_slug:
-            city_indices_by_slug.setdefault(name_slug, []).append(i)
+    city_indices_by_slug = _city_indices_by_slug(cities)
 
     # A city that arrived with zero stops was never this pass's business --
     # only a city THIS PASS emptied (had >=1 stop before, none after) is
@@ -498,6 +509,7 @@ def reconcile_stop_city_grouping(itinerary_dict: Optional[dict]) -> Optional[dic
                 stop=stop.get("name"),
                 filed_under=city.get("name"),
                 refiled_to=cities[target].get("name") if isinstance(cities[target], dict) else None,
+                path="composition",
             )
         city["stops"] = kept
 
@@ -519,6 +531,53 @@ def reconcile_stop_city_grouping(itinerary_dict: Optional[dict]) -> Optional[dic
         if not isinstance(c, dict) or c.get("stops") or not city_had_stops.get(i, True)
     ]
     return itinerary_dict
+
+
+def refile_expansion_places(
+    cities: list, home_index: int, places: list
+) -> Tuple[list, Dict[int, list]]:
+    """ai-private#20: the MYS-660 rule on the expansion path.
+
+    An expansion adds its places to ONE city (``ExpansionResult.parent_city``,
+    resolved by the executor to ``home_index`` in ``cities``). A new place whose
+    address positively names a DIFFERENT city on the same trip goes to that
+    city instead, by the same test ``reconcile_stop_city_grouping`` applies to a
+    composition (``_find_reconciliation_target``: own-city evidence wins, case
+    and accents ignored, country-checked, and no address or an off-trip city is
+    "no signal", so the place stays). Only the new places are checked; the
+    itinerary they join was already reconciled when it was composed, and no
+    city can end up empty because nothing is taken out of one.
+
+    Returns ``(kept, moved)``: the places that stay in the home city, in order,
+    and ``{city_index: [places]}`` for the ones re-filed. Pure: ``cities`` and
+    the places are not mutated. Each move is logged as
+    ``stop_city_mismatch_refiled`` with ``path="expansion"``.
+    """
+    kept: list = []
+    moved: Dict[int, list] = {}
+    if not isinstance(cities, list) or not (0 <= home_index < len(cities)):
+        return list(places or []), moved
+    city_indices_by_slug = _city_indices_by_slug(cities)
+    home = cities[home_index]
+    for place in places or []:
+        if not isinstance(place, dict):
+            kept.append(place)
+            continue
+        target = _find_reconciliation_target(
+            place.get("address"), cities, city_indices_by_slug, own_index=home_index
+        )
+        if target is None or target == home_index:
+            kept.append(place)
+            continue
+        moved.setdefault(target, []).append(place)
+        logger.warning(
+            "stop_city_mismatch_refiled",
+            stop=place.get("name"),
+            filed_under=home.get("name") if isinstance(home, dict) else None,
+            refiled_to=cities[target].get("name") if isinstance(cities[target], dict) else None,
+            path="expansion",
+        )
+    return kept, moved
 
 
 def _city_names(itinerary_dict: Optional[dict]) -> set:
@@ -822,6 +881,12 @@ def extract_itinerary_from_response(
         itinerary_dict = sanitize_itinerary_explanations(itinerary_dict)
         itinerary_dict = clear_screen_claims_unless_screen_work(
             itinerary_dict, state_accessor.work_kind
+        )
+        # Prompt v7: bold the book's known names in code and keep at most one
+        # verified model pick per field (core/reading_highlights.py). Runs
+        # last, on the text the page will actually show.
+        itinerary_dict = apply_reading_highlights(
+            itinerary_dict, names_from_state(state_accessor)
         )
         return itinerary_dict, suggestions
 
