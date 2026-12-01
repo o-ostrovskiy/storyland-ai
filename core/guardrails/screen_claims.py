@@ -7,7 +7,7 @@ filming location is sold as the setting (Dubrovnik is not King's Landing). So a
 ``literal``/``historical`` label must (``core.extraction.downgrade_ungrounded_match_types``):
 
 * a ``set_here`` stop is downgraded to the weaker claim, ``filmed_here`` +
-  ``vibe``, before any event leaves the service unless it is labelled
+  ``vibe`` (its ``grounding_source`` and ``book_hook`` cleared), before any event leaves the service unless it is labelled
   ``literal``/``historical`` **and** carries a ``grounding_source`` (a
   ``vibe``/``thematic`` label, or no label, is no evidence for "set here");
 * a ``set_here`` stop that was ``literal``/``historical`` but lost its grounding
@@ -51,6 +51,11 @@ def _demote(stop: dict) -> None:
     stop["screen_claim"] = _WEAKER_CLAIM
     stop["match_type"] = _WEAKER_MATCH_TYPE
     stop["grounding_source"] = None
+    # The v7 hook ("Where the king lived") asserts the setting claim that was
+    # just rejected, so it goes too, as on the book path
+    # (core.extraction.downgrade_ungrounded_match_types).
+    if "book_hook" in stop:
+        stop["book_hook"] = None
 
 
 def downgrade_unsupported_set_here_claims(
