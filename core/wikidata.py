@@ -30,7 +30,7 @@ Rules this module keeps (the card's acceptance):
 Transport: one small interface, ``WikidataSource``, with two implementations.
 ``HttpWikidataSource`` (the default) calls the public endpoints (the
 entity-search API and the query service at query.wikidata.org).
-``McpWikidataSource`` (Part 3/3) calls the Wikidata project's MCP server through
+``McpWikidataSource`` (Part 3/4) calls the Wikidata project's MCP server through
 ADK's ``McpToolset``, allow-listed to ``search_items`` and ``execute_sparql``,
 and sends it the same fixed SPARQL. Nothing above the interface changes, so the
 MCP server going away costs one switch back to HTTP. Requests carry a
@@ -203,7 +203,7 @@ class HttpWikidataSource:
         return rows
 
 
-# --- The MCP transport (Part 3/3) ---------------------------------------------
+# --- The MCP transport (Part 3/4) ---------------------------------------------
 
 # The columns of our templates that hold an entity. The MCP server shortens an
 # entity URI to its QID; these are turned back into binding-shaped URIs, every

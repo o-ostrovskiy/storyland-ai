@@ -425,6 +425,56 @@ class _WriteSpy:
         self.writes.append((key, ttl_seconds))
 
 
+class _KeySpy:
+    """A cache that is always empty and records the key of every read and write."""
+
+    def __init__(self):
+        self.reads: list = []
+        self.writes: list = []
+
+    async def get(self, key):
+        self.reads.append(key)
+        return None
+
+    async def set(self, key, value, ttl_seconds=None):
+        self.writes.append(key)
+
+
+class TestResolveKeysByTransport:
+    """ai#329 round 2: ``resolve()`` must read and write the cache under its
+    source's transport. Checking ``.transport`` alone left the key that
+    ``resolve()`` actually uses unguarded."""
+
+    async def _keys(self, monkeypatch, wikidata_source=None):
+        from google.adk.sessions import InMemorySessionService
+
+        seen: list = []
+        model = _scripted_model(monkeypatch, TestRealGraph.RESEARCH, TestRealGraph.FORMATTED, seen)
+        _stub_lookup(monkeypatch, FOUND)
+        cache = _KeySpy()
+        base = PlaceToBookResolver(model, session_service=InMemorySessionService(), cache=cache)
+        resolver = (
+            base.with_variant("both", wikidata_source=wikidata_source)
+            if wikidata_source is not None
+            else base.with_variant("both")
+        )
+        result = await resolver.resolve("Dublin")
+        assert result.found, "a found answer is written, so the write key is checked too"
+        return cache
+
+    async def test_an_mcp_run_reads_and_writes_the_mcp_key(self, monkeypatch):
+        from core.wikidata import McpWikidataSource
+
+        cache = await self._keys(monkeypatch, McpWikidataSource(toolset=object()))
+        assert cache.reads and cache.writes
+        assert all(":both-mcp:" in k for k in cache.reads + cache.writes), cache.reads + cache.writes
+
+    async def test_an_http_run_keeps_the_http_key(self, monkeypatch):
+        cache = await self._keys(monkeypatch)
+        assert cache.reads and cache.writes
+        assert all(":both:" in k and "-mcp" not in k for k in cache.reads + cache.writes)
+
+
 class TestWikidataWithoutRecords:
     """ai#327 review: under ``wikidata`` there is no researcher, so a lookup
     with no works leaves no evidence. The grounding filter's fail-open branch

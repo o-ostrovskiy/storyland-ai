@@ -103,18 +103,22 @@ not-found state with no fabricated list. It has its own runner:
 ```bash
 make eval-place-to-book
 # Or directly (re-registers the dataset items from the evalset, then runs all cases):
-python evaluation/tools/run_place_to_book_eval.py [--max-cases N] [--no-register] [--variant search|wikidata|both]
+python evaluation/tools/run_place_to_book_eval.py [--max-cases N] [--no-register] [--variant search|wikidata|both] [--transport http|mcp]
 ```
 
 `--variant` (ai-private#81, ADR #42) picks where the candidates come from: `search` (the default and production:
 the Google Search researcher), `wikidata` (Wikidata's P840 "narrative location" records only, no search) or `both`
 (the two side by side, merged by the formatter). The variant is stamped next to `model_under_test` in the Langfuse run
-metadata, the run name (`p2b_eval_<variant>_…`) and the results JSON, which also carries a `variant_stats` block:
+metadata, the run name (`p2b_eval_<variant>_…`; `p2b_eval_<variant>-mcp_…` for an MCP run) and the results JSON, which also carries a `variant_stats` block:
 p50/p95 latency over the cases the resolver ran (cache hits excluded), search calls, tokens and cost (null without
 Langfuse credentials, and null with `cost_complete: false` when any case ran on a model with no pricing row; the
 printed cost line then reads `unknown`, never `$0`), and `wikidata_nothing`, the cases where Wikidata was asked and returned no written work. Each
 variant caches under its own key, so a `wikidata` or `both` run never writes into the answers production reads.
-Comparing the three costs three live runs (paid Gemini): ask Olga first.
+`--transport` (ai-private#81, ADR #43) picks how a `wikidata` or `both` run reaches Wikidata: `http` (the default,
+the public entity-search API and query service) or `mcp` (the Wikidata project's MCP server, through ADK's `McpToolset`, with
+only the allow-listed tools). The transport is stamped in the run metadata and the results JSON, and an MCP run caches
+under its own key (`…:<variant>-mcp:<place>`), so it never serves an HTTP run's answers. `search` asks no Wikidata, so
+it ignores the flag. Comparing the three costs three live runs (paid Gemini): ask Olga first.
 
 Each case logs a Langfuse dataset run (`p2b_eval_YYYYMMDD_HHMMSS`) under `place_to_book_v1`
 with scores: `case_pass` (0/1), `found_classification` (0/1), `literal_grounded` (count),

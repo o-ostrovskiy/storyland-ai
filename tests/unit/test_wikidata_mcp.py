@@ -1,4 +1,4 @@
-"""The MCP transport for the Wikidata lookup (storyland-ai-private#81, Part 3/3).
+"""The MCP transport for the Wikidata lookup (storyland-ai-private#81, Part 3/4).
 
 ``McpWikidataSource`` asks the Wikidata project's MCP server through ADK's
 ``McpToolset``. Offline: a fake toolset replays the server's real answers,
