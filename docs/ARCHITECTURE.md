@@ -1499,9 +1499,55 @@ outage leaves `both` on search alone. The card's MCP transport (the Wikidata pro
 `WikidataSource`) and reusing the gateway's place QID (services#210) come in Part 3; the HTTP source stays the
 transport here.
 
+## 43. The Wikidata MCP Server Is a Second Transport, Chosen per Eval Run; HTTP Stays the Default (2026-12-01)
+
+**Context.** ADR #42 put Wikidata behind one interface, `WikidataSource`, with the public HTTP endpoints as its only
+implementation. storyland-ai-private#81 also asks for the Wikidata project's own MCP server
+(`https://wd-mcp.wmcloud.org/mcp/`) as the connection, through ADK's MCP toolset with an allow-list. That server runs
+on Wikimedia Cloud Services, which promises no uptime. A probe on 2026-12-01 showed what it answers: `search_items`
+returns lines of `QID: label — description` (semantic ranking, no limit argument, ~50 hits for "Dublin"), and
+`execute_sparql` returns a `;`-separated table with a row-index column and entity URIs shortened to QIDs, the
+sentence "SPARQL query returned no data" when nothing matched, and Blazegraph's message as plain text for a broken
+query, with `isError` false.
+
+**Decision.**
+1. `McpWikidataSource` (`core/wikidata.py`) implements `WikidataSource` over ADK's `McpToolset` with
+   `StreamableHTTPConnectionParams` and `tool_filter=["search_items", "execute_sparql"]`. A call to any other name
+   raises before it reaches the server. It sends the same fixed SPARQL templates as the HTTP source, so the
+   "the model never writes SPARQL" rule holds, and no model ever sees this toolset.
+2. The answers are parsed back into the shapes the lookup already reads: search lines become entity-search hits, and
+   table rows become SPARQL-JSON bindings. Only our templates' entity columns (`item`, `work`, `loc`) become URIs; a
+   work titled with its own QID stays a literal, so `parse_works` still skips it. The "no data" sentence is an empty
+   answer. Any other text that is not a table is a `WikidataError`, so the lookup fails open as `unavailable`,
+   never as "no works here".
+3. `K` (the server's row cap) is 501, one above the location template's `LIMIT` (500), so that query is never cut.
+   The details template has no `LIMIT` (one row per author × ISBN-13 × ISBN-10 × Open Library id), so a big city's
+   answer can reach the cap. An answer of `K` rows is treated as cut: a `WikidataError`, so the lookup reads it as
+   `unavailable`, never as a shorter `found` than HTTP would give. Every search hit is kept, because more same-name
+   places can only make `pick_place` more careful. A search answer with text but no `QID: label` line is also a
+   `WikidataError`, never zero hits (which would read as `not_found`).
+4. The tools run with `tool_context=None`. The Wikidata nodes are plain code under no agent, and with no auth, no
+   confirmation and no progress callback configured, `McpTool.run_async` never reads the context (checked on
+   google-adk 2.12; the replay tests run the real parsing path but a fake toolset, so a bump that starts reading it
+   shows up in the live eval run, not in CI).
+5. The transport is chosen per eval run: `run_place_to_book_eval.py --transport http|mcp` (default `http`) builds the
+   source with `make_wikidata_source()` and hands it to `PlaceToBookResolver.with_variant(variant,
+   wikidata_source=...)`. Runs through MCP are named `<variant>-mcp`, and their cache key carries the same segment
+   (`cache_key(place, variant, transport)`), so an MCP run never serves an HTTP run's cached answer. The run closes the
+   source in a `finally`, so a failed run does not leak the MCP session. The API keeps `HttpWikidataSource`, and
+   production stays on `search` (ADR #42).
+6. The MCP client comes from ADK's own `mcp` extra (`google-adk[db,mcp]`), so its version is the one ADK is tested
+   against. It adds `mcp`, `mcp-types`, `httpx2`, `aiohttp` and `pyjwt` to the lock.
+
+**Consequences.** The comparison table can now show the transport as well as the variant. On 2026-12-01 both
+transports found the same works when both answered (Dublin 50, Lisbon 11), and each failed once under repeated
+calls: MCP on a cold Lisbon query, HTTP on a rate-limited Dublin. That is why the lookup fails open and why HTTP stays
+the default. If the MCP server goes away, nothing above `WikidataSource` changes. Reusing the gateway's place QID
+(services#210) is the card's remaining step.
+
 ## 45. The Work's Identity Reaches Every Discovery Agent: Title AND Author (2026-12-02)
 
-(#43 and #44 are taken by storyland-ai#329 and #331, both still open.)
+(#44 is taken by storyland-ai#331, still open.)
 
 ### Context
 storyland-ai-private#12. A reader picked Jerri Holan's *Norwegian Wood: A Tradition of Building* and got a correct primary region in Norway, plus a "More Destinations" region in Tokyo and Waseda, the setting of Murakami's novel with the same title. Under the graph runtime (ADR #24), a node sees only its trigger chain. The three researchers got the title and the author back through `book_facts_block`. The three discovery formatters, the book-context formatter and `region_analyzer` got neither: the analyzer groups cities with nothing to separate the two works. This is the second time the class has come up (MYS-548 was the cover lookup).

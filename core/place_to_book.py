@@ -123,15 +123,23 @@ def normalize_place(place: object) -> str:
     return text
 
 
-def cache_key(place: str, variant: str = "search") -> str:
+def cache_key(place: str, variant: str = "search", transport: str = "http") -> str:
     """Return the versioned cache key for a (raw) place string.
 
     The ``search`` key is the production key and has no variant part, so
     answers cached before ai-private#81 keep being served. Any other variant
     gets its own segment: an eval run of ``wikidata`` must never fill the cache
-    production reads.
+    production reads. A Wikidata variant run through the MCP server gets the
+    run label as its segment (``both-mcp``), so an MCP run never serves the
+    HTTP run's cached answers (ai#329 round 1). ``search`` asks no Wikidata,
+    so it has no transport.
     """
-    variant_part = "" if variant == "search" else f"{variant}:"
+    if variant == "search":
+        variant_part = ""
+    elif transport == "http":
+        variant_part = f"{variant}:"
+    else:
+        variant_part = f"{variant}-{transport}:"
     return f"{_CACHE_KEY_PREFIX}{CURRENT_PROMPT_VERSION}:{variant_part}{normalize_place(place)}"
 
 
@@ -403,6 +411,9 @@ class PlaceToBookResolver:
         if variant != "search" and wikidata_source is None:
             wikidata_source = HttpWikidataSource()
         self._wikidata_source = wikidata_source
+        # The cache key's transport part: "http" unless the source says
+        # otherwise (McpWikidataSource says "mcp").
+        self.transport = str(getattr(wikidata_source, "transport", "http"))
         # What the last resolve() did, for the eval: cache hit, search queries,
         # Wikidata status and works, token usage. Never read by the API.
         self.last_run: dict = {}
@@ -422,10 +433,15 @@ class PlaceToBookResolver:
         self._langfuse_public_key = langfuse_public_key
         self._langfuse_host = langfuse_host
 
-    def with_variant(self, variant: str) -> "PlaceToBookResolver":
+    def with_variant(
+        self, variant: str, wikidata_source: Optional[WikidataSource] = None
+    ) -> "PlaceToBookResolver":
         """A resolver that shares this one's model, sessions, cache and
         Langfuse config but runs ``variant``. The cache key carries the
-        variant, so the copies never read each other's answers."""
+        variant and the source's transport, so the copies never read each
+        other's answers.
+        ``wikidata_source`` swaps the Wikidata transport (the eval's
+        ``--transport mcp``); by default the copy keeps this one's."""
         return PlaceToBookResolver(
             self._model,
             session_service=self._session_service,
@@ -434,7 +450,7 @@ class PlaceToBookResolver:
             langfuse_public_key=self._langfuse_public_key,
             langfuse_host=self._langfuse_host,
             variant=variant,
-            wikidata_source=self._wikidata_source,
+            wikidata_source=wikidata_source or self._wikidata_source,
         )
 
     def close(self) -> None:
@@ -489,7 +505,7 @@ class PlaceToBookResolver:
         if not normalized:
             return self._not_found(place, normalized)
 
-        key = cache_key(place, self.variant)
+        key = cache_key(place, self.variant, self.transport)
         # Token usage and search counts add up over every pipeline run this
         # call makes (the no-book-search retry runs it twice), so the eval's
         # cost matches its latency, which spans the whole call (ai#327).

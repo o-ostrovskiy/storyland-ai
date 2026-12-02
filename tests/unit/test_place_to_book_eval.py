@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from evaluation.tools.run_place_to_book_eval import score_case
 
 
@@ -289,3 +291,60 @@ def test_cli_offers_the_three_variants_and_defaults_to_search(monkeypatch):
             pass
         assert seen["variant"] == expected
     assert tool.VARIANTS == ("search", "wikidata", "both")
+
+
+def test_cli_offers_both_transports_and_defaults_to_http(monkeypatch):
+    import evaluation.tools.run_place_to_book_eval as tool
+
+    seen = {}
+
+    async def fake_run(**kwargs):
+        seen.update(kwargs)
+        return {"evaluated": 0, "passed": 0, "metrics": {}}
+
+    monkeypatch.setattr(tool, "run", fake_run)
+    monkeypatch.setattr(tool, "exit_with_verdict", lambda *a, **k: 0)
+    for argv, expected in (
+        (["prog", "--variant", "both"], "http"),
+        (["prog", "--variant", "both", "--transport", "mcp"], "mcp"),
+    ):
+        monkeypatch.setattr("sys.argv", argv)
+        try:
+            tool.main()
+        except SystemExit:
+            pass
+        assert seen["transport"] == expected
+    assert tool.TRANSPORTS == ("http", "mcp")
+
+
+def test_run_label_names_the_mcp_runs_apart():
+    from evaluation.tools.run_place_to_book_eval import run_label
+
+    assert run_label("search", "http") == "search"
+    assert run_label("search", "mcp") == "search"  # search never asks Wikidata
+    assert run_label("both", "http") == "both"
+    assert run_label("both", "mcp") == "both-mcp"
+    assert run_label("wikidata", "mcp") == "wikidata-mcp"
+    with pytest.raises(ValueError):
+        run_label("both", "grpc")
+
+
+async def test_a_failed_run_still_closes_its_wikidata_source(monkeypatch):
+    """A run that raises after opening the MCP source must not leak its
+    session (ai#329 round 1)."""
+    from evaluation.tools import run_place_to_book_eval as tool
+
+    class Source:
+        closed = False
+
+        async def aclose(self):
+            Source.closed = True
+
+    async def failing_run(max_cases, register, output_dir, variant, transport, opened):
+        opened.append(Source())
+        raise RuntimeError("Langfuse went away mid-run")
+
+    monkeypatch.setattr(tool, "_run", failing_run)
+    with pytest.raises(RuntimeError):
+        await tool.run(1, False, "/tmp", variant="both", transport="mcp")
+    assert Source.closed
