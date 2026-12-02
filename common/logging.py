@@ -168,6 +168,23 @@ def _renderer():
     return structlog.dev.ConsoleRenderer(colors=True)
 
 
+_LEVEL_NAMES = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def resolve_log_level(level: str) -> tuple[int, bool]:
+    """``(numeric level, whether the name was known)``.
+
+    storyland-ai-private#34: this was ``getattr(logging, level.upper(),
+    logging.INFO)``, so a mistyped LOG_LEVEL silently became INFO (and any
+    ``logging`` attribute, such as ``basicConfig``, was accepted as a level).
+    Unknown names still fall back to INFO, and ``configure_logging`` says so.
+    """
+    name = (level or "").strip().upper()
+    if name in _LEVEL_NAMES:
+        return getattr(logging, name), True
+    return logging.INFO, False
+
+
 def configure_logging(level: str = "INFO", enable_adk_debug: bool = False) -> None:
     """
     Configure logging for the application.
@@ -176,7 +193,7 @@ def configure_logging(level: str = "INFO", enable_adk_debug: bool = False) -> No
         level: Log level (DEBUG, INFO, WARNING, ERROR)
         enable_adk_debug: Enable DEBUG for ADK internal loggers
     """
-    log_level = getattr(logging, level.upper(), logging.INFO)
+    log_level, known = resolve_log_level(level)
 
     logging.basicConfig(
         level=log_level,
@@ -202,6 +219,8 @@ def configure_logging(level: str = "INFO", enable_adk_debug: bool = False) -> No
         logger_factory=structlog.PrintLoggerFactory(),
         cache_logger_on_first_use=True,
     )
+    if not known:
+        structlog.get_logger(__name__).warning("log_level_unknown", configured=level[:20], using="INFO")
 
 
 def get_logger(name: str) -> structlog.BoundLogger:

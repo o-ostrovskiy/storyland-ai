@@ -5,8 +5,12 @@ Decouples WorkflowExecutor from common.config so the backend can pass
 its own configuration without reading from environment variables.
 """
 
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import MISSING, dataclass, field, fields
+from typing import Any, Optional
+
+from common.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -60,13 +64,32 @@ class ExecutorConfig:
             langfuse_public_key=config.langfuse_public_key,
             langfuse_host=config.langfuse_host,
             environment=config.environment,
-            cache_enabled=getattr(config, "cache_enabled", True),
-            cache_ttl_seconds=getattr(config, "cache_ttl_seconds", 86400),
-            cache_max_entries=getattr(config, "cache_max_entries", 500),
-            cache_backend=getattr(config, "cache_backend", "memory"),
-            cache_dir=getattr(config, "cache_dir", None),
-            retry_exp_base=getattr(config, "retry_exp_base", 2.0),
-            retry_max_delay=getattr(config, "retry_max_delay", 12.0),
-            retry_attempts=getattr(config, "retry_attempts", 4),
-            rec_min_results=getattr(config, "rec_min_results", 3),
+            cache_enabled=_config_value(config, "cache_enabled"),
+            cache_ttl_seconds=_config_value(config, "cache_ttl_seconds"),
+            cache_max_entries=_config_value(config, "cache_max_entries"),
+            cache_backend=_config_value(config, "cache_backend"),
+            cache_dir=_config_value(config, "cache_dir"),
+            retry_exp_base=_config_value(config, "retry_exp_base"),
+            retry_max_delay=_config_value(config, "retry_max_delay"),
+            retry_attempts=_config_value(config, "retry_attempts"),
+            rec_min_results=_config_value(config, "rec_min_results"),
         )
+
+
+def _config_value(config: Any, name: str) -> Any:
+    """``config.<name>``, or ``ExecutorConfig``'s own default with a WARNING.
+
+    storyland-ai-private#34: these used to be ``getattr(config, name, default)``
+    with the default typed out a second time, so a field renamed in
+    ``common.config.Config`` silently fell back (a missing ``cache_enabled``
+    turned the cache on) and nothing said so. An older config object without
+    the field still works, but the fallback is now logged and the default comes
+    from one place, the dataclass field.
+    """
+    if hasattr(config, name):
+        return getattr(config, name)
+    default = next(f.default for f in fields(ExecutorConfig) if f.name == name)
+    if default is MISSING:  # pragma: no cover - only defaulted fields are read here
+        raise AttributeError(name)
+    logger.warning("executor_config_field_missing", field=name, using_default=repr(default))
+    return default

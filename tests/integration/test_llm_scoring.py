@@ -5,6 +5,7 @@ Tests the full scoring flow with real API calls (recorded via VCR).
 """
 
 import pytest
+from google.genai import errors as genai_errors
 import os
 from evaluation.tools.llm_scorer import score_itinerary, ItineraryScores
 
@@ -182,8 +183,9 @@ async def test_score_itinerary_error_handling():
         "cities": [{"city": "Paris", "country": "France", "days": 1, "stops": []}],
     }
 
-    # Use invalid API key to trigger error
-    with pytest.raises(Exception):
+    # Use invalid API key to trigger error. Narrowed (storyland-ai-private#34):
+    # any exception would also pass on a broken import or a bad fixture.
+    with pytest.raises(genai_errors.ClientError, match="API_KEY_INVALID"):
         await score_itinerary(
             api_key="invalid-api-key-that-will-fail",
             book_title="Test Book",

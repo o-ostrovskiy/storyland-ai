@@ -10,6 +10,7 @@ not-found state, and result caching.
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from google.adk.agents import LlmAgent
 from google.adk.events import Event
@@ -79,7 +80,7 @@ class TestModels:
         assert c.maps_to == "Baixa, Lisbon"
 
     def test_invalid_match_type_rejected(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError, match="match_type"):
             PlaceBookCandidate(**_candidate("X", match_type="bogus"))
 
     def test_result_not_found_shape(self):
