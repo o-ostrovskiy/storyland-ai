@@ -1,4 +1,4 @@
-"""Wikidata as a second source of place -> book facts (storyland-ai-private#81, Part 1/2).
+"""Wikidata as a second source of place -> book facts (storyland-ai-private#81).
 
 Wikidata states "this literary work is set in this place" as structured data:
 property P840 (narrative location) links a work to a place, and every work and
@@ -27,16 +27,21 @@ Rules this module keeps (the card's acceptance):
 * **Written works only.** P840 also covers films and series; the second query
   keeps works that are an instance of a subclass of "literary work" (Q7725634).
 
-Transport: the public endpoints (the entity-search API and the query service at
-query.wikidata.org) behind one small interface, ``WikidataSource``. The card's
-MCP connection (the Wikidata project's MCP server runs the same SPARQL) is a
-second implementation of that interface in Part 2; nothing above the interface
-changes. Requests carry a descriptive User-Agent, as Wikimedia's policy asks.
+Transport: one small interface, ``WikidataSource``, with two implementations.
+``HttpWikidataSource`` (the default) calls the public endpoints (the
+entity-search API and the query service at query.wikidata.org).
+``McpWikidataSource`` (Part 3/4) calls the Wikidata project's MCP server through
+ADK's ``McpToolset``, allow-listed to ``search_items`` and ``execute_sparql``,
+and sends it the same fixed SPARQL. Nothing above the interface changes, so the
+MCP server going away costs one switch back to HTTP. Requests carry a
+descriptive User-Agent, as Wikimedia's policy asks.
 """
 
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import re
 from typing import Any, Literal, Optional, Protocol
 
@@ -52,6 +57,12 @@ USER_AGENT = "StorylandBot/1.0 (https://mystoryland.ai; place-to-book lookup)"
 
 SEARCH_API_URL = "https://www.wikidata.org/w/api.php"
 SPARQL_URL = "https://query.wikidata.org/sparql"
+# The Wikidata project's own MCP server (wikidata.org/wiki/Wikidata:MCP), on
+# Wikimedia Cloud Services: community hosting with no uptime promise, so the
+# HTTP source above stays the default transport.
+MCP_URL = "https://wd-mcp.wmcloud.org/mcp/"
+# The only MCP tools this module may call: the toolset's allow-list.
+MCP_TOOLS = ("search_items", "execute_sparql")
 
 # Per-request timeout, and the whole lookup's budget (search + 3 queries).
 # Measured on 2026-11-25 for Dublin: search ~0.5 s, place check ~2 s, works by
@@ -71,6 +82,11 @@ _SEARCH_LIMIT = 7
 _DOMINANCE = 3.0
 # Caps: works pulled by location, and works returned.
 _MAX_LOCATION_ROWS = 500
+# The MCP server's row cap (K) per SPARQL call: one above the location
+# template's LIMIT, so that query never reaches it. A template with no LIMIT
+# (the details query: one row per author x ISBN x OLID) that comes back with
+# K rows was cut by the server, and is unavailable, never "found".
+_MCP_ROW_CAP = _MAX_LOCATION_ROWS + 1
 _MAX_WORKS = 60
 
 # "literary work": novels, plays, poems, short stories and their subclasses.
@@ -115,7 +131,7 @@ class WikidataLookup(BaseModel):
 
 
 class WikidataSource(Protocol):
-    """The two calls the lookup needs. HTTP today; the MCP server in Part 2."""
+    """The two calls the lookup needs: ``HttpWikidataSource`` or ``McpWikidataSource``."""
 
     async def search_items(self, name: str, limit: int) -> list[dict[str, Any]]:
         """Entity search: ``[{"id": "Q1761", "label": ..., "aliases": [...]}, ...]``."""
@@ -126,6 +142,8 @@ class WikidataSource(Protocol):
 
 class HttpWikidataSource:
     """``WikidataSource`` over the public entity-search API and query service."""
+
+    transport = "http"
 
     def __init__(self, client: Optional[httpx.AsyncClient] = None) -> None:
         self._client = client
@@ -183,6 +201,172 @@ class HttpWikidataSource:
         if not isinstance(rows, list):
             raise WikidataError("SPARQL results.bindings is not a list")
         return rows
+
+
+# --- The MCP transport (Part 3/4) ---------------------------------------------
+
+# The columns of our templates that hold an entity. The MCP server shortens an
+# entity URI to its QID; these are turned back into binding-shaped URIs, every
+# other column stays a literal (a work with no English label is titled with its
+# QID, and parse_works must still see that as a literal to skip it).
+_ENTITY_COLUMNS = frozenset({"item", "work", "loc"})
+_MCP_SEARCH_LINE = re.compile(r"(Q[1-9][0-9]{0,11}): (.*?)(?: \u2014 (.*))?")
+_MCP_NO_DATA = "SPARQL query returned no data"
+
+
+def parse_mcp_search(text: str) -> list[dict[str, Any]]:
+    """``search_items`` text (``QID: label \u2014 description`` per line) as entity-search hits.
+
+    Blank text is no hits. Non-blank text with no hit line is a ``WikidataError``.
+    """
+    hits: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        match = _MCP_SEARCH_LINE.fullmatch(line.strip())
+        if match is None:
+            continue
+        qid, label, description = match.groups()
+        hits.append({"id": qid, "label": label.strip(), "description": (description or "").strip()})
+    if not hits and text.strip():
+        # Text that holds no hit line is a changed or broken answer, not "no
+        # such place": the lookup must read it as unavailable, not not_found.
+        raise WikidataError("MCP search answer has no hit lines")
+    return hits
+
+
+def parse_mcp_table(text: str) -> list[dict[str, Any]]:
+    """``execute_sparql`` text as SPARQL JSON ``results.bindings`` rows.
+
+    The server answers a ``;``-separated table whose first column is a row
+    index, or a sentence when the query matched nothing. Anything else (a
+    query error comes back as Blazegraph's message, not as an MCP error) is
+    a ``WikidataError``, never "no works here".
+    """
+    if text.strip().startswith(_MCP_NO_DATA):
+        return []
+    lines = text.lstrip("\n")
+    if not lines.startswith(";"):
+        raise WikidataError("MCP SPARQL answer is not a table")
+    reader = csv.reader(io.StringIO(lines), delimiter=";")
+    header = next(reader, None)
+    if not header or len(header) < 2 or not all(header[1:]):
+        raise WikidataError("MCP SPARQL table has no columns")
+    columns = header[1:]
+    rows: list[dict[str, Any]] = []
+    for cells in reader:
+        if not cells:
+            continue
+        if len(cells) != len(header):
+            raise WikidataError("MCP SPARQL row does not match its header")
+        row: dict[str, Any] = {}
+        for column, value in zip(columns, cells[1:]):
+            if value == "":
+                continue
+            if column in _ENTITY_COLUMNS and is_qid(value):
+                row[column] = {"type": "uri", "value": _ENTITY_PREFIX + value}
+            else:
+                row[column] = {"type": "literal", "value": value}
+        rows.append(row)
+    return rows
+
+
+def _mcp_text(result: Any, tool: str) -> str:
+    """The text of one MCP tool result, as ADK's ``McpTool`` returns it."""
+    if not isinstance(result, dict):
+        raise WikidataError(f"MCP {tool} answered {type(result).__name__}")
+    if "error" in result or result.get("isError"):
+        raise WikidataError(f"MCP {tool} answered an error")
+    structured = result.get("structuredContent")
+    if isinstance(structured, dict) and isinstance(structured.get("result"), str):
+        return structured["result"]
+    for part in result.get("content") or []:
+        if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
+            return part["text"]
+    raise WikidataError(f"MCP {tool} answered no text")
+
+
+class McpWikidataSource:
+    """``WikidataSource`` over the Wikidata project's MCP server (ADK's ``McpToolset``).
+
+    The toolset is built with ``tool_filter=MCP_TOOLS``, and a call to any
+    other name is refused before it reaches the server. The SPARQL it sends is
+    the same fixed templates the HTTP source sends; the model never sees this
+    toolset. ``K`` (the server's row cap) is one above the location template's
+    LIMIT, so that query is never cut. A template with no LIMIT can still reach
+    the cap, and an answer of ``K`` rows raises ``WikidataError`` (the lookup
+    reads it as unavailable) rather than passing on a shorter answer than HTTP
+    would give.
+    """
+
+    transport = "mcp"
+
+    def __init__(self, toolset: Any = None) -> None:
+        self._toolset = toolset
+        self._tools: Optional[dict[str, Any]] = None
+
+    def _toolset_or_default(self) -> Any:
+        if self._toolset is None:
+            from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
+
+            self._toolset = McpToolset(
+                connection_params=StreamableHTTPConnectionParams(
+                    url=MCP_URL,
+                    headers={"User-Agent": USER_AGENT},
+                    timeout=REQUEST_TIMEOUT_SECONDS,
+                    sse_read_timeout=REQUEST_TIMEOUT_SECONDS,
+                ),
+                tool_filter=list(MCP_TOOLS),
+            )
+        return self._toolset
+
+    async def aclose(self) -> None:
+        if self._toolset is not None:
+            await self._toolset.close()
+        self._tools = None
+
+    async def _call(self, name: str, arguments: dict[str, Any]) -> str:
+        if name not in MCP_TOOLS:
+            # A programming error, not a Wikidata answer.
+            raise ValueError(f"MCP tool {name!r} is not on the allow-list")
+        try:
+            if self._tools is None:
+                listed = await self._toolset_or_default().get_tools()
+                self._tools = {t.name: t for t in listed if t.name in MCP_TOOLS}
+            tool = self._tools.get(name)
+            if tool is None:
+                raise WikidataError(f"MCP server does not offer {name}")
+            # No ToolContext: this runs in a plain code node, not under an
+            # agent. With no auth, no confirmation and no progress callback
+            # configured, McpTool never reads it (checked on google-adk 2.12).
+            result = await tool.run_async(args=arguments, tool_context=None)
+        except WikidataError:
+            raise
+        except Exception as exc:
+            raise WikidataError(f"MCP {name} failed: {type(exc).__name__}") from exc
+        return _mcp_text(result, name)
+
+    async def search_items(self, name: str, limit: int) -> list[dict[str, Any]]:
+        # The server ranks its own hits (semantic + keyword) and takes no
+        # limit, so every hit is kept: more same-name places can only make
+        # pick_place more careful, never less.
+        del limit
+        return parse_mcp_search(await self._call("search_items", {"query": name, "lang": "en"}))
+
+    async def sparql(self, query: str) -> list[dict[str, Any]]:
+        text = await self._call("execute_sparql", {"sparql": query, "K": _MCP_ROW_CAP})
+        rows = parse_mcp_table(text)
+        if len(rows) >= _MCP_ROW_CAP:
+            # Cut by the server: HTTP would have answered in full.
+            raise WikidataError(f"MCP SPARQL answer reached the row cap ({_MCP_ROW_CAP})")
+        return rows
+
+
+def make_wikidata_source(transport: str = "http") -> "WikidataSource":
+    """The source for ``transport``: ``http`` (default) or ``mcp``."""
+    if transport == "http":
+        return HttpWikidataSource()
+    if transport == "mcp":
+        return McpWikidataSource()
+    raise ValueError(f"unknown Wikidata transport {transport!r}")
 
 
 # --- Fixed templates. Only validated QIDs are ever substituted. ---------------
