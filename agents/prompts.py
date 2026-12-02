@@ -71,6 +71,42 @@ class AgentPrompts:
     place_to_book_formatter: str  # template with {place}
 
 
+#: storyland-ai-private#12: two works can share a title (Jerri Holan's
+#: "Norwegian Wood", on Norwegian wooden architecture, and Murakami's novel).
+#: The title AND the author name the work; this line says so in every
+#: discovery agent that can name or keep a place.
+SAME_TITLE_RULE = (
+    "The title and the author together name this work. Another work may share "
+    "this title: use only places tied to this title by this author, and leave "
+    "out any place that belongs to a different work with the same title."
+)
+
+
+def book_identity_block(book_title: str, author: str) -> str:
+    """Title + author header for the discovery agents that had neither.
+
+    storyland-ai-private#12: under the graph runtime (ADR #24) a node sees only
+    its trigger chain. The researchers get ``book_facts_block``; the
+    formatters and ``region_analyzer`` got no title or author at all. A
+    region analyzer that sees only city names has nothing to separate
+    Holan's "Norwegian Wood" from Murakami's, and the secondary region came
+    back as Tokyo. ``tests/unit/test_book_identity_reaches_every_agent.py``
+    fails if any agent in the discovery graph lacks the title or the author.
+
+    In THIS module for the same reason as ``book_facts_block``: the cache
+    version fingerprints ``agents.prompts``, so editing this text flips the
+    discovery namespace and old region sets are never replayed.
+    """
+    return "\n".join(
+        [
+            "BOOK IDENTITY (explicit — the conversation may not contain it):",
+            f'Title: "{book_title}"',
+            f"Author: {author}",
+            SAME_TITLE_RULE,
+        ]
+    ) + "\n\n"
+
+
 def book_facts_block(
     book_title: str,
     author: str,
@@ -96,6 +132,7 @@ def book_facts_block(
         "BOOK FACTS (explicit — the conversation may not contain them):",
         f'Title: "{book_title}"',
         f"Author: {author}",
+        SAME_TITLE_RULE,
     ]
     if vibe:
         lines.append(f"Reader's requested vibe: {vibe}")

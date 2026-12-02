@@ -9,7 +9,7 @@ from google.adk.agents import LlmAgent
 from models.book import BookContext
 from models.screen import ScreenResearch
 from models.work import DEFAULT_WORK_KIND
-from agents.prompts import AgentPrompts, load_prompts
+from agents.prompts import SAME_TITLE_RULE, AgentPrompts, book_identity_block, load_prompts
 
 
 def create_book_context_agents(
@@ -49,7 +49,9 @@ def create_book_context_agents(
     normalized_author = (author or "").strip()
     if normalized_title:
         if normalized_author:
-            book_ref = f'BOOK: "{normalized_title}" by {normalized_author}'
+            # storyland-ai-private#12: the author is what separates two works
+            # with the same title, so the researcher is told so.
+            book_ref = f'BOOK: "{normalized_title}" by {normalized_author}\n{SAME_TITLE_RULE}'
             title_author_query = f"{normalized_title} {normalized_author}"
         else:
             book_ref = f'BOOK: "{normalized_title}"'
@@ -97,7 +99,13 @@ def create_book_context_agents(
         model=model,
         output_schema=BookContext if work_kind == DEFAULT_WORK_KIND else ScreenResearch,
         output_key="book_context",
-        instruction=prompts.book_context_formatter,
+        # storyland-ai-private#12: the formatter keeps or drops locations too.
+        instruction=(
+            book_identity_block(normalized_title, normalized_author)
+            if normalized_title and normalized_author
+            else ""
+        )
+        + prompts.book_context_formatter,
     )
 
     return book_context_researcher, book_context_formatter
