@@ -31,6 +31,18 @@ from __future__ import annotations
 import hashlib
 import importlib
 import inspect
+import uuid
+
+from common.logging import get_logger
+
+logger = get_logger(__name__)
+
+#: storyland-ai-private#34: what an unreadable module or prompt contributes to
+#: the cache version. It used to be '', which left a code change in that module
+#: out of the version, so a redeploy could keep serving entries built by the
+#: old code. A per-process value makes every boot's version new instead: the
+#: cache misses (costs a fresh run) rather than serving stale answers.
+_UNREADABLE = f"<unreadable:{uuid.uuid4().hex}>"
 
 # Modules whose text determines the discovered region set. A change to any of
 # these must invalidate cached discovery results.
@@ -92,22 +104,24 @@ _COMPOSE_MODULES = (
 
 
 def _module_source(module_name: str) -> str:
-    """Return a module's source text, or '' if it can't be read."""
+    """Return a module's source text, or ``_UNREADABLE`` (logged) if it can't be read."""
     try:
         module = importlib.import_module(module_name)
         return inspect.getsource(module)
-    except Exception:
-        return ""
+    except Exception as exc:  # noqa: BLE001 - versioning must not break boot; logged below
+        logger.warning("cache_version_source_unreadable", module=module_name, error_type=type(exc).__name__)
+        return _UNREADABLE
 
 
 def _prompt_data_hash() -> str:
-    """Hash of the active prompt JSON's content, or '' if it can't be read."""
+    """Hash of the active prompt JSON's content, or ``_UNREADABLE`` (logged) if it can't be read."""
     try:
         from agents.prompts import prompt_content_hash
 
         return prompt_content_hash()
-    except Exception:
-        return ""
+    except Exception as exc:  # noqa: BLE001 - versioning must not break boot; logged below
+        logger.warning("cache_version_prompt_unreadable", error_type=type(exc).__name__)
+        return _UNREADABLE
 
 
 def compute_cache_version(

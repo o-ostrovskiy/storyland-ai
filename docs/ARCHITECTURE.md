@@ -1545,6 +1545,23 @@ calls: MCP on a cold Lisbon query, HTTP on a rate-limited Dublin. That is why th
 the default. If the MCP server goes away, nothing above `WikidataSource` changes. Reusing the gateway's place QID
 (services#210) is the card's remaining step.
 
+## 44. Absence Never Passes for an Answer: No Plausible Defaults, No "Any Exception" Assertions (2026-12-02)
+
+### Context
+storyland-ai-private#34. One idiom kept producing wrong answers with no signal, in two spellings:
+- **In code:** `getattr(x, "attr", <plausible value>)`, a truthiness check, or a broad `except` that returns a value. When the subject is absent, the default looks like a real answer and flows on. Examples: every trace named `unknown_agent`; a zero-token generation recorded as a success; a renamed config field that silently turned the cache on; an unreadable prompt module hashed as `""`, so a code change in it never changed the cache version; a session with no timestamp sorted as the oldest one and evicted first.
+- **In tests:** `pytest.raises(Exception)`. It passes on any failure, so a fake that raises before the code under test is reached goes green with the guard never run. It showed up twice, the second time in the test written to close the first instance.
+
+### Decision
+Classify every `getattr`-with-default and broad `except`. (a) The subject can't be absent: fine. (b) It can, and the default is a sentinel that downstream code tells apart (`None`, a label nothing prices or compares): fine. (c) It can, and the default is a plausible value: rewrite it as an explicit absence check that logs a WARNING (no user content; `common/logging.py` forwards it to Sentry) and falls back to a value downstream code can tell apart. Examples: `UNKNOWN_AGENT` in the search ledger, which no ADK agent can be named; `ExecutorConfig`'s own field default, read from the dataclass; a per-process `_UNREADABLE` in the cache version, so the cache misses instead of serving stale entries; `inf` as the eviction key, so an undated session goes last.
+
+In tests, name the exception type and add `match=`. Alternatively, bind it with `as name` and assert on what was caught. `tests/unit/test_no_any_exception_asserts.py` fails on a new bare `pytest.raises(Exception)`. Each (c) fix has a test where the subject is absent (`tests/unit/test_absent_defaults.py`).
+
+### Trade-offs
+- Some fallbacks now log on every occurrence (a model-less request, an agent with no name). They are rare by construction; if one turns out to be common, it is a (b) site in disguise and gets reclassified, not silenced.
+- An unreadable module now costs a cache miss on every boot instead of a silent stale hit.
+- The sweep covered `plugins/`, `core/`, `agents/`, `api/`, `services/` and `common/`. `evaluation/` and `scripts/` are Part 2.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
