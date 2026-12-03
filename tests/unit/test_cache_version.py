@@ -76,6 +76,18 @@ class TestFingerprintCoversTheMintLogicNotJustTheSchema:
         finally:
             cache_version_module._module_source = original_module_source
 
+    def test_screen_research_schema_is_in_the_fingerprint(self):
+        """ai-private#102: research cached under the old schema says
+        ``is_fictional_world: false`` by default; it must not be served once
+        the field can say "undecided"."""
+        import core.cache_version as cache_version_module
+
+        assert "models.screen" in cache_version_module._PROMPT_MODULES
+        baseline = compute_cache_version(
+            "m", prompt_modules=cache_version_module._PROMPT_MODULES
+        )
+        assert baseline != self._mutated_source_version("models.screen")
+
     def test_place_key_mint_logic_is_in_the_fingerprint(self):
         import core.cache_version as cache_version_module
 

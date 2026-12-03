@@ -86,6 +86,10 @@ _PROMPT_MODULES = (
     "models.place_key",
     "core.regions",
     "core.book_identity",
+    # ai-private#102: the screen formatter's schema. Cached research written
+    # before ``is_fictional_world`` could be null carries the old default
+    # False, which the site would read as a decided "real world".
+    "models.screen",
 )
 
 # Extra inputs to a COMPOSED envelope (ADR #40), on top of _PROMPT_MODULES:
