@@ -1563,7 +1563,7 @@ In tests, name the exception type and add `match=`. Alternatively, bind it with 
 ### Trade-offs
 - Some fallbacks now log on every occurrence (a model-less request, an agent with no name). They are rare by construction; if one turns out to be common, it is a (b) site in disguise and gets reclassified, not silenced.
 - An unreadable module now costs a cache miss on every boot instead of a silent stale hit.
-- The sweep covered `plugins/`, `core/`, `agents/`, `api/`, `services/` and `common/`. `evaluation/` and `scripts/` are Part 2.
+- The sweep covered `plugins/`, `core/`, `agents/`, `api/`, `services/` and `common/` (storyland-ai#331), then `evaluation/` and `scripts/` (Part 2: 72 sites, one case (c)). `judge_calibration.fetch_human_scores` returned `{}`, which means "no labels yet", when the Langfuse read failed, so an outage told the labeler to go and label. It now returns None, and `agreement` refuses to report while any trace is unread.
 
 ## Summary: Key Architectural Patterns
 

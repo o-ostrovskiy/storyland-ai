@@ -1078,19 +1078,27 @@ def cmd_build_queue(args: argparse.Namespace) -> int:
     return 0
 
 
-def fetch_human_scores(langfuse: Any, trace_id: str) -> Dict[str, int]:
+def fetch_human_scores(langfuse: Any, trace_id: str) -> Optional[Dict[str, int]]:
     """Latest human_<dimension> label score per dimension.
 
     Labels are identified by the human_ name prefix, NOT by score source:
     labels entered through the annotation UI arrive as ANNOTATION, labels
     entered via the API (e.g. the Claude-labeled 2026-07 pack) as API. The
     prefix is the contract — judge scores are unprefixed.
+
+    Returns None when the read fails. ``{}`` means "read, and no labels yet",
+    so a failed read must never return it (storyland-ai-private#34, case c).
     """
     try:
         response = langfuse.api.scores_v3.get_many_v3(trace_id=trace_id, limit=100)
     except Exception as e:
-        logger.warning("label_scores_fetch_failed", trace_id=trace_id, error=str(e))
-        return {}
+        logger.warning(
+            "label_scores_fetch_failed",
+            trace_id=trace_id,
+            error_type=type(e).__name__,
+            error=str(e),
+        )
+        return None
 
     human_scores: Dict[str, int] = {}
     # API returns newest first; keep the first (latest) value per dimension.
@@ -1117,8 +1125,24 @@ def cmd_agreement(args: argparse.Namespace) -> int:
 
     items = manifest["items"]
     print(f"Fetching human labels for {len(items)} manifest items...")
+    unread: List[str] = []
     for item in items:
-        item["human_scores"] = fetch_human_scores(langfuse, item["trace_id"])
+        scores = fetch_human_scores(langfuse, item["trace_id"])
+        if scores is None:
+            unread.append(item["trace_id"])
+            scores = {}
+        item["human_scores"] = scores
+
+    if unread:
+        # Fail closed: a trace we could not read is not an unlabeled trace,
+        # and an agreement over the readable subset would look complete.
+        print(
+            f"ERROR: could not read human labels for {len(unread)} of "
+            f"{len(items)} manifest items (Langfuse scores API). Agreement "
+            f"not computed; re-run when Langfuse answers. Traces: "
+            f"{', '.join(unread)}"
+        )
+        return 1
 
     agreement = compute_agreement(items)
     if agreement["n_labeled_items"] == 0:
