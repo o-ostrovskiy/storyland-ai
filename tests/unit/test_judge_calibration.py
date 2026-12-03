@@ -227,10 +227,68 @@ class TestFetchHumanScores:
         )
         assert fetch_human_scores(langfuse, "t1") == {"book_relevance": 3}
 
-    def test_api_error_returns_empty(self):
+    def test_api_error_returns_none_not_an_empty_label_set(self):
+        # storyland-ai-private#34 (case c): `{}` is a real answer ("this trace
+        # has no labels yet"), so a failed read must not return it. None is
+        # the absence the caller tells apart.
         langfuse = MagicMock()
         langfuse.api.scores_v3.get_many_v3.side_effect = Exception("down")
+        assert fetch_human_scores(langfuse, "t1") is None
+
+    def test_no_labels_is_still_an_empty_dict(self):
+        langfuse = MagicMock()
+        langfuse.api.scores_v3.get_many_v3.return_value = MagicMock(data=[])
         assert fetch_human_scores(langfuse, "t1") == {}
+
+
+class TestCmdAgreementFetchFailure:
+    """A Langfuse outage while reading labels is an error, never
+    "No human labels found yet" (storyland-ai-private#34, Part 2)."""
+
+    def _run(self, tmp_path, monkeypatch, capsys, side_effect):
+        import argparse
+        import json as _json
+
+        from evaluation.tools import judge_calibration as jc
+
+        manifest = tmp_path / "manifest.json"
+        manifest.write_text(_json.dumps({
+            "queue_name": "q",
+            "items": [
+                {"item_id": "a", "trace_id": "t1", "judge_scores": {"book_relevance": 4}},
+                {"item_id": "b", "trace_id": "t2", "judge_scores": {"book_relevance": 3}},
+            ],
+        }))
+        langfuse = MagicMock()
+        langfuse.api.scores_v3.get_many_v3.side_effect = side_effect
+        monkeypatch.setattr(jc, "make_langfuse_client", lambda: (langfuse, "host"))
+        code = jc.cmd_agreement(argparse.Namespace(manifest=str(manifest), report=None))
+        return code, capsys.readouterr().out
+
+    def test_every_read_failing_is_an_error_not_no_labels_yet(self, tmp_path, monkeypatch, capsys):
+        code, out = self._run(tmp_path, monkeypatch, capsys, ApiError(status_code=503, body="down"))
+        assert code == 1
+        assert "No human labels found yet" not in out
+        assert "could not read human labels for 2 of 2" in out
+
+    def test_one_read_failing_refuses_a_partial_agreement(self, tmp_path, monkeypatch, capsys):
+        answers = iter([MagicMock(data=[]), ApiError(status_code=503, body="down")])
+
+        def side_effect(**_kw):
+            a = next(answers)
+            if isinstance(a, Exception):
+                raise a
+            return a
+
+        code, out = self._run(tmp_path, monkeypatch, capsys, side_effect)
+        assert code == 1
+        assert "could not read human labels for 1 of 2" in out
+        assert "t2" in out
+
+    def test_all_reads_ok_and_unlabeled_still_says_no_labels_yet(self, tmp_path, monkeypatch, capsys):
+        code, out = self._run(tmp_path, monkeypatch, capsys, lambda **_kw: MagicMock(data=[]))
+        assert code == 0
+        assert "No human labels found yet" in out
 
 
 class TestHydrateCandidate:
