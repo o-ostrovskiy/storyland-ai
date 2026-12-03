@@ -27,6 +27,13 @@ from models.work import DEFAULT_WORK_KIND
 
 logger = get_logger(__name__)
 
+#: storyland-ai-private#34: stands in for an agent whose name could not be read
+#: in the search-grounding ledger. It is not a valid ADK agent name (those are
+#: Python identifiers), so it can never match a real researcher passed to
+#: ``unsearched_agents`` / ``searched_agents`` / ``observed_any``, unlike the
+#: old ``"unknown"``, which a real agent may be named.
+UNKNOWN_AGENT = "<unknown agent>"
+
 try:
     from langfuse import Langfuse, propagate_attributes
     LANGFUSE_AVAILABLE = True
@@ -247,6 +254,17 @@ class LangfusePlugin(BasePlugin):
         return "unknown_agent"
 
     @staticmethod
+    def _agent_label(agent: BaseAgent) -> str:
+        """An agent span's name, with the same explicit chain as
+        ``_resolve_root_name`` (storyland-ai-private#34): the real name, else a
+        WARNING and the ``unknown_agent`` label, never a silent default."""
+        name = getattr(agent, "name", None)
+        if name:
+            return name
+        logger.warning("langfuse_agent_name_missing", agent_type=type(agent).__name__)
+        return "unknown_agent"
+
+    @staticmethod
     def _request_source(invocation_context: InvocationContext) -> Optional[RequestSource]:
         """The job's stored request source (common/request_source.py), if any."""
         state = getattr(getattr(invocation_context, "session", None), "state", None)
@@ -357,7 +375,7 @@ class LangfusePlugin(BasePlugin):
             return None
 
         try:
-            agent_name = getattr(agent, 'name', 'unknown_agent')
+            agent_name = self._agent_label(agent)
 
             span = self._current_trace.start_observation(
                 as_type="span",
@@ -404,7 +422,13 @@ class LangfusePlugin(BasePlugin):
             return None
 
         try:
-            model_name = getattr(llm_request, 'model', 'unknown_model') or 'unknown_model'
+            # LlmRequest.model is a declared Optional field: absent means None.
+            # 'unknown_model' is a label only: `_pricing_for` matches exact
+            # model ids, so it is never priced (storyland-ai-private#34).
+            model_name = llm_request.model
+            if not model_name:
+                logger.warning("langfuse_model_name_missing", branch=self._branch_key(callback_context))
+                model_name = 'unknown_model'
             key = self._branch_key(callback_context)
             self._models[key] = model_name
 
@@ -563,7 +587,14 @@ class LangfusePlugin(BasePlugin):
         user-supplied book title, and ``common/logging.py`` forwards INFO logs
         to Sentry against an allowlist that deliberately excludes user content.
         """
-        agent_name = getattr(callback_context, "agent_name", None) or "unknown"
+        agent_name = getattr(callback_context, "agent_name", None)
+        if not agent_name:
+            # storyland-ai-private#34: this name is a key in the ledger that
+            # WorkflowExecutor.discover() reads to decide which payloads may
+            # support a grounded claim. A missing name is logged and recorded
+            # as UNKNOWN_AGENT, which no real agent can be called.
+            logger.warning("search_ledger_agent_name_missing")
+            agent_name = UNKNOWN_AGENT
         search = extract_search_metadata(llm_response)
         # Ledger first, and unconditionally: WorkflowExecutor.discover() reads
         # it to decide which discovery payloads may support a grounded claim.

@@ -74,6 +74,21 @@ def _session_age_seconds(session, now: float) -> float:
         return 0.0
 
 
+def _eviction_order(session) -> float:
+    """Sort key for the hard cap: oldest update first.
+
+    storyland-ai-private#34: an unknown or garbage ``last_update_time`` used to
+    sort as 0.0, the OLDEST possible, so the cap evicted first exactly the
+    sessions ``_session_age_seconds`` promises to keep ("never evict a session
+    we can't reason about"). It now sorts as the newest, so it goes last.
+    """
+    ts = getattr(session, "last_update_time", None)
+    try:
+        return float(ts) if ts is not None else float("inf")
+    except (TypeError, ValueError):
+        return float("inf")
+
+
 async def _prune_inmemory(store, ttl_seconds: int, max_entries: int) -> int:
     """Evict expired + over-cap sessions from an in-memory store. Returns count."""
     entries = _iter_inmemory_sessions(store)
@@ -94,7 +109,7 @@ async def _prune_inmemory(store, ttl_seconds: int, max_entries: int) -> int:
 
     # 2) Hard cap: if still over the cap, evict oldest-update first (age/LRU).
     if max_entries > 0 and len(survivors) > max_entries:
-        survivors.sort(key=lambda e: getattr(e[3], "last_update_time", 0.0) or 0.0)
+        survivors.sort(key=lambda e: _eviction_order(e[3]))
         overflow = len(survivors) - max_entries
         for app_name, user_id, session_id, _session in survivors[:overflow]:
             if await _delete_session(store, app_name, user_id, session_id):

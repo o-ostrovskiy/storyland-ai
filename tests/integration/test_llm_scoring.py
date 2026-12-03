@@ -5,6 +5,8 @@ Tests the full scoring flow with real API calls (recorded via VCR).
 """
 
 import pytest
+from google.genai import errors as genai_errors
+from google.genai import models as genai_models
 import os
 from evaluation.tools.llm_scorer import score_itinerary, ItineraryScores
 
@@ -174,16 +176,47 @@ async def test_score_poor_quality_itinerary():
     assert scores.completeness <= 3, "Minimal itinerary should score low on completeness"
 
 
+# Google's answer to a bad key (HTTP 400), as the genai SDK raises it.
+_INVALID_KEY_BODY = {
+    "error": {
+        "code": 400,
+        "message": "API key not valid. Please pass a valid API key.",
+        "status": "INVALID_ARGUMENT",
+        "details": [
+            {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                "reason": "API_KEY_INVALID",
+            }
+        ],
+    }
+}
+
+
 @pytest.mark.integration
-async def test_score_itinerary_error_handling():
-    """Test error handling when API call fails (invalid API key)."""
+async def test_score_itinerary_error_handling(monkeypatch):
+    """A Gemini client error reaches the caller unchanged (no live call).
+
+    The model call is patched at the SDK boundary, so the offline gate
+    (`make test-integration`) never depends on the network or on Google being
+    up. Everything above that boundary (client construction, prompt building,
+    the scorer's except/log/re-raise) runs for real.
+    """
+    calls = []
+
+    def _reject_key(self, *args, **kwargs):
+        calls.append(kwargs.get("model"))
+        raise genai_errors.ClientError(400, _INVALID_KEY_BODY)
+
+    monkeypatch.setattr(genai_models.Models, "generate_content", _reject_key)
+
     itinerary = {
         "summary": "Test itinerary",
         "cities": [{"city": "Paris", "country": "France", "days": 1, "stops": []}],
     }
 
-    # Use invalid API key to trigger error
-    with pytest.raises(Exception):
+    # Narrowed (storyland-ai-private#34): any exception would also pass on a
+    # broken import or a bad fixture.
+    with pytest.raises(genai_errors.ClientError, match="API_KEY_INVALID"):
         await score_itinerary(
             api_key="invalid-api-key-that-will-fail",
             book_title="Test Book",
@@ -193,3 +226,6 @@ async def test_score_itinerary_error_handling():
             preferences=None,
             model_name="gemini-2.0-flash-lite",
         )
+
+    # The error came from the patched model call, not from anything before it.
+    assert calls == ["gemini-2.0-flash-lite"]
