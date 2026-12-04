@@ -806,6 +806,40 @@ def _drop_suggestions_naming_removed_cities(
 _SCREEN_WORK_KINDS = SCREEN_WORK_KINDS
 
 
+# The world facts a film or series journey carries to the site (ai-private#102).
+SCREEN_WORLD_KEYS = ("is_fictional_world", "world_name")
+
+
+def stamp_screen_world(
+    itinerary_dict: Optional[dict], work_kind: str, book_context: Optional[dict]
+) -> Optional[dict]:
+    """Copy a screen work's world from discovery's research onto the itinerary.
+
+    The site draws a world line ("Westeros is fictional ...") from two
+    top-level itinerary keys, ``is_fictional_world`` and ``world_name``. They
+    come from ``state["book_context"]`` (``ScreenResearch``), never from the
+    composer, whose schema has no slot for them.
+
+    - A book journey carries neither key: absent, not ``False`` and not ``""``.
+    - An undecided flag (missing, None, or not a bool) stays absent.
+    - ``world_name`` is set only for an invented world with a non-blank name.
+    """
+    if not isinstance(itinerary_dict, dict):
+        return itinerary_dict
+    for key in SCREEN_WORLD_KEYS:
+        itinerary_dict.pop(key, None)
+    if work_kind not in _SCREEN_WORK_KINDS or not isinstance(book_context, dict):
+        return itinerary_dict
+    flag = book_context.get("is_fictional_world")
+    if not isinstance(flag, bool):
+        return itinerary_dict
+    itinerary_dict["is_fictional_world"] = flag
+    name = book_context.get("world_name")
+    if flag and isinstance(name, str) and name.strip():
+        itinerary_dict["world_name"] = name.strip()
+    return itinerary_dict
+
+
 def clear_screen_claims_unless_screen_work(
     stops_holder: Optional[dict], work_kind: object, stops_path: str = "itinerary"
 ) -> Optional[dict]:
@@ -881,6 +915,9 @@ def extract_itinerary_from_response(
         itinerary_dict = sanitize_itinerary_explanations(itinerary_dict)
         itinerary_dict = clear_screen_claims_unless_screen_work(
             itinerary_dict, state_accessor.work_kind
+        )
+        itinerary_dict = stamp_screen_world(
+            itinerary_dict, state_accessor.work_kind, state_accessor.book_context
         )
         # Prompt v7: bold the book's known names in code and keep at most one
         # verified model pick per field (core/reading_highlights.py). Runs

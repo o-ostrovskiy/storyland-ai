@@ -1366,6 +1366,9 @@ A film or series journey makes a claim a book journey never does: "the story is 
 ### Trade-offs
 A true setting the composer labelled without a source reads as "Filmed here" until the prompts cite it (the screen prompts, ADR #36, ask for the source). That under-claims; it never over-claims.
 
+### Addendum (2026-12-03, storyland-ai-private#102): the world reaches the site
+The site draws a world line on a screen journey ("Westeros is fictional ..."). The itinerary dict now carries two optional top-level keys, `is_fictional_world` and `world_name`, on the same path as `screen_claim` (the `itinerary` SSE event; be passes the dict through untyped). `core/extraction.py::stamp_screen_world` copies them in `_finalize` from `state["book_context"]` (`ScreenResearch`), never from the composer, whose schema has no slot for them. Rules: a book journey carries neither key (absent, not `false` or `""`). `ScreenResearch.is_fictional_world` is now `Optional[bool]`, defaulting to None, so an undecided answer stays absent instead of becoming `false`. `world_name` is kept only for an invented world. `models.screen` joined the discovery cache fingerprint, so research cached under the old `False` default is not served.
+
 ## 35. Discovery Stops When the Search Found a Different Book (2026-11-21)
 
 ### Context

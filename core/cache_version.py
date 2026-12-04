@@ -86,6 +86,10 @@ _PROMPT_MODULES = (
     "models.place_key",
     "core.regions",
     "core.book_identity",
+    # ai-private#102: the screen formatter's schema. Cached research written
+    # before ``is_fictional_world`` could be null carries the old default
+    # False, which the site would read as a decided "real world".
+    "models.screen",
     # storyland-ai-private#12: the discovery factories wire the book identity
     # into each agent's instruction. A wiring change there (an agent that gains
     # or loses the block) changes what the model is told, so it flips the
