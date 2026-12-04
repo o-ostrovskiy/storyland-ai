@@ -7,10 +7,15 @@ based on geographic proximity using LLM world knowledge.
 
 from google.adk.agents import LlmAgent
 from models.discovery import RegionAnalysis
-from agents.prompts import AgentPrompts, load_prompts
+from agents.prompts import AgentPrompts, book_identity_block, load_prompts
 
 
-def create_region_analyzer_agent(model, prompts: AgentPrompts | None = None):
+def create_region_analyzer_agent(
+    model,
+    book_title: str | None = None,
+    author: str | None = None,
+    prompts: AgentPrompts | None = None,
+):
     """
     Create the region analyzer agent.
 
@@ -19,6 +24,11 @@ def create_region_analyzer_agent(model, prompts: AgentPrompts | None = None):
 
     Args:
         model: The LLM model to use
+        book_title: Exact title of the selected work (storyland-ai-private#12).
+        author: Exact author of the selected work. With the title, it is the
+            only thing that separates two works that share a title; without
+            them the analyzer once grouped Murakami's Tokyo under Holan's
+            "Norwegian Wood".
         prompts: Optional AgentPrompts instance. Loads default version if not provided.
 
     Returns:
@@ -31,5 +41,8 @@ def create_region_analyzer_agent(model, prompts: AgentPrompts | None = None):
         model=model,
         output_schema=RegionAnalysis,
         output_key="region_analysis",
-        instruction=prompts.region_analyzer,
+        instruction=(
+            book_identity_block(book_title, author) if book_title else ""
+        )
+        + prompts.region_analyzer,
     )

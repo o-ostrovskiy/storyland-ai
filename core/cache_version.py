@@ -86,6 +86,14 @@ _PROMPT_MODULES = (
     "models.place_key",
     "core.regions",
     "core.book_identity",
+    # storyland-ai-private#12: the discovery factories wire the book identity
+    # into each agent's instruction. A wiring change there (an agent that gains
+    # or loses the block) changes what the model is told, so it flips the
+    # namespace too. The orchestrator is left out: it also builds the
+    # place→book, expansion and recommendation flows.
+    "agents.book_context_agent",
+    "agents.discovery_agents",
+    "agents.region_analyzer_agent",
 )
 
 # Extra inputs to a COMPOSED envelope (ADR #40), on top of _PROMPT_MODULES:

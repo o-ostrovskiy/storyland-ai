@@ -247,6 +247,11 @@ def _metadata_payload(
 APP_NAME = "storyland"
 
 
+
+def _key_part(value: str) -> str:
+    """One `|`-separated cache-key field, escaped so it can't contain a bare `|`."""
+    return value.replace("\\", "\\\\").replace("|", "\\|")
+
 class WorkflowExecutor:
     """Orchestrates the 3-phase literary itinerary workflow.
 
@@ -650,7 +655,11 @@ class WorkflowExecutor:
         # and compute_cache_version() does not hash the modules changed here so
         # nothing else would invalidate them. One bounded cold-cache period is
         # the right price for the guard actually applying.
-        key = f"discover:v3:{norm_title}|{norm_author}|{pref_sig}"
+        # storyland-ai-private#12: `|` and the backslash are escaped in each part, so a
+        # title or author containing `|` can no longer collide with another
+        # pair ("A|B" by "C" vs "A" by "B|C"). A title and author without
+        # either character keep a byte-identical key.
+        key = f"discover:v3:{_key_part(norm_title)}|{_key_part(norm_author)}|{pref_sig}"
         norm_vibe = (vibe or "").strip().lower()
         if norm_vibe:
             key += f"|vibe={norm_vibe}"
