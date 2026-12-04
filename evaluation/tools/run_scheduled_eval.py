@@ -43,6 +43,7 @@ import uuid
 # LLM-as-judge scorer (Issue #96)
 from evaluation.tools.llm_scorer import score_itinerary, score_criteria_coverage
 from evaluation.tools.experiment_run import link_experiment_item
+from evaluation.tools.invented_reason import aggregate_invented_reasons, summarize_invented_reasons
 
 try:
     from langfuse import Langfuse
@@ -886,6 +887,8 @@ async def run_evaluation_on_dataset(
         # Deterministic reading-highlight roll-up (prompt v7): are the
         # composer's bold picks found verbatim, within the cap, and present?
         "reading_highlights": aggregate_reading_highlights(case_results),
+        # Deterministic invented-reason tripwire (ai-private#75), never judged.
+        "invented_reasons": aggregate_invented_reasons(case_results),
         # Production defect occurrences (ai-private#33), counted, never folded
         # into score variance.
         "defects": count_defects(case_results),
@@ -1389,6 +1392,9 @@ Find cities, landmarks, and author-related sites, then group them into practical
             # Deterministic, not judged — see summarize_search_grounding.
             "search_grounding": search_grounding,
             "reading_highlights": summarize_reading_highlights(itinerary_data),
+            # Deterministic (ai-private#75): sentences that give a judgement of
+            # the writing as the cause of a real-world event (the Porto medal).
+            "invented_reasons": summarize_invented_reasons(itinerary_data),
             # Full payload + the preferences the judge saw, so results JSONs
             # are self-contained for human review and judge calibration
             # (previously only Langfuse traces carried the itinerary).
@@ -1720,6 +1726,16 @@ def main():
                 f"{highlights['stops_with_book_hook']}/{highlights['stops_total']} stops with a book hook; "
                 f"{highlights['cases_with_headline']}/{highlights['cases']} case(s) with a headline"
             )
+
+        invented = result.get("invented_reasons")
+        if invented:
+            print(
+                f"Invented reasons [deterministic]: {len(invented['flagged'])} sentence(s) flagged "
+                f"of {invented['sentences_checked']} checked, in "
+                f"{invented['cases_flagged']}/{invented['cases']} case(s)"
+            )
+            for sentence in invented["flagged"][:3]:
+                print(f"  flagged: {sentence}")
 
         # Deterministic (not judged): did the researchers actually search?
         grounding = result.get("search_grounding")
