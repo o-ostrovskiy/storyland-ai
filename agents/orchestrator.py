@@ -134,7 +134,9 @@ def create_book_to_place_discovery_workflow(
         taste_context=taste_context,
         prompts=prompts,
     )
-    region_analyzer = create_region_analyzer_agent(model, prompts=prompts)
+    region_analyzer = create_region_analyzer_agent(
+        model, book_title=book_title, author=author, prompts=prompts
+    )
     join = JoinNode(name="discovery_join")
 
     return Workflow(

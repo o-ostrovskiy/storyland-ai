@@ -6,7 +6,7 @@ Three researcher/formatter agent pairs (run as parallel graph branches) that dis
 
 from google.adk.agents import LlmAgent
 from models.discovery import CityDiscovery, LandmarkDiscovery, AuthorSites
-from agents.prompts import AgentPrompts, book_facts_block, load_prompts
+from agents.prompts import AgentPrompts, book_facts_block, book_identity_block, load_prompts
 
 
 def create_city_agents(
@@ -48,7 +48,8 @@ def create_city_agents(
         model=model,
         output_schema=CityDiscovery,
         output_key="city_discovery",
-        instruction=prompts.city_formatter,
+        # storyland-ai-private#12: the formatter keeps or drops places too.
+        instruction=book_identity_block(book_title, author) + prompts.city_formatter,
     )
 
     return city_researcher, city_formatter
@@ -93,7 +94,8 @@ def create_landmark_agents(
         model=model,
         output_schema=LandmarkDiscovery,
         output_key="landmark_discovery",
-        instruction=prompts.landmark_formatter,
+        # storyland-ai-private#12: the formatter keeps or drops places too.
+        instruction=book_identity_block(book_title, author) + prompts.landmark_formatter,
     )
 
     return landmark_researcher, landmark_formatter
@@ -138,7 +140,8 @@ def create_author_agents(
         model=model,
         output_schema=AuthorSites,
         output_key="author_sites",
-        instruction=prompts.author_formatter,
+        # storyland-ai-private#12: the formatter keeps or drops places too.
+        instruction=book_identity_block(book_title, author) + prompts.author_formatter,
     )
 
     return author_researcher, author_formatter

@@ -1565,6 +1565,21 @@ In tests, name the exception type and add `match=`. Alternatively, bind it with 
 - An unreadable module now costs a cache miss on every boot instead of a silent stale hit.
 - The sweep covered `plugins/`, `core/`, `agents/`, `api/`, `services/` and `common/` (storyland-ai#331), then `evaluation/` and `scripts/` (Part 2: 72 sites, one case (c)). `judge_calibration.fetch_human_scores` returned `{}`, which means "no labels yet", when the Langfuse read failed, so an outage told the labeler to go and label. It now returns None, and `agreement` refuses to report while any trace is unread.
 
+## 45. The Work's Identity Reaches Every Discovery Agent: Title AND Author (2026-12-02)
+
+### Context
+storyland-ai-private#12. A reader picked Jerri Holan's *Norwegian Wood: A Tradition of Building* and got a correct primary region in Norway, plus a "More Destinations" region in Tokyo and Waseda, the setting of Murakami's novel with the same title. Under the graph runtime (ADR #24), a node sees only its trigger chain. The three researchers got the title and the author back through `book_facts_block`. The three discovery formatters, the book-context formatter and `region_analyzer` got neither: the analyzer groups cities with nothing to separate the two works. This is the second time the class has come up (MYS-548 was the cover lookup).
+
+### Decision
+Every agent in the discovery graph is told the title and the author. The formatters and `region_analyzer` get `book_identity_block`; the researchers keep `book_facts_block`. Both carry `SAME_TITLE_RULE`: another work may share the title, so keep only places tied to this title by this author. The text lives in `agents/prompts.py`. The three discovery factory modules are now fingerprinted by `core/cache_version.py` too, so a wiring change (an agent gaining or losing the block) also flips the cache namespace. `tests/unit/test_book_identity_reaches_every_agent.py` walks the discovery graph for a book, a film and a series, and fails if any agent lacks the title or the author.
+
+`_discovery_cache_key` escapes `|` and the backslash in the title and the author, so `("A|B", "C")` and `("A", "B|C")` no longer share an entry. A key without those characters is byte-identical.
+
+### Trade-offs
+- This PR flips the discovery and compose cache namespaces once (new prompt text), so the first requests after the ship are cold.
+- Fingerprinting the factory modules also flips the namespace on an unrelated edit to them. The orchestrator stays out because it builds the other flows too.
+- Prompt text can't guarantee the model drops a same-title place. The live check (Holan's book returns no Tokyo or Waseda region) is a paid run and waits for Olga.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
