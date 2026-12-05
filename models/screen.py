@@ -36,9 +36,21 @@ class ScreenResearch(BaseModel):
     filming_locations: List[str] = Field(
         default_factory=list, description="Real places where scenes were filmed."
     )
-    is_fictional_world: bool = Field(
-        default=False,
-        description="True when the story's world is invented (Westeros, Middle-earth, Pandora).",
+    # None = the research did not decide. The site's world line reads this
+    # (ai-private#102), so "undecided" must never collapse into False.
+    is_fictional_world: Optional[bool] = Field(
+        default=None,
+        description=(
+            "True when the story's world is invented (Westeros, Middle-earth, Pandora); "
+            "false when it is the real world; null when the research could not tell."
+        ),
+    )
+    world_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "The invented world's name (Westeros, Middle-earth, Pandora). "
+            "Null when the world is real or unknown."
+        ),
     )
     time_period: Optional[str] = Field(
         default=None, description="Era or timeframe of the story; null when unknown."
@@ -60,6 +72,10 @@ class ScreenResearch(BaseModel):
         # journey is built from filming locations and creator sites only.
         if self.is_fictional_world and self.story_locations:
             self.story_locations = []
+        # A world name only means something for an invented world: for a real
+        # one it would be a place, and for an undecided one a guess.
+        name = self.world_name.strip() if isinstance(self.world_name, str) else ""
+        self.world_name = name if (self.is_fictional_world is True and name) else None
         return self
 
 

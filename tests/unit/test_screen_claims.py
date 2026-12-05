@@ -61,11 +61,13 @@ def _claims(itinerary):
 
 
 class TestScreenContext:
-    def test_defaults_are_empty_and_real_world(self):
+    def test_defaults_are_empty_and_undecided(self):
+        # ai-private#102: "not decided" is None, never False (the site reads it).
         ctx = ScreenContext()
-        assert (ctx.story_locations, ctx.filming_locations, ctx.source_work, ctx.is_fictional_world) == (
-            [], [], None, False
-        )
+        assert (
+            ctx.story_locations, ctx.filming_locations, ctx.source_work,
+            ctx.is_fictional_world, ctx.world_name,
+        ) == ([], [], None, None, None)
 
     def test_an_invented_world_has_no_real_setting(self):
         ctx = ScreenContext(
@@ -190,6 +192,7 @@ def _accessor(work_kind, itinerary, grounding_text="", expansion=None):
         composer_envelope={"itinerary": itinerary, "suggestions": []},
         final_itinerary=None,
         last_expansion=expansion,
+        book_context=None,
     )
 
 
