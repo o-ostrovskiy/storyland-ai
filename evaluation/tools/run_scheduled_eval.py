@@ -360,6 +360,23 @@ def aggregate_reading_highlights(case_results: List[Dict[str, Any]]) -> Optional
     }
 
 
+def invented_reason_report_lines(invented: Optional[Dict[str, Any]]) -> List[str]:
+    """The report lines for one dataset's invented-reason roll-up (ai-private#75).
+
+    None (no case had an itinerary) prints nothing. At most three flagged
+    sentences are quoted, so a bad run doesn't flood the log.
+    """
+    if not invented:
+        return []
+    lines = [
+        f"Invented reasons [deterministic]: {len(invented['flagged'])} sentence(s) flagged "
+        f"of {invented['sentences_checked']} checked, in "
+        f"{invented['cases_flagged']}/{invented['cases']} case(s)"
+    ]
+    lines.extend(f"  flagged: {sentence}" for sentence in invented["flagged"][:3])
+    return lines
+
+
 def case_defect(exc: BaseException) -> Optional[str]:
     """The named production defect a failed case hit, or None (ai-private#33).
 
@@ -1727,15 +1744,8 @@ def main():
                 f"{highlights['cases_with_headline']}/{highlights['cases']} case(s) with a headline"
             )
 
-        invented = result.get("invented_reasons")
-        if invented:
-            print(
-                f"Invented reasons [deterministic]: {len(invented['flagged'])} sentence(s) flagged "
-                f"of {invented['sentences_checked']} checked, in "
-                f"{invented['cases_flagged']}/{invented['cases']} case(s)"
-            )
-            for sentence in invented["flagged"][:3]:
-                print(f"  flagged: {sentence}")
+        for line in invented_reason_report_lines(result.get("invented_reasons")):
+            print(line)
 
         # Deterministic (not judged): did the researchers actually search?
         grounding = result.get("search_grounding")

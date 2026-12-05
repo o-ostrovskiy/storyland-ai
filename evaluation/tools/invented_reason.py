@@ -9,12 +9,22 @@ It flags a sentence that joins a real-world event (an award, a medal, a
 statue, a street named after someone) to a literary judgement (evocative
 descriptions, vivid prose, a loving portrait) with a causal connective
 ("because", "so ... that", "which is why", "earned"), with the connective
-between the two. The same fact without the causal clause passes, and so does
-an ordinary causal sentence about a book's plot, which has no real-world
-event in it.
+between the two. A connective that opens the sentence ("Because his
+descriptions are so evocative, the city awarded him ...") counts when the
+judgement is in its clause, before the first comma, and the event comes after
+that comma. The same fact without the causal clause passes, and so does an
+ordinary causal sentence about a book's plot, which has no real-world event
+in it.
 
 It is a tripwire, not a fact-checker: it finds the shape of the Porto
-sentence, not every unsupported claim. It runs in the unit suite over recorded
+sentence, not every unsupported claim. It reads word lists and word order, not
+grammar, so it also flags two shapes that make no causal claim about the
+writing (known limits; the flag is a report line, never a gate):
+- the judgement describes the event's subject, not its cause: "Porto's
+  riverside, so vividly described by Zimler, earned UNESCO status in 1996."
+- the "so ... that" clause has another result, and the event follows in a
+  separate clause: "His descriptions of Porto are so evocative that readers
+  flock there, and he won a prize." It runs in the unit suite over recorded
 place->book blurbs and as a report line in the scheduled eval. It is not an
 always-on check over production output.
 """
@@ -59,6 +69,9 @@ _CAUSAL = re.compile(
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"'”’)]*\s+")
 
+# What may come before a connective that still opens its sentence.
+_OPENING_PUNCTUATION = " \t\"'“‘("
+
 
 @dataclass(frozen=True)
 class InventedReason:
@@ -78,10 +91,13 @@ def split_sentences(text: str) -> List[str]:
 def check_sentence(sentence: str) -> Optional[InventedReason]:
     """The flag for one sentence, or None.
 
-    Flagged only when a causal connective sits between an event and a
-    judgement (either order): the judgement is then given as the event's
-    cause. A connective inside "so evocative that" counts its own adjective
-    as the judgement.
+    Flagged when a causal connective sits between an event and a judgement
+    (either order): the judgement is then given as the event's cause. A
+    connective inside "so evocative that" counts its own adjective as the
+    judgement. A connective that opens the sentence is flagged when the
+    judgement is in its own clause (before the first comma) and the event
+    comes after that comma; an opening clause with no judgement in it
+    ("Because it rained all week, ...") is not.
     """
     events = list(_EVENT.finditer(sentence))
     judgements = list(_JUDGEMENT.finditer(sentence))
@@ -89,11 +105,14 @@ def check_sentence(sentence: str) -> Optional[InventedReason]:
         return None
     for causal in _CAUSAL.finditer(sentence):
         cs, ce = causal.start(), causal.end()
+        opens = not sentence[:cs].strip(_OPENING_PUNCTUATION)
+        comma = sentence.find(",", ce) if opens else -1
         for e in events:
             for j in judgements:
                 judgement_then_event = j.start() < ce and e.start() >= ce
                 event_then_judgement = e.end() <= cs and j.start() >= cs
-                if judgement_then_event or event_then_judgement:
+                opening_clause = comma > 0 and ce <= j.start() < comma < e.start()
+                if judgement_then_event or event_then_judgement or opening_clause:
                     return InventedReason(sentence, e.group(0), j.group(0), causal.group(0))
     return None
 
@@ -118,10 +137,11 @@ def scan_texts(texts: Iterable[Any]) -> Dict[str, Any]:
     return {"sentences_checked": checked, "flagged": flagged}
 
 
-# Itinerary fields a reader reads as prose (the composer's own words).
-_ITINERARY_FIELDS = ("summary_text", "headline", "travel_note")
-_CITY_FIELDS = ("overview", "intro", "why")
-_STOP_FIELDS = ("reason", "notes", "book_hook", "why_it_fits", "description")
+# Itinerary fields a reader reads as prose (the composer's own words): the
+# string fields of TripItinerary, CityPlan and CityStop in models/itinerary.py.
+_ITINERARY_FIELDS = ("summary_text", "headline")
+_CITY_FIELDS = ("overview",)
+_STOP_FIELDS = ("reason", "notes", "book_hook")
 
 
 def itinerary_texts(itinerary_data: Any) -> List[str]:
