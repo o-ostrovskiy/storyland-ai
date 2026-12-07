@@ -619,7 +619,7 @@ def _matches_city_as_standalone_word(
     action_prompt: str,
     other_city_names: Sequence[str] = (),
 ) -> bool:
-    """True if ``city_name`` appears in ``action_prompt`` as its own place
+    r"""True if ``city_name`` appears in ``action_prompt`` as its own place
     mention, not as the tail of a different, longer proper noun (MYS-401 —
     a plain substring check let a trip city named "York" match an
     action_prompt mentioning "New York", merging into the wrong city).
