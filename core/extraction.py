@@ -24,6 +24,7 @@ from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     demote_set_here_that_lost_grounding,
     downgrade_unsupported_set_here_claims,
+    drop_filmed_here_without_filming_scene,
     strong_set_here_stops,
 )
 from models.book import BookRecommendationsResult
@@ -900,6 +901,11 @@ def extract_itinerary_from_response(
             itinerary_dict, grounding_text, evidence_disqualified
         )
         demote_set_here_that_lost_grounding(strong_set_here)
+        # ai-private#106: "filmed here" needs its scene; a stop without one is
+        # dropped, and a city it empties goes with it.
+        itinerary_dict = drop_filmed_here_without_filming_scene(
+            itinerary_dict, state_accessor.work_kind
+        )
         identities_before = _city_names(itinerary_dict)
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
         # MYS-660 r6/r7: a city the guard above just removed can orphan a
@@ -966,16 +972,18 @@ def extract_itinerary_from_response(
 
 def extract_expansion_from_state(state_accessor) -> Optional[dict]:
     """Extract and validate the last expansion result from session state."""
-    return clear_screen_claims_unless_screen_work(
-        downgrade_unsupported_set_here_claims(
-            sanitize_expansion_explanations(
-                validate_expansion_result(state_accessor.last_expansion)
-            ),
-            state_accessor.work_kind,
-            stops_path="expansion",
+    expansion = downgrade_unsupported_set_here_claims(
+        sanitize_expansion_explanations(
+            validate_expansion_result(state_accessor.last_expansion)
         ),
         state_accessor.work_kind,
         stops_path="expansion",
+    )
+    expansion = drop_filmed_here_without_filming_scene(
+        expansion, state_accessor.work_kind, stops_path="expansion"
+    )
+    return clear_screen_claims_unless_screen_work(
+        expansion, state_accessor.work_kind, stops_path="expansion"
     )
 
 

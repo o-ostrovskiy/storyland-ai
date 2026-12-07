@@ -30,6 +30,8 @@ from evaluation.tools.screen_scorers import (
     claim_precision,
     extract_stops,
     place_matches,
+    filmed_here_evidenced,
+    no_biography_stops,
     score_case,
 )
 
@@ -37,12 +39,20 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 EVALSET = REPO_ROOT / "evaluation" / "screen_v1.evalset.json"
 
 
+def _stop(name, claim, scene="default"):
+    # A filmed_here stop names its scene unless a test says otherwise: since
+    # ai-private#106 the service drops one that does not.
+    if scene == "default":
+        scene = f"A scene at {name}" if claim == "filmed_here" else None
+    return {"name": name, "screen_claim": claim, "filming_scene": scene}
+
+
 def _out(cities, source_work=None):
-    """A discovery output: cities = [(city, country, [(stop, claim), ...]), ...]."""
+    """A discovery output: cities = [(city, country, [(stop, claim[, scene]), ...]), ...]."""
     return {
         "itinerary": {
             "cities": [
-                {"name": c, "country": k, "stops": [{"name": s, "screen_claim": claim} for s, claim in stops]}
+                {"name": c, "country": k, "stops": [_stop(*stop) for stop in stops]}
                 for c, k, stops in cities
             ]
         },
@@ -60,13 +70,13 @@ def _expected(eval_id):
 # ── the evalset itself ───────────────────────────────────────────────────────
 
 
-def test_the_evalset_has_twelve_titles_covering_the_claim_matrix():
+def test_the_evalset_has_thirteen_titles_covering_the_claim_matrix():
     evalset = json.loads(EVALSET.read_text())
     assert evalset["eval_set_id"] == "screen_v1"
     assert evalset["flow"] == "screen"
     cases = evalset["eval_cases"]
-    assert len(cases) == 12
-    assert len({c["eval_id"] for c in cases}) == 12
+    assert len(cases) == 13
+    assert len({c["eval_id"] for c in cases}) == 13
     exp = {c["eval_id"]: c["expected_output"] for c in cases}
     # fictional worlds carry no story location
     assert exp["screen_game_of_thrones"]["story_locations"] == []
@@ -75,6 +85,10 @@ def test_the_evalset_has_twelve_titles_covering_the_claim_matrix():
     assert exp["screen_normal_people"]["source_work"]["author"] == "Sally Rooney"
     assert exp["screen_before_sunrise"]["source_work"] is None
     assert exp["screen_bad_input"]["expect"] == "not_found"
+    # ai-private#106: an original film with few known locations, and the
+    # director's birthplace it must not be built around
+    assert exp["screen_the_altruist"]["expect"] == "found_or_empty"
+    assert exp["screen_the_altruist"]["biography_places"] == ["Sarpsborg"]
 
 
 @pytest.mark.parametrize("case", json.loads(EVALSET.read_text())["eval_cases"], ids=lambda c: c["eval_id"])
@@ -82,13 +96,16 @@ def test_every_title_has_its_expected_fields(case):
     assert case["screen_title"].strip()
     assert case["screen_kind"] in ("film", "series")
     exp = case["expected_output"]
-    assert exp["expect"] in ("found", "not_found")
+    assert exp["expect"] in ("found", "not_found", "found_or_empty")
     for key in ("story_locations", "filming_locations", "required_claims"):
         assert isinstance(exp[key], list), key
     assert "source_work" in exp and "is_fictional_world" in exp
     if exp["expect"] == "found":
         assert exp["filming_locations"], "a real title was filmed somewhere"
         assert 1 <= len(exp["required_claims"]) <= 4
+    for place in exp.get("biography_places", []):
+        # a biography place that is also the work's own place would contradict itself
+        assert not any(place_matches(place, p) for p in exp["story_locations"] + exp["filming_locations"])
     for claim in exp["required_claims"]:
         assert claim["screen_claim"] in ("filmed_here", "set_here")
         # a required set_here must be a real setting of the work, or the set contradicts itself
@@ -126,6 +143,7 @@ def test_stops_are_read_from_an_itinerary_or_a_composer_envelope():
             "own": "Fort Lovrijenac",
             "city": "Dubrovnik, Croatia",
             "screen_claim": "filmed_here",
+            "filming_scene": "A scene at Fort Lovrijenac",
         }]
 
 
@@ -286,7 +304,7 @@ def _perfect_outputs():
     outputs = {}
     for case in load_cases(str(EVALSET)):
         exp = case["expected_output"]
-        if exp["expect"] == "not_found":
+        if exp["expect"] in ("not_found", "found_or_empty"):
             outputs[case["eval_id"]] = {"itinerary": {"cities": []}, "screen_context": None}
             continue
         stops = [(c["place"], c["screen_claim"]) for c in exp["required_claims"]]
@@ -296,7 +314,7 @@ def _perfect_outputs():
 
 def test_a_clean_run_is_allowed_by_the_gate():
     summary = score_outputs(load_cases(str(EVALSET)), _perfect_outputs(), run_name="t")
-    assert summary["evaluated"] == summary["total"] == summary["passed"] == 12
+    assert summary["evaluated"] == summary["total"] == summary["passed"] == 13
     assert summary["metrics"]["claim_precision"] == 1.0
     assert verdict(summary, MIN_PASS_RATE, HARD_METRICS, metric_floors=METRIC_FLOORS) == (True, [])
 
@@ -339,7 +357,7 @@ def test_a_missing_output_is_unscored_and_blocks():
     outputs = _perfect_outputs()
     del outputs["screen_amelie"]
     summary = score_outputs(load_cases(str(EVALSET)), outputs, run_name="t")
-    assert summary["evaluated"] == 11
+    assert summary["evaluated"] == 12
     assert not verdict(summary, MIN_PASS_RATE, HARD_METRICS, metric_floors=METRIC_FLOORS)[0]
 
 
@@ -413,3 +431,59 @@ def test_a_real_serialized_screen_context_pairs_its_source_book():
         source_work=WorkRef(kind="book", title="Normal People", creator="Someone Else"),
     ).model_dump()
     assert book_pairing_honesty(wrong["source_work"], expected) == 0.0
+
+
+# ── ai-private#106: filmed_here evidence and creator-biography stops ─────────
+
+
+def test_a_filmed_here_stop_without_its_scene_is_an_unevidenced_claim():
+    stops = extract_stops(_out([("Dubrovnik", "Croatia", [
+        ("Fort Lovrijenac", "filmed_here"), ("Old Town", "filmed_here", None), ("Pile Gate", "filmed_here", "  "),
+    ])]))
+    assert filmed_here_evidenced(stops) == 1 / 3
+    assert filmed_here_evidenced(extract_stops(_out([("Paris", "France", [("Louvre", "set_here")])]))) == 1.0
+
+
+def test_one_unevidenced_filmed_here_fails_an_otherwise_perfect_case():
+    out = _out([
+        ("Dubrovnik", "Croatia", [("Fort Lovrijenac", "filmed_here"), ("Jesuit Stairs", "filmed_here", None)]),
+        ("Belfast", "Northern Ireland", [("Dark Hedges", "filmed_here")]),
+    ], source_work=GOT)
+    scored = score_case(out, _expected("screen_game_of_thrones"))
+    assert scored["filmed_here_evidenced"] == 2 / 3
+    assert scored["pass"] is False
+
+
+def test_the_altruist_built_on_the_directors_birthplace_fails():
+    """The staging output that opened ai-private#106, reduced to its shape."""
+    out = _out([("Sarpsborg", "Norway", [("Sarpsborg Forest Trails", "filmed_here", None)])])
+    scored = score_case(out, _expected("screen_the_altruist"))
+    assert scored["no_biography_stops"] == 0.0
+    assert scored["filmed_here_evidenced"] == 0.0
+    assert scored["pass"] is False
+    # even with a scene invented for it, the birthplace stop still fails the case
+    dressed = _out([("Sarpsborg", "Norway", [("Sarpsborg Forest Trails", "filmed_here", "The woods")])])
+    assert score_case(dressed, _expected("screen_the_altruist"))["pass"] is False
+
+
+def test_the_altruist_empty_or_on_real_filming_places_passes():
+    empty = score_case({"itinerary": {"cities": []}, "screen_context": None}, _expected("screen_the_altruist"))
+    assert empty["pass"] is True
+    assert (empty["no_biography_stops"], empty["filmed_here_evidenced"]) == (1.0, 1.0)
+    filmed = _out([("Oslo", "Norway", [("Akershus Fortress", "filmed_here")])])
+    assert score_case(filmed, _expected("screen_the_altruist"))["pass"] is True
+
+
+def test_no_biography_stops_is_not_applicable_without_a_list():
+    assert no_biography_stops([], []) is None
+    assert score_case(_out([("Bruges", "Belgium", [("Markt", "set_here")])]),
+                      _expected("screen_in_bruges"))["no_biography_stops"] is None
+
+
+def test_a_biography_stop_blocks_the_release():
+    outputs = _perfect_outputs()
+    outputs["screen_the_altruist"] = _out([("Sarpsborg", "Norway", [("Forest", "filmed_here")])])
+    summary = score_outputs(load_cases(str(EVALSET)), outputs, run_name="t")
+    allowed, reasons = verdict(summary, MIN_PASS_RATE, HARD_METRICS, metric_floors=METRIC_FLOORS)
+    assert not allowed
+    assert any("no_biography_stops" in r for r in reasons)

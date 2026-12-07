@@ -182,7 +182,11 @@ class TestWorkflows:
         for name in ("city_researcher", "landmark_researcher", "author_researcher"):
             assert screen[name].instruction.endswith(OVERLAY["replace"][name])
             assert screen[name].instruction != book[name].instruction
-        assert screen["region_analyzer"].instruction == book["region_analyzer"].instruction
+        # ai-private#106: the region analyzer keeps the book text and adds the
+        # rule that a creator's biography city is no region of the work
+        assert screen["region_analyzer"].instruction == (
+            book["region_analyzer"].instruction + OVERLAY["append"]["region_analyzer"]
+        )
         assert screen["book_context_formatter"].output_schema is ScreenResearch
 
     def test_book_composition_is_the_v4_composer(self):
@@ -193,3 +197,22 @@ class TestWorkflows:
     def test_screen_composition_gets_the_claim_rules(self, kind):
         agents = _agents(create_book_to_place_composition_workflow(MODEL, work_kind=kind))
         assert agents["trip_composer"].instruction == for_kind(kind).trip_composer
+
+
+class TestNoCreatorBiography:
+    """ai-private#106: the screen path never asks for, or keeps, the creator's life."""
+
+    @pytest.mark.parametrize("name", ["city_researcher", "author_researcher"])
+    def test_no_researcher_searches_the_creators_hometown(self, name):
+        text = OVERLAY["replace"][name]
+        assert "hometown\"" not in text and "birthplace\"" not in text  # no such search query
+        assert "NEVER use the creator's life" in text
+
+    def test_the_composer_requires_a_scene_and_forbids_biography_stops(self):
+        text = OVERLAY["append"]["trip_composer"]
+        assert 'A "filmed_here" stop MUST name its scene in filming_scene' in text
+        assert "Never build a stop, a city or a day from the creator's life" in text
+        assert "creator sites" not in text.lower()
+
+    def test_the_region_analyzer_may_return_no_region(self):
+        assert "return an empty regions list" in OVERLAY["append"]["region_analyzer"]

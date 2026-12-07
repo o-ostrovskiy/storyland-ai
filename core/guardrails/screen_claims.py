@@ -14,7 +14,14 @@ filming location is sold as the setting (Dubrovnik is not King's Landing). So a
   in the book-path downgrade (the cited evidence did not trace to research) is
   downgraded the same way.
 
-Stops are never dropped and never upgraded. Book journeys are untouched here:
+Stops are never upgraded. "Filmed here" needs evidence too (ai-private#106):
+
+* a ``filmed_here`` stop with no ``filming_scene`` is **dropped**, the demoted
+  ``set_here`` stops above included. The filming scene is the schema's evidence
+  slot for that claim; a stop without one has no claim it can honestly carry
+  (an original film once got its director's birthplace as "Filmed here").
+
+Book journeys are untouched here:
 ``clear_screen_claims_unless_screen_work`` nulls every screen claim on them.
 """
 
@@ -106,3 +113,49 @@ def demote_set_here_that_lost_grounding(stops: List[dict]) -> int:
     if demoted:
         logger.info("screen_set_here_downgraded", downgraded=demoted, reason="ungrounded_title")
     return demoted
+
+
+def drop_filmed_here_without_filming_scene(
+    holder: Optional[dict], work_kind: object, stops_path: str = "itinerary"
+) -> Optional[dict]:
+    """Drop every ``filmed_here`` stop whose ``filming_scene`` is blank (ai-private#106).
+
+    Runs after the ``set_here`` demotions, so a demoted stop that cannot name a
+    filmed scene goes too. A city this check leaves with no stops is removed
+    with them, so a journey whose every stop was unevidenced has no cities. No-op unless ``work_kind`` is film or
+    series. Mutates and returns ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict):
+        return holder
+    if stops_path == "expansion":
+        lists = [holder] if isinstance(holder.get("places"), list) else []
+        key = "places"
+    else:
+        lists = [
+            city
+            for city in holder.get("cities") or []
+            if isinstance(city, dict) and isinstance(city.get("stops"), list)
+        ]
+        key = "stops"
+    dropped = 0
+    emptied = []
+    for owner in lists:
+        kept = [stop for stop in owner[key] if not _unevidenced_filmed_here(stop)]
+        if owner[key] and not kept:
+            emptied.append(owner)
+        dropped += len(owner[key]) - len(kept)
+        owner[key] = kept
+    if emptied and stops_path != "expansion":
+        # A city this check emptied goes with its stops (MYS-268: an empty city
+        # section is worse than none); a city that arrived empty is left alone.
+        holder["cities"] = [c for c in holder["cities"] if not any(c is e for e in emptied)]
+    if dropped:
+        logger.info("screen_filmed_here_dropped", dropped=dropped, reason="no_filming_scene")
+    return holder
+
+
+def _unevidenced_filmed_here(stop: object) -> bool:
+    if not isinstance(stop, dict) or stop.get("screen_claim") != _WEAKER_CLAIM:
+        return False
+    scene = stop.get("filming_scene")
+    return not (isinstance(scene, str) and scene.strip())

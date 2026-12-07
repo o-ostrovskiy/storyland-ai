@@ -1,7 +1,9 @@
 """ai-private#67 part 1: ScreenContext and the screen journey's set_here guardrail.
 
 A ``set_here`` stop labelled literal/historical must carry a ``grounding_source``;
-otherwise it leaves the service as ``filmed_here`` + ``vibe``, the weaker claim.
+otherwise it leaves the service as ``filmed_here`` + ``vibe``, the weaker claim
+(and only with a filming scene: without one it is dropped, ai-private#106,
+``tests/unit/test_screen_no_biography.py``).
 The same happens when the book-path downgrade rejects the stop's evidence.
 Book journeys are untouched (their screen claims are nulled elsewhere).
 """
@@ -199,7 +201,7 @@ def _accessor(work_kind, itinerary, grounding_text="", expansion=None):
 class TestExtractionPath:
     def test_the_composed_itinerary_leaves_with_the_weaker_claim(self):
         it = _itinerary(
-            _stop("Café de Flore", "set_here", "literal"),  # no source → downgraded
+            _stop("Café de Flore", "set_here", "literal", scene="Emily's first café"),  # no source → downgraded
             _stop("Place de l'Estrapade", "set_here", "literal", source="Emily's flat"),
         )
         itinerary, _ = extract_itinerary_from_response(
@@ -214,7 +216,7 @@ class TestExtractionPath:
         """Only the source rule catches this one: the research found the café, so the
         book-path downgrade keeps it literal, but a set_here with no source is still
         an unsupported claim."""
-        it = _itinerary(_stop("Café de Flore", "set_here", "literal"))
+        it = _itinerary(_stop("Café de Flore", "set_here", "literal", scene="Emily's first café"))
         itinerary, _ = extract_itinerary_from_response(
             None, _accessor("series", it, grounding_text="Café de Flore Saint-Germain Paris")
         )
@@ -222,7 +224,7 @@ class TestExtractionPath:
 
     def test_a_cited_set_here_the_research_never_found_is_demoted(self):
         it = _itinerary(
-            _stop("Ischia Ponte", "set_here", "literal", source="Mongibello harbour"),
+            _stop("Ischia Ponte", "set_here", "literal", source="Mongibello harbour", scene="The harbour"),
             _stop("Piazza di Spagna", "set_here", "literal", source="opening"),
             city="Rome",
             country="Italy",
@@ -237,7 +239,9 @@ class TestExtractionPath:
 
     def test_a_set_here_typed_vibe_leaves_as_filmed_here(self):
         """ai#311 review probe: set_here + vibe, no source, used to ship as "Set here"."""
-        it = _itinerary(_stop("Castello Aragonese", "set_here", "vibe"), city="Ischia", country="Italy")
+        it = _itinerary(
+            _stop("Castello Aragonese", "set_here", "vibe", scene="The castle view"), city="Ischia", country="Italy"
+        )
         itinerary, _ = extract_itinerary_from_response(
             None, _accessor("film", it, grounding_text="Castello Aragonese Ischia")
         )
@@ -252,7 +256,7 @@ class TestExtractionPath:
     def test_an_expansion_is_guarded(self):
         expansion = {
             "parent_city": "Naples",
-            "places": [_stop("Procida harbour", "set_here", "historical")],
+            "places": [_stop("Procida harbour", "set_here", "historical", scene="The ferry")],
             "suggestions": [],
         }
         out = extract_expansion_from_state(_accessor("film", _itinerary(), expansion=expansion))

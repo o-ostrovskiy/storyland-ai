@@ -100,6 +100,7 @@ from .prompts import (
 )
 from .cache import TTLCache, build_compose_cache, build_discovery_cache
 from .cache_version import compute_cache_version, compute_compose_cache_version
+from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .regions import (
     enrich_region_analysis,
     get_valid_region_ids,
@@ -954,6 +955,31 @@ class WorkflowExecutor:
                 ):
                     yield ev
                 return
+
+            # ai-private#106: a film or series region must touch a place the
+            # research ties to the work itself (a filming or story location).
+            # Dropped here, before the empty guard below, so a work whose only
+            # "regions" were its creator's biography ends as NoRegions. Written
+            # with append_event: compose() must not select a dropped region,
+            # and typed setters are no-ops on persisted state (MYS-172).
+            screen_regions, dropped_regions = keep_evidenced_screen_regions(
+                run_state.region_analysis, _work_kind(work), run_state.book_context
+            )
+            if dropped_regions:
+                await self._session_service.append_event(
+                    session,
+                    Event(
+                        invocation_id="system",
+                        author="system",
+                        actions=EventActions(
+                            state_delta={SessionStateKeys.REGION_ANALYSIS: screen_regions}
+                        ),
+                    ),
+                )
+                session = await self._session_service.get_session(
+                    app_name=APP_NAME, user_id=user_id, session_id=job_id
+                )
+                run_state = SessionStateAccessor(session.state)
 
             # Empty-discovery guard: when discovery yields zero regions
             # (obscure book, failed/empty google_search, extraction miss),

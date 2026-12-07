@@ -159,7 +159,11 @@ class TestTheSiteReceivesIt:
             "Runner",
             _state_writing_runner(
                 lambda: {
-                    SessionStateKeys.REGION_ANALYSIS: {"regions": _REGIONS, "analysis_note": "note"},
+                    # ai-private#106: a screen region must touch a filming location
+                    SessionStateKeys.REGION_ANALYSIS: {
+                        "regions": [{**_REGIONS[0], "cities": [{"name": "Dubrovnik", "country": "Croatia"}]}],
+                        "analysis_note": "note",
+                    },
                     SessionStateKeys.BOOK_CONTEXT: {**FANTASY_SERIES},
                 }
             ),

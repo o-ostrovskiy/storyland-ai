@@ -1360,7 +1360,7 @@ A film or series journey makes a claim a book journey never does: "the story is 
 
 ### Decision
 - `models/screen.py::ScreenContext` holds the three separate answers: `story_locations`, `filming_locations`, `source_work` (a book or nothing) and `is_fictional_world`. An invented world has no story locations, enforced by the model.
-- `core/guardrails/screen_claims.py`, applied in `core/extraction.py` before any `ItineraryReady`/expansion event leaves: on a film or series journey, a `set_here` stop becomes `filmed_here` + `vibe` unless it is labelled `literal`/`historical` **and** has a `grounding_source` (a `vibe`/`thematic`/missing label is no evidence for a setting) (the weaker claim, the book path's "choose the weaker claim when unsure" rule). A `set_here` stop whose cited evidence the book-path downgrade (`downgrade_ungrounded_match_types`) rejects is demoted the same way. Stops are never dropped or upgraded; `filming_scene` is kept.
+- `core/guardrails/screen_claims.py`, applied in `core/extraction.py` before any `ItineraryReady`/expansion event leaves: on a film or series journey, a `set_here` stop becomes `filmed_here` + `vibe` unless it is labelled `literal`/`historical` **and** has a `grounding_source` (a `vibe`/`thematic`/missing label is no evidence for a setting) (the weaker claim, the book path's "choose the weaker claim when unsure" rule). A `set_here` stop whose cited evidence the book-path downgrade (`downgrade_ungrounded_match_types`) rejects is demoted the same way. Stops are never upgraded; `filming_scene` is kept. (Since ADR #46 a `filmed_here` stop without a `filming_scene` is dropped, a demoted one included.)
 - Book journeys are untouched; their screen claims are still nulled by `clear_screen_claims_unless_screen_work`.
 
 ### Trade-offs
@@ -1579,6 +1579,26 @@ Every agent in the discovery graph is told the title and the author. The formatt
 - This PR flips the discovery and compose cache namespaces once (new prompt text), so the first requests after the ship are cold.
 - Fingerprinting the factory modules also flips the namespace on an unrelated edit to them. The orchestrator stays out because it builds the other flows too.
 - Prompt text can't guarantee the model drops a same-title place. The live check (Holan's book returns no Tokyo or Waseda region) is a paid run and waits for Olga.
+
+## 46. A Film or Series Journey Never Stands on Its Creator's Biography (2026-12-06)
+
+### Context
+storyland-ai-private#106. On staging, an original film with no source book (*The Altruist*, Kristoffer Borgli, 2026) got a Day 1 in "Sarpsborg, Norway, the birthplace of Kristoffer Borgli", with a woods stop tagged "Filmed here" and "vibe" and a reason about the director's early life. Nothing in it was a filming location. The cause was the screen overlay itself (ADR #36): the city researcher searched "[creator name] hometown", the creator researcher was a "creator biography specialist" that looked for the birthplace, and the composer's Step 6 told it to label creator sites "filmed_here". With few real filming places, the biography places were all discovery had. The Movies epic's rule is that "filmed here", "story set here" and "book set here" are never conflated.
+
+### Decision
+- **Prompts** (`agents/prompts/screen_v1.json`): no researcher searches the creator's life; the creator researcher now looks only for studios and studio tours where scenes of this work were shot, and says an empty list is normal. The composer must name the scene of every `filmed_here` stop and never builds a stop, city or day from the creator's life. The region analyzer gets an appended rule: only filming or story cities, an empty region list when none qualifies.
+- **Regions** (`core/guardrails/screen_regions.py`, called in `discover()` before the empty-discovery guard and the cache write): a film or series region is kept only if one of its cities, its `primary_locality` or its `admin_area` appears in the context research's `story_locations` or `filming_locations` (whole words, accents and case folded), or a bare-country entry names its country. With no evidence, every region goes and discovery ends as the usual `NoRegions`. The filtered analysis is written to session state with `append_event`, so `compose()` cannot select a dropped region.
+- **Stops** (`core/guardrails/screen_claims.py::drop_filmed_here_without_filming_scene`, in `_finalize` and the expansion path): a `filmed_here` stop with a blank `filming_scene` is dropped, after the ADR #34 demotions, so a demoted `set_here` that cannot name a scene goes too. A city this check empties goes with it.
+- Books are untouched by all three.
+
+### Why evidence checks and not a biography detector
+Biography shows up as free text ("grew up near", "early life", "hometown") in any phrasing, so a keyword list would both miss cases and catch honest ones. The research lists and `filming_scene` are typed fields the model fills only from its sources. A region either touches the work's own places or it does not, and a "Filmed here" stop either names its scene or it does not.
+
+### Trade-offs
+- A film whose context research came back with empty lists now ends as `NoRegions` even if the city researcher found real filming cities. The empty state is honest; a wrong "Filmed here" is not. The live `screen_v1` run will show whether this costs real titles.
+- The research lists are themselves model output. If the context formatter lists the creator's birthplace as a filming location, this check cannot tell; the prompts are the defence there.
+- "Book set here" (a source book author's house on a film journey) has no claim value yet, so such stops are no longer offered: they used to be mislabelled "Filmed here".
+- The overlay edit re-keys film discovery in the cache (ADR #36); books keep their keys.
 
 ## Summary: Key Architectural Patterns
 

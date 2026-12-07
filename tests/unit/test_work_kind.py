@@ -257,6 +257,12 @@ class TestDiscoverThreadsKind:
         assert SessionStateAccessor(session.state).work_kind == "film"
 
 
+# ai-private#106: a film region must touch a filming or story location from
+# the research, so a film's discovery state names one (Persuasion, 2022, was
+# filmed in Bath).
+_FILMED_REGIONS = [{**_REGIONS[0], "cities": [{"name": "Bath", "country": "England"}]}]
+
+
 def _envelope_with_claim(claim):
     envelope = json.loads(json.dumps(_ENVELOPE))
     envelope["itinerary"]["cities"][0]["stops"][0]["screen_claim"] = claim
@@ -343,9 +349,10 @@ class TestScreenClaim:
             _state_writing_runner(
                 lambda: {
                     SessionStateKeys.REGION_ANALYSIS: {
-                        "regions": _REGIONS,
+                        "regions": _FILMED_REGIONS,
                         "analysis_note": "note",
-                    }
+                    },
+                    SessionStateKeys.BOOK_CONTEXT: {"filming_locations": ["Bath"]},
                 }
             ),
         )
@@ -401,9 +408,10 @@ class TestTraceWorkKindWiring:
             _state_writing_runner(
                 lambda: {
                     SessionStateKeys.REGION_ANALYSIS: {
-                        "regions": _REGIONS,
+                        "regions": _FILMED_REGIONS,
                         "analysis_note": "note",
-                    }
+                    },
+                    SessionStateKeys.BOOK_CONTEXT: {"filming_locations": ["Bath"]},
                 }
             ),
         )
