@@ -1,0 +1,437 @@
+{
+ "source": "storyland-web src/data/booksSetInPlace.json @ c3ef2da (the published 'Books set in' pages: place->book matches, hand-edited). Refreshed by hand; storyland-ai-private#75.",
+ "blurbs": [
+  {
+   "place": "Edinburgh",
+   "title": "The Prime of Miss Jean Brodie",
+   "author": "Muriel Spark",
+   "why": "Spark's 1930s Edinburgh is exact — the Marchmont tenements, Bruntsfield, and the girls' walks through the Old Town."
+  },
+  {
+   "place": "Edinburgh",
+   "title": "Trainspotting",
+   "author": "Irvine Welsh",
+   "why": "Leith in raw close-up — Welsh maps the port, the housing schemes, and Princes Street in the city's own dialect."
+  },
+  {
+   "place": "Edinburgh",
+   "title": "Knots and Crosses",
+   "author": "Ian Rankin",
+   "why": "The first Rebus novel explores Edinburgh's underbelly — the Royal Mile, Arthur's Seat, and the Oxford Bar."
+  },
+  {
+   "place": "Edinburgh",
+   "title": "44 Scotland Street",
+   "author": "Alexander McCall Smith",
+   "why": "A New Town tenement and its residents — Drummond Place, Dundas Street, and the genteel north side, street by street."
+  },
+  {
+   "place": "Edinburgh",
+   "title": "The Strange Case of Dr Jekyll and Mr Hyde",
+   "author": "Robert Louis Stevenson",
+   "why": "Nominally London, but Stevenson drew the double city from Edinburgh's split of genteel New Town and shadowed Old Town closes."
+  },
+  {
+   "place": "London",
+   "title": "Oliver Twist",
+   "author": "Charles Dickens",
+   "why": "Dickens walks the workhouses and rookeries of Victorian London, from Fagin's den to the Thames-side slums."
+  },
+  {
+   "place": "London",
+   "title": "Mrs Dalloway",
+   "author": "Virginia Woolf",
+   "why": "A single June day in 1923, traced through Westminster, Bond Street, and Regent’s Park."
+  },
+  {
+   "place": "London",
+   "title": "The Lonely Londoners",
+   "author": "Sam Selvon",
+   "why": "Windrush-era London in Caribbean cadence — boarding-house rooms, the Tube, and the cold welcome of the capital."
+  },
+  {
+   "place": "London",
+   "title": "Queenie",
+   "author": "Candice Carty-Williams",
+   "why": "A Jamaican-British woman comes apart and back together in the modern city — race, work, and heartbreak."
+  },
+  {
+   "place": "London",
+   "title": "The Picture of Dorian Gray",
+   "author": "Oscar Wilde",
+   "why": "Wilde's gilded West End and its shadow in the opium dens east of the river."
+  },
+  {
+   "place": "London",
+   "title": "The Last Bookshop in London",
+   "author": "Madeline Martin",
+   "why": "A reluctant bookseller and her shop hold on through the bombing of wartime London."
+  },
+  {
+   "place": "Dublin",
+   "title": "Dubliners",
+   "author": "James Joyce",
+   "why": "Fifteen stories mapping the city’s streets, pubs, and lodging houses at the turn of the century."
+  },
+  {
+   "place": "Dublin",
+   "title": "Ulysses",
+   "author": "James Joyce",
+   "why": "Bloom's single Dublin day — you can still follow his route past Davy Byrnes and Sandymount Strand."
+  },
+  {
+   "place": "Dublin",
+   "title": "Conversations with Friends",
+   "author": "Sally Rooney",
+   "why": "Young Dublin intellectuals and tangled love, around Trinity College and the bookshops of Dawson Street."
+  },
+  {
+   "place": "Dublin",
+   "title": "In the Woods",
+   "author": "Tana French",
+   "why": "A detective returns to the suburban woods of his childhood in this atmospheric Dublin crime novel."
+  },
+  {
+   "place": "Dublin",
+   "title": "Paddy Clarke Ha Ha Ha",
+   "author": "Roddy Doyle",
+   "why": "A working-class Dublin boyhood in Doyle's pitch-perfect northside dialect."
+  },
+  {
+   "place": "Dublin",
+   "title": "A Portrait of the Artist as a Young Man",
+   "author": "James Joyce",
+   "why": "The inner life of the city that made Joyce — Dublin schooldays, sermons, and first ambitions."
+  },
+  {
+   "place": "Dublin",
+   "title": "Dracula",
+   "author": "Bram Stoker",
+   "why": "Dracula takes place outside Dublin; its author, Bram Stoker, was born in the city."
+  },
+  {
+   "place": "Paris",
+   "title": "A Moveable Feast",
+   "author": "Ernest Hemingway",
+   "why": "Hemingway's 1920s Paris — the cafés, the Luxembourg Gardens, the Lost Generation at work."
+  },
+  {
+   "place": "Paris",
+   "title": "Les Misérables",
+   "author": "Victor Hugo",
+   "why": "Hugo's epic of revolt takes place in the streets, barricades, and sewers of 19th-century Paris."
+  },
+  {
+   "place": "Paris",
+   "title": "Giovanni's Room",
+   "author": "James Baldwin",
+   "why": "Baldwin’s aching love story takes place in the bars and rented rooms of postwar Left Bank Paris."
+  },
+  {
+   "place": "Paris",
+   "title": "The Paris Wife",
+   "author": "Paula McLain",
+   "why": "The Hemingways' Paris from Hadley's side — the same cafés, a different vantage."
+  },
+  {
+   "place": "Paris",
+   "title": "The Elegance of the Hedgehog",
+   "author": "Muriel Barbery",
+   "why": "Hidden lives inside an elegant Parisian apartment house on the Left Bank."
+  },
+  {
+   "place": "Paris",
+   "title": "My Life in France",
+   "author": "Julia Child",
+   "why": "Child's joyous Paris of markets and kitchens — the city told through its food."
+  },
+  {
+   "place": "Venice",
+   "title": "Death in Venice",
+   "author": "Thomas Mann",
+   "why": "Mann's novella of beauty and decay takes place on the Lido and the sinking city's canals."
+  },
+  {
+   "place": "Venice",
+   "title": "Death at La Fenice",
+   "author": "Donna Leon",
+   "why": "Commissario Brunetti's first case opens at the opera house and follows everyday Venetian life."
+  },
+  {
+   "place": "Venice",
+   "title": "The Aspern Papers",
+   "author": "Henry James",
+   "why": "James's tale of obsession takes place in the quiet, faded grandeur of a Venice backwater."
+  },
+  {
+   "place": "Venice",
+   "title": "Cry to Heaven",
+   "author": "Anne Rice",
+   "why": "Rice's lavish Venice of opera houses and palazzi in the age of the castrati."
+  },
+  {
+   "place": "Venice",
+   "title": "Invisible Cities",
+   "author": "Italo Calvino",
+   "why": "Marco Polo describes a thousand cities to Kublai Khan — every one of them, secretly, Venice."
+  },
+  {
+   "place": "Venice",
+   "title": "The Lies of Locke Lamora",
+   "author": "Scott Lynch",
+   "why": "A canal-laced fantasy city of thieves built unmistakably on Venice's bones."
+  },
+  {
+   "place": "Tokyo",
+   "title": "Norwegian Wood",
+   "author": "Haruki Murakami",
+   "why": "Murakami's melancholy student Tokyo — smoky Shinjuku bars and rainy Musashino backstreets."
+  },
+  {
+   "place": "Tokyo",
+   "title": "The Wind-Up Bird Chronicle",
+   "author": "Haruki Murakami",
+   "why": "An ordinary Tokyo suburb cracks open into the surreal in Murakami’s sprawling novel."
+  },
+  {
+   "place": "Tokyo",
+   "title": "Tokyo Ueno Station",
+   "author": "Yu Miri",
+   "why": "Ueno Park, where narrator Kazu Mori lived homeless and now wanders as a ghost."
+  },
+  {
+   "place": "Tokyo",
+   "title": "number9dream",
+   "author": "David Mitchell",
+   "why": "A breakneck Tokyo of Shibuya crowds, arcades, and the yakuza underworld."
+  },
+  {
+   "place": "Tokyo",
+   "title": "Days at the Morisaki Bookshop",
+   "author": "Satoshi Yagisawa",
+   "why": "A gentle Tokyo of Jimbocho's secondhand bookshops and quiet second chances."
+  },
+  {
+   "place": "Tokyo",
+   "title": "After Dark",
+   "author": "Haruki Murakami",
+   "why": "One sleepless Tokyo night, told in the empty hours around the all-night diners and love hotels."
+  },
+  {
+   "place": "Tokyo",
+   "title": "The Walking Man",
+   "author": "Jiro Taniguchi",
+   "why": "A near-wordless manga of small walks and small wonders — the quiet pleasure of a Tokyo neighborhood."
+  },
+  {
+   "place": "Lisbon",
+   "title": "Night Train to Lisbon",
+   "author": "Pascal Mercier",
+   "why": "A teacher follows a dead Portuguese writer into the heart of Lisbon and the Salazar years."
+  },
+  {
+   "place": "Lisbon",
+   "title": "The Book of Disquiet",
+   "author": "Fernando Pessoa",
+   "why": "Pessoa's clerk drifts through the Baixa's streets and trams — the city's restless soul on the page."
+  },
+  {
+   "place": "Lisbon",
+   "title": "The Year of the Death of Ricardo Reis",
+   "author": "José Saramago",
+   "why": "Saramago's Nobel-winning ghost story walks a rain-gray Lisbon on the edge of dictatorship."
+  },
+  {
+   "place": "Lisbon",
+   "title": "The Last Kabbalist of Lisbon",
+   "author": "Richard Zimler",
+   "why": "The 1506 massacre seen from within Lisbon’s hidden Jewish community."
+  },
+  {
+   "place": "Lisbon",
+   "title": "A Small Death in Lisbon",
+   "author": "Robert Wilson",
+   "why": "A crime that ties wartime Lisbon's intrigues to the modern city."
+  },
+  {
+   "place": "Lisbon",
+   "title": "Estoril",
+   "author": "Dejan Tiago-Stanković",
+   "why": "Spies and exiles wait out WWII in the grand hotel at Estoril, down the coast from Lisbon."
+  },
+  {
+   "place": "New York City",
+   "title": "The Catcher in the Rye",
+   "author": "J.D. Salinger",
+   "why": "Holden's lost weekend across Manhattan, from the Natural History museum to the carousel in the park."
+  },
+  {
+   "place": "New York City",
+   "title": "A Tree Grows in Brooklyn",
+   "author": "Betty Smith",
+   "why": "A girl grows up poor and hopeful in early-1900s Williamsburg."
+  },
+  {
+   "place": "New York City",
+   "title": "The Age of Innocence",
+   "author": "Edith Wharton",
+   "why": "Wharton's Gilded Age New York of opera boxes and Fifth Avenue drawing rooms."
+  },
+  {
+   "place": "New York City",
+   "title": "Jazz",
+   "author": "Toni Morrison",
+   "why": "Morrison's Harlem in the Jazz Age — migration, music, and love turned violent."
+  },
+  {
+   "place": "New York City",
+   "title": "A Little Life",
+   "author": "Hanya Yanagihara",
+   "why": "Four friends' decades in New York, anchored in a Lispenard Street loft downtown."
+  },
+  {
+   "place": "New York City",
+   "title": "The Great Gatsby",
+   "author": "F. Scott Fitzgerald",
+   "why": "West Egg and East Egg are on Long Island, but the novel's turning point is in Manhattan: the confrontation in a suite at the Plaza, and the drive into town over the Queensboro Bridge."
+  },
+  {
+   "place": "Saint Petersburg",
+   "title": "Crime and Punishment",
+   "author": "Fyodor Dostoevsky",
+   "why": "Raskolnikov's city is exact — Sennaya Square, the canal embankments, the pawnbroker's stair."
+  },
+  {
+   "place": "Saint Petersburg",
+   "title": "White Nights",
+   "author": "Fyodor Dostoevsky",
+   "why": "Four luminous nights of the city’s famous white-night season, along the canal embankments."
+  },
+  {
+   "place": "Saint Petersburg",
+   "title": "The Nose",
+   "author": "Nikolai Gogol",
+   "why": "A civil servant's nose goes missing and struts down Nevsky — Gogol's absurd imperial city."
+  },
+  {
+   "place": "Saint Petersburg",
+   "title": "The Overcoat",
+   "author": "Nikolai Gogol",
+   "why": "A poor copyist and his new coat in the cold, indifferent streets of the imperial capital."
+  },
+  {
+   "place": "Saint Petersburg",
+   "title": "The Bronze Horseman",
+   "author": "Alexander Pushkin",
+   "why": "Pushkin's poem of the great 1824 flood, haunted by Peter's statue on Senate Square."
+  },
+  {
+   "place": "Saint Petersburg",
+   "title": "Petersburg",
+   "author": "Andrei Bely",
+   "why": "Bely's symbolist masterpiece — the capital trembling toward revolution."
+  },
+  {
+   "place": "Rome",
+   "title": "I, Claudius",
+   "author": "Robert Graves",
+   "why": "The intrigues of the Julio-Claudian court, told from inside the imperial palace."
+  },
+  {
+   "place": "Rome",
+   "title": "The Woman of Rome",
+   "author": "Alberto Moravia",
+   "why": "A model's life in Mussolini-era Rome, far from the monuments."
+  },
+  {
+   "place": "Rome",
+   "title": "Angels & Demons",
+   "author": "Dan Brown",
+   "why": "A thriller that turns the churches and piazzas of Rome and the Vatican into a treasure map."
+  },
+  {
+   "place": "Rome",
+   "title": "Four Seasons in Rome",
+   "author": "Anthony Doerr",
+   "why": "A writer's year in Rome — the ordinary, living city beyond the ruins."
+  },
+  {
+   "place": "Rome",
+   "title": "The Roman Spring of Mrs. Stone",
+   "author": "Tennessee Williams",
+   "why": "An aging actress adrift in the grand, faded Rome of the years after the war."
+  },
+  {
+   "place": "Rome",
+   "title": "Memoirs of Hadrian",
+   "author": "Marguerite Yourcenar",
+   "why": "An emperor's reflective voice — the Roman mind and world, if not the modern streets."
+  },
+  {
+   "place": "Greece",
+   "title": "Zorba the Greek",
+   "author": "Nikos Kazantzakis",
+   "why": "Kazantzakis sets his narrator's reawakening on the Cretan coast, working a lignite mine above a village on the Gulf of Mirabello — the island written from the inside by its own laureate."
+  },
+  {
+   "place": "Greece",
+   "title": "The Island",
+   "author": "Victoria Hislop",
+   "why": "Every scene centers on Spinalonga's former leper colony and Plaka, the Cretan village across the water; both exist today, with a short boat ride from Plaka to Spinalonga."
+  },
+  {
+   "place": "Greece",
+   "title": "Captain Corelli's Mandolin",
+   "author": "Louis de Bernières",
+   "why": "The wartime occupation and the 1953 earthquake play out on Cephalonia — Argostoli, the mountain villages, and the Ionian light are the novel's living stage."
+  },
+  {
+   "place": "Greece",
+   "title": "My Family and Other Animals",
+   "author": "Gerald Durrell",
+   "why": "Durrell's 1930s boyhood among Corfu's olive groves and shorelines is exact and affectionate — the villas, the coves, and the island's teeming wildlife, place by place."
+  },
+  {
+   "place": "Greece",
+   "title": "The Colossus of Maroussi",
+   "author": "Henry Miller",
+   "why": "Miller's 1939 travels rank among the most place-specific accounts of Greece: Athens, Corfu, Mycenae, and the Peloponnese, all places that exist today."
+  },
+  {
+   "place": "Greece",
+   "title": "Ithaca",
+   "author": "Claire North",
+   "why": "Penelope recounts the years when Odysseus is missing, from Ithaca's palace and shores — the Ionian island still there today, his home in the Odyssey."
+  },
+  {
+   "place": "Greece",
+   "title": "Circe",
+   "author": "Madeline Miller",
+   "why": "The Odyssey retold from the viewpoint of the witch of Aiaia — a mythic Aegean of exile islands and turning tides rather than a mappable town, but the surest way to feel the sea Homer sailed."
+  },
+  {
+   "place": "Greece",
+   "title": "The Song of Achilles",
+   "author": "Madeline Miller",
+   "why": "The Iliad reimagined as a love story — Phthia, Pelion, and the long shadow of the Trojan war; Greek myth in feeling more than a fixed address."
+  },
+  {
+   "place": "Haworth",
+   "title": "Wuthering Heights",
+   "author": "Emily Brontë",
+   "why": "Wuthering Heights unfolds on the moorland above Haworth. The house is invented, though the lonely setting of nearby Top Withens is thought to have inspired it."
+  },
+  {
+   "place": "Haworth",
+   "title": "Jane Eyre",
+   "author": "Charlotte Brontë",
+   "why": "Written at Haworth parsonage, Jane Eyre takes its invented settings from places associated with Hathersage, Cowan Bridge and Wycoller."
+  },
+  {
+   "place": "Haworth",
+   "title": "Agnes Grey",
+   "author": "Anne Brontë",
+   "why": "Anne Brontë wrote Agnes Grey at Haworth parsonage, but its settings lie elsewhere in Yorkshire and in a seaside town."
+  }
+ ]
+}

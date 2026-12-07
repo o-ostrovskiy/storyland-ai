@@ -306,6 +306,8 @@ Each evaluation is scored on 6 dimensions (1-5 scale):
 
 LLM-as-judge scoring is implemented in `evaluation/tools/llm_scorer.py` using Gemini to evaluate itineraries against these criteria.
 
+**What the six dimensions do not cover: whether a claim is true.** None of them checks a fact or a stated reason, so no dimension (`geographical_accuracy` included) is a hallucination watch. One narrow deterministic tripwire exists: `evaluation/tools/invented_reason.py` flags a sentence that gives a judgement of the writing as the cause of a real-world event ("so evocative that the city awarded him its Medal of Honour", storyland-ai-private#75). The scheduled eval prints it as `Invented reasons [deterministic]`, and the unit suite runs it over recorded place→book blurbs.
+
 For books_v1, the dataset's book-specific `quality_criteria` are **not** injected
 into the quality judge — they are scored separately as **`criteria_coverage`**
 (1–5, compliance with the listed criteria only, never blended into the quality
