@@ -4,6 +4,32 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v8 — 2026-12-07
+
+**Why:** On 2026-12-07 Olga compared our answers with Google AI Mode. For well-known novels, Google lists 8–11 real places, each tied to a scene; we listed 4–5, some of them mood-only filler (storyland-ai-private#107). The landmark prompt asked for "at least 3-5 landmarks across the cities" and allowed "atmospheric locations". Two agents changed; every other agent is byte-identical to v7 (pinned by `test_v8_is_v7_plus_the_landmark_agents_only`).
+
+### Changes
+| Agent | Change |
+|---|---|
+| landmark_researcher | Asks for EVERY real, visitable place that the book names or that a source documents as the model for a place in it, each with its street address, the specific scene or character, and the source. Several searches are required, including in the book's original language and for literary walking tours and "real places in" pages. The "3-5 across the cities" goal is gone. Labels: IN_BOOK, MODEL, EXPERIENCE, SCENIC_STOP, ROUTE_POINT, MOOD_ONLY. A mood-only place is allowed only for a city with fewer than 3 IN_BOOK or MODEL places (at most 2 there). |
+| landmark_formatter | Keeps every sourced place (no maximum), fills the new optional `LandmarkInfo.address`, writes `landmark_type` as `in_book` / `model` / `experience` / `scenic_stop` / `route_point` / `mood_only`, and lists `mood_only` places last. |
+
+### Before/after (live, 2026-12-07)
+Discovery graph only (no compose), `gemini-3.1-flash-lite`, two runs per book per version. "Scene-backed" = a place the book names or a documented model for a place in it, checked by hand. "Filler" = a stop presented only by mood, a whole city, or an invented place no one can visit. Tours, museums and filming sites are counted apart as "experiences".
+
+| Book | v7 scene-backed | v8 scene-backed | v7 filler | v8 filler | v7 experiences | v8 experiences | v7 discovery time | v8 discovery time |
+|---|---|---|---|---|---|---|---|---|
+| The Shadow of the Wind | 6, 5 | 11, 10 | 1, 2 | 0, 0 | 0, 0 | 1, 1 | 12.8 s, 12.2 s | 14.3 s, 15.5 s |
+| The Master and Margarita | 4, 5 | 8, 7 | 0, 1 | 0, 0 | 1, 1 | 2, 1 | 13.7 s, 13.9 s | 16.4 s, 15.9 s |
+| A Gentleman in Moscow | 5, 3 | 4, 5 | 3, 2 | 0, 0 | 0, 0 | 1, 1 | 12.3 s, 12.6 s | 12.7 s, 10.8 s |
+| The Name of the Rose | 2, 2 | 4, 4 | 1, 0 | 0, 0 | 1, 3 | 2, 2 | 13.8 s, 13.4 s | 13.4 s, 14.3 s |
+
+Mean discovery time: v7 13.1 s, v8 14.2 s (+1.1 s; the largest gap was +2.7 s on The Master and Margarita). No v8 run returned a `mood_only` place: every city in these books had 3 or more scene-backed places.
+
+Known gap: in The Shadow of the Wind runs, 3–4 of the v8 `in_book` places carried a vague connection line ("a backdrop to the characters as they move through the city") instead of the scene. The place is right; the line does not name the scene. The place-recall eval (ai-private#109) should measure this.
+
+---
+
 ## v7 — 2026-11-25
 
 **Why:** Olga found the itinerary page hard to read (2026-11-25) and approved a design where the page bolds the key details and leads each stop with how it appears in the book (canvas https://claude.ai/artifact/RjAqBvV5vd5ughn3wpKGtu). Three agents changed; every other agent is byte-identical to v6 (pinned by `test_v7_is_v6_plus_the_composer_and_book_context_changes_only`).

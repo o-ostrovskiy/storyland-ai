@@ -1580,6 +1580,19 @@ Every agent in the discovery graph is told the title and the author. The formatt
 - Fingerprinting the factory modules also flips the namespace on an unrelated edit to them. The orchestrator stays out because it builds the other flows too.
 - Prompt text can't guarantee the model drops a same-title place. The live check (Holan's book returns no Tokyo or Waseda region) is a paid run and waits for Olga.
 
+## 46. Place Discovery Asks for Every Scene-Backed Place, Not 3–5; Mood-Only Places Are Gated (2026-12-07)
+
+### Context
+storyland-ai-private#107. For well-known novels, Google AI Mode listed 8–11 real places, each tied to a scene; we listed 4–5, some of them mood-only filler ("St. Petersburg architectural ensemble", "Alexander Gardens represent the past"). `landmark_researcher` asked for "at least 3-5 landmarks across the cities" (3–5 for all cities together) and allowed "atmospheric locations", and the model treated the floor as the target.
+
+### Decision
+Prompt v8 (`agents/prompts/v8.json`, v7 + the two landmark agents). The researcher asks for every real, visitable place that the book names (IN_BOOK) or that a source documents as the model for a place in it (MODEL), each with an address, the specific scene or character, and the source. It must run several searches, including in the book's original language and for walking-tour and "real places in" pages. A mood-only place is allowed only for a city with fewer than 3 scene-backed places and is labeled `mood_only`; the formatter lists it last, so the composer can rank it last (ai-private#108). `LandmarkInfo` gains an optional `address`. Nothing in code caps the list: `build_composition_prompt` passes the whole landmark payload to the composer.
+
+### Trade-offs
+- Measured on four books (see `evaluation/PROMPT_CHANGELOG.md` v8): scene-backed places went from 2–6 to 4–11 per run, filler from 0–3 to 0, and mean discovery time from 13.1 s to 14.2 s.
+- The labels are the model's own claim. A wrong `in_book` is still possible; the composer's `match_type` grounding guard is unchanged.
+- The prompt bump flips the discovery cache namespace once, so the first requests after the ship are cold.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
