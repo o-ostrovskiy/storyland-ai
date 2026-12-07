@@ -294,6 +294,11 @@ class TestScreenRegions:
             (_region(1, ("Bergen", "Norway")), "Norway"),  # the sources said only the country
             (_region(1, ("Belfast", "UK")), "United Kingdom"),  # country aliases (Codex P2 on #336)
             (_region(1, ("Belfast", "United Kingdom")), "U.K."),
+            # Letters NFKD leaves alone are transliterated first (Codex P2 on 551ea79).
+            (_region(1, ("Łódź", "Poland")), "Lodz, Poland"),
+            (_region(1, ("Lodz", "Poland")), "Łódź Fabryczna station, Łódź"),
+            (_region(1, ("Tromsø", "Norway")), "Tromso, Norway"),
+            (_region(1, ("Reykjavik", "Iceland"), admin_area="Höfuðborgarsvæðið"), "Hofudborgarsvaedid"),
         ],
     )
     def test_matching_is_by_whole_place_words(self, region, entry):

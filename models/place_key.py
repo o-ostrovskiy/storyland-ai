@@ -460,6 +460,12 @@ def _transliterate(value: str) -> str:
     return "".join(_TRANSLITERATIONS.get(ch, ch) for ch in value)
 
 
+def transliterate(value: str) -> str:
+    """Public form of ``_transliterate`` for other modules that compare place names
+    after NFKD ("Łódź" and "Lodz", "Tromsø" and "Tromso"; ai-private#106)."""
+    return _transliterate(value)
+
+
 def _canonical_country_code(country_code: str) -> Optional[str]:
     """Upper-case, alias-normalise, then require REAL ISO-3166-1 membership."""
     code = country_code.strip().upper()

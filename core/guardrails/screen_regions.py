@@ -31,7 +31,7 @@ from typing import Iterable, List, Optional, Tuple
 
 from common.logging import get_logger
 from core.guardrails.screen_claims import SCREEN_WORK_KINDS
-from models.place_key import resolve_country_name
+from models.place_key import resolve_country_name, transliterate
 
 logger = get_logger("storyland.guardrails.screen_regions")
 
@@ -41,7 +41,9 @@ _EVIDENCE_KEYS = ("story_locations", "filming_locations")
 def _tokens(text: object) -> List[str]:
     if not isinstance(text, str):
         return []
-    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    # Letters NFKD leaves whole ("ł", "ø", "đ", "æ") are transliterated first,
+    # so "Łódź" matches "Lodz" and "Tromsø" matches "Tromso" (Codex P2 on 551ea79).
+    decomposed = unicodedata.normalize("NFKD", transliterate(text).casefold())
     plain = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return re.findall(r"\w+", plain)
 
