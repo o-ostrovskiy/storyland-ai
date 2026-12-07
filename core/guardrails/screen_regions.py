@@ -31,6 +31,7 @@ from typing import Iterable, List, Optional, Tuple
 
 from common.logging import get_logger
 from core.guardrails.screen_claims import SCREEN_WORK_KINDS
+from models.place_key import resolve_country_name
 
 logger = get_logger("storyland.guardrails.screen_regions")
 
@@ -62,24 +63,27 @@ def screen_evidence(book_context: object) -> List[str]:
     return places
 
 
-def _region_terms(region: dict) -> Tuple[List[List[str]], List[List[str]]]:
-    """(place terms, country terms) of a region, tokenized."""
+def _region_terms(region: dict) -> Tuple[List[List[str]], List[List[str]], set]:
+    """(place terms, country terms, resolved country codes) of a region."""
     places: List[List[str]] = []
     countries: List[List[str]] = []
+    codes = set()
     for city in region.get("cities") or []:
         if isinstance(city, dict):
             places.append(_tokens(city.get("name")))
             countries.append(_tokens(city.get("country")))
+            codes.add(resolve_country_name(city.get("country")))
     places.append(_tokens(region.get("primary_locality")))
     places.append(_tokens(region.get("admin_area")))
-    return [p for p in places if p], [c for c in countries if c]
+    codes.discard(None)
+    return [p for p in places if p], [c for c in countries if c], codes
 
 
 def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
     """Whether ``region`` touches one of the work's evidenced places."""
     if not isinstance(region, dict):
         return False
-    places, countries = _region_terms(region)
+    places, countries, country_codes = _region_terms(region)
     for entry in evidence:
         parts = [_tokens(part) for part in entry.split(",")]
         parts = [p for p in parts if p]
@@ -89,7 +93,11 @@ def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
         head = parts[0]
         if any(_contains(whole, term) or _contains(term, head) for term in places):
             return True
-        if len(parts) == 1 and any(head == country for country in countries):
+        if len(parts) == 1 and (
+            any(head == country for country in countries)
+            # "United Kingdom" and "UK" are one country (Codex P2 on #336).
+            or resolve_country_name(entry) in country_codes
+        ):
             return True
     return False
 

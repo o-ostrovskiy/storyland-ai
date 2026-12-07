@@ -20,9 +20,13 @@ from google.adk.events import Event
 from google.adk.events.event_actions import EventActions
 from google.adk.workflow import Workflow
 
-from core.events import RegionsReady, WorkflowComplete, WorkflowError
+from core.events import ItineraryReady, Phase, RegionsReady, WorkflowComplete, WorkflowError
+from core.executor import NO_REGIONS_MESSAGE
 from core.extraction import extract_expansion_from_state, extract_itinerary_from_response
-from core.guardrails.screen_claims import drop_filmed_here_without_filming_scene
+from core.guardrails.screen_claims import (
+    drop_filmed_here_without_filming_scene,
+    drop_unclaimed_screen_stops,
+)
 from core.guardrails.screen_regions import (
     keep_evidenced_screen_regions,
     region_has_evidence,
@@ -100,8 +104,8 @@ class TestFilmedHereNeedsAScene:
         it = {"cities": [_city("Oslo", "Norway", stop)]}
         assert drop_filmed_here_without_filming_scene(it, "series")["cities"][0]["stops"] == [stop]
 
-    def test_set_here_and_unclaimed_stops_are_left_to_their_own_rules(self):
-        stops = [_stop("A", "set_here", "literal", source="s"), _stop("B", None)]
+    def test_set_here_stops_are_left_to_their_own_rule(self):
+        stops = [_stop("A", "set_here", "literal", source="s")]
         it = {"cities": [_city("Paris", "France", *stops)]}
         assert drop_filmed_here_without_filming_scene(it, "film")["cities"][0]["stops"] == stops
 
@@ -122,12 +126,46 @@ class TestFilmedHereNeedsAScene:
         assert drop_filmed_here_without_filming_scene(holder, "film") == holder
 
 
-def _accessor(work_kind, itinerary, expansion=None):
+# ── composition: a stop with no claim is not a third kind (ADR #46, 2026-12-07) ──
+
+
+class TestUnclaimedStopsAreDropped:
+    def test_an_unclaimed_stop_is_dropped_and_its_city_goes(self):
+        it = {
+            "cities": [
+                _city("Oslo", "Norway", _stop("Akershus", "filmed_here", scene="The rooftop chase")),
+                _city("Sarpsborg", "Norway", {**_stop("Woods", None), "reason": "the director's early life"}),
+                _city("Arrived empty", "Norway"),
+            ]
+        }
+        out = drop_unclaimed_screen_stops(it, "series")
+        assert [c["name"] for c in out["cities"]] == ["Oslo", "Arrived empty"]
+
+    def test_set_here_and_filmed_here_stops_are_kept(self):
+        stops = [_stop("A", "set_here", "literal", source="s"), _stop("B", "filmed_here", scene="x")]
+        it = {"cities": [_city("Paris", "France", *stops)]}
+        assert drop_unclaimed_screen_stops(it, "film")["cities"][0]["stops"] == stops
+
+    @pytest.mark.parametrize("claim", [None, "", "vibe"])
+    def test_any_claim_but_the_two_kinds_counts_as_unclaimed(self, claim):
+        it = {"cities": [_city("Paris", "France", _stop("A", claim), _stop("B", "set_here"))]}
+        assert [s["name"] for s in drop_unclaimed_screen_stops(it, "film")["cities"][0]["stops"]] == ["B"]
+
+    def test_a_book_journey_is_untouched(self):
+        it = {"cities": [_city("Bath", "UK", _stop("Pump Room", None))]}
+        assert len(drop_unclaimed_screen_stops(it, "book")["cities"][0]["stops"]) == 1
+
+    @pytest.mark.parametrize("holder", [None, {}, {"cities": "x"}, {"cities": [None, {"stops": None}]}])
+    def test_odd_shapes_never_raise(self, holder):
+        assert drop_unclaimed_screen_stops(holder, "film") == holder
+
+
+def _accessor(work_kind, itinerary, expansion=None, suggestions=()):
     return SimpleNamespace(
         grounding_research_text="",
         all_discovery_unverified=False,
         work_kind=work_kind,
-        composer_envelope={"itinerary": itinerary, "suggestions": []},
+        composer_envelope={"itinerary": itinerary, "suggestions": list(suggestions)},
         final_itinerary=None,
         last_expansion=expansion,
         book_context=None,
@@ -165,6 +203,60 @@ class TestExtractionPath:
         out = extract_expansion_from_state(_accessor("film", {"cities": []}, expansion=expansion))
         assert out["places"] == []
 
+    def test_a_chip_naming_a_city_the_scene_check_emptied_is_removed(self):
+        # Codex P2 on #336: Sarpsborg's only stop has no scene, so the city goes;
+        # its "Add restaurants" chip must go too, or expand() files the places
+        # under Oslo (cities[0]), the MYS-660 defect.
+        it = {
+            "cities": [
+                _city("Oslo", "Norway", _stop("Akershus", "filmed_here", scene="The rooftop chase")),
+                _city("Sarpsborg", "Norway", _stop("Woods", "filmed_here")),
+            ],
+            "summary_text": "s",
+        }
+        chips = [
+            {"label": "Add restaurants", "action_prompt": "Add restaurants in Sarpsborg"},
+            {"label": "Add cafes", "action_prompt": "Find cafes in Oslo"},
+        ]
+        itinerary, suggestions = extract_itinerary_from_response(
+            None, _accessor("film", it, suggestions=chips)
+        )
+        assert [c["name"] for c in itinerary["cities"]] == ["Oslo"]
+        assert [s["action_prompt"] for s in suggestions] == ["Find cafes in Oslo"]
+
+    def test_an_unclaimed_biography_stop_is_dropped_with_its_city_and_chip(self):
+        # The reviewer's probe on #336: no claim, an "early life" reason.
+        it = {
+            "cities": [
+                _city("Oslo", "Norway", _stop("Akershus", "filmed_here", scene="The rooftop chase")),
+                _city("Sarpsborg", "Norway", {**_stop("Woods", None), "reason": "the director's early life"}),
+            ],
+            "summary_text": "s",
+        }
+        chips = [{"label": "Add restaurants", "action_prompt": "Add restaurants in Sarpsborg"}]
+        itinerary, suggestions = extract_itinerary_from_response(
+            None, _accessor("film", it, suggestions=chips)
+        )
+        assert [c["name"] for c in itinerary["cities"]] == ["Oslo"]
+        assert suggestions == []
+
+    def test_a_book_journey_keeps_its_unclaimed_stops(self):
+        it = {"cities": [_city("Bath", "UK", _stop("Pump Room", None))], "summary_text": "s"}
+        itinerary, _ = extract_itinerary_from_response(None, _accessor("book", it))
+        assert [s["name"] for s in itinerary["cities"][0]["stops"]] == ["Pump Room"]
+
+    def test_an_unclaimed_restaurant_expansion_on_a_film_journey_is_kept(self):
+        # Item 5 on #336: the expansion formatter writes no screen claim (no
+        # screen overlay), so an "Add restaurants" expansion arrives unclaimed.
+        # The unclaimed drop is composition-only; here the places stay, with no
+        # claim, so the page draws no "Filmed here" or "Set here" pill on them.
+        restaurant = {**_stop("Maaemo", None), "type": "restaurant"}
+        expansion = {"parent_city": "Oslo", "places": [restaurant], "suggestions": []}
+        out = extract_expansion_from_state(_accessor("film", {"cities": []}, expansion=expansion))
+        assert [(p["name"], p["type"], p["screen_claim"]) for p in out["places"]] == [
+            ("Maaemo", "restaurant", None)
+        ]
+
 
 # ── discovery: a screen region needs the work's own places ───────────────────
 
@@ -200,6 +292,8 @@ class TestScreenRegions:
             (_region(1, ("New York City", "USA")), "New York, USA"),
             (_region(1, ("Montréal", "Canada")), "Montreal"),
             (_region(1, ("Bergen", "Norway")), "Norway"),  # the sources said only the country
+            (_region(1, ("Belfast", "UK")), "United Kingdom"),  # country aliases (Codex P2 on #336)
+            (_region(1, ("Belfast", "United Kingdom")), "U.K."),
         ],
     )
     def test_matching_is_by_whole_place_words(self, region, entry):
@@ -211,6 +305,7 @@ class TestScreenRegions:
             (_region(1, ("Rome", "Italy")), "Romeo's Diner, Verona"),
             (_region(1, ("Sarpsborg", "Norway")), "Oslo, Norway"),  # a country part is not the country
             (_region(1, ("Sarpsborg", "Norway")), ""),
+            (_region(1, ("Belfast", "UK")), "Ireland"),  # a different country, resolved
         ],
     )
     def test_a_region_away_from_the_evidence_does_not_match(self, region, entry):
@@ -309,3 +404,88 @@ class TestDiscoverySeam:
         events = [e async for e in executor.discover("Persuasion", "Jane Austen")]
         ready = [e for e in events if isinstance(e, RegionsReady)]
         assert [r["region_id"] for r in ready[0].regions] == [1]
+
+
+# ── compose: a screen journey the checks emptied ends as NoRegions ───────────
+
+
+def _compose_events(monkeypatch, work, itinerary):
+    """The real discover → compose path with an Oslo region and a stubbed composer."""
+    import json
+
+    from tests.unit.test_golden_stream import _make_executor as _golden_executor
+    from tests.unit.test_golden_stream import _state_writing_runner
+
+    executor, ex = _golden_executor(monkeypatch)
+    monkeypatch.setattr(
+        ex,
+        "Runner",
+        _state_writing_runner(
+            lambda: {
+                SessionStateKeys.REGION_ANALYSIS: {
+                    "regions": [_region(1, ("Oslo", "Norway"))],
+                    "analysis_note": "n",
+                },
+                SessionStateKeys.BOOK_CONTEXT: {"filming_locations": ["Oslo"], "story_locations": []},
+            }
+        ),
+    )
+    kwargs = {"book_title": "The Altruist", "author": "Kristoffer Borgli"}
+    if work is not None:
+        kwargs["work"] = work
+    job_id = None
+
+    async def run():
+        nonlocal job_id
+        async for ev in executor.discover(**kwargs):
+            job_id = getattr(ev, "job_id", job_id)
+        envelope = {"itinerary": itinerary, "suggestions": []}
+        monkeypatch.setattr(
+            ex,
+            "Runner",
+            _state_writing_runner(
+                lambda: {SessionStateKeys.COMPOSER_ENVELOPE: json.loads(json.dumps(envelope))}
+            ),
+        )
+        return [ev async for ev in executor.compose(job_id=job_id, region_ids=[1])]
+
+    return run()
+
+
+EMPTIED_BY_THE_CHECKS = {
+    "cities": [
+        _city(
+            "Oslo",
+            "Norway",
+            _stop("Woods", "filmed_here"),  # no scene
+            {**_stop("Childhood home", None), "reason": "the director's early life"},
+        )
+    ],
+    "summary_text": "Day 1 in Oslo, where the director grew up.",
+}
+
+
+class TestComposeSeam:
+    async def test_a_film_compose_the_checks_emptied_ends_as_no_regions(self, monkeypatch):
+        events = await _compose_events(monkeypatch, ALTRUIST, EMPTIED_BY_THE_CHECKS)
+        assert not any(isinstance(e, ItineraryReady) for e in events)
+        errors = [e for e in events if isinstance(e, WorkflowError)]
+        assert [(e.error_type, e.phase) for e in errors] == [("NoRegions", Phase.COMPOSITION)]
+        # the reader sees discovery's own empty-state words, not a new string
+        assert errors[0].message == NO_REGIONS_MESSAGE
+        assert any(isinstance(e, WorkflowComplete) for e in events)
+
+    async def test_a_film_compose_with_an_evidenced_stop_is_ready(self, monkeypatch):
+        it = {
+            "cities": [_city("Oslo", "Norway", _stop("Akershus", "filmed_here", scene="The rooftop chase"))],
+            "summary_text": "s",
+        }
+        events = await _compose_events(monkeypatch, ALTRUIST, it)
+        ready = [e for e in events if isinstance(e, ItineraryReady)]
+        assert [c["name"] for c in ready[0].itinerary["cities"]] == ["Oslo"]
+        assert not any(isinstance(e, WorkflowError) for e in events)
+
+    async def test_a_book_compose_is_untouched(self, monkeypatch):
+        it = {"cities": [_city("Oslo", "Norway", _stop("Akershus", None))], "summary_text": "s"}
+        events = await _compose_events(monkeypatch, None, it)
+        assert any(isinstance(e, ItineraryReady) for e in events)

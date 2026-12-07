@@ -269,6 +269,12 @@ def _envelope_with_claim(claim):
     return envelope
 
 
+def _envelope_with_filmed_scene():
+    envelope = _envelope_with_claim("filmed_here")
+    envelope["itinerary"]["cities"][0]["stops"][0]["filming_scene"] = "The concert scene"
+    return envelope
+
+
 class TestScreenClaim:
     def test_defaults_to_null_and_filming_scene_unchanged(self):
         stop = CityStop(name="Pump Room", type="landmark", reason="r", time_of_day="morning")
@@ -379,7 +385,9 @@ class TestScreenClaim:
             ex,
             "Runner",
             _state_writing_runner(
-                lambda: {SessionStateKeys.COMPOSER_ENVELOPE: _envelope_with_claim(None)}
+                # ai-private#106: a film stop needs a claim and, for filmed_here,
+                # its scene, or compose ends as NoRegions.
+                lambda: {SessionStateKeys.COMPOSER_ENVELOPE: _envelope_with_filmed_scene()}
             ),
         )
         events = [ev async for ev in executor.compose(job_id=job_id, region_ids=[1])]

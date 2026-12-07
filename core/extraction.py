@@ -25,6 +25,7 @@ from core.guardrails.screen_claims import (
     demote_set_here_that_lost_grounding,
     downgrade_unsupported_set_here_claims,
     drop_filmed_here_without_filming_scene,
+    drop_unclaimed_screen_stops,
     strong_set_here_stops,
 )
 from models.book import BookRecommendationsResult
@@ -901,14 +902,20 @@ def extract_itinerary_from_response(
             itinerary_dict, grounding_text, evidence_disqualified
         )
         demote_set_here_that_lost_grounding(strong_set_here)
+        # Taken before the screen drops below, which can empty a city too
+        # (Codex P2 on #336): its chips must go with it.
+        identities_before = _city_names(itinerary_dict)
         # ai-private#106: "filmed here" needs its scene; a stop without one is
-        # dropped, and a city it empties goes with it.
+        # dropped, and so is a stop with neither screen claim (ADR #46). A
+        # city they empty goes with them.
         itinerary_dict = drop_filmed_here_without_filming_scene(
             itinerary_dict, state_accessor.work_kind
         )
-        identities_before = _city_names(itinerary_dict)
+        itinerary_dict = drop_unclaimed_screen_stops(
+            itinerary_dict, state_accessor.work_kind
+        )
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
-        # MYS-660 r6/r7: a city the guard above just removed can orphan a
+        # MYS-660 r6/r7: a city the guards above just removed can orphan a
         # suggestion chip that named it -- see _drop_suggestions_naming_
         # removed_cities's own doc comment for why that matters, and why it
         # needs BOTH the removed and surviving identity sets (r7).

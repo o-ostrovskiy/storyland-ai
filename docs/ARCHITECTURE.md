@@ -1600,6 +1600,12 @@ Biography shows up as free text ("grew up near", "early life", "hometown") in an
 - "Book set here" (a source book author's house on a film journey) has no claim value yet, so such stops are no longer offered: they used to be mislabelled "Filmed here".
 - The overlay edit re-keys film discovery in the cache (ADR #36); books keep their keys.
 
+### Update (2026-12-07, review of #336)
+- **The unclaimed kind is now dropped on screen journeys.** A composed stop whose `screen_claim` is neither `filmed_here` nor `set_here` (the schema default is `None`) is dropped by `drop_unclaimed_screen_stops`, right after the `filmed_here` check, and a city it empties goes with it. Before this, a biography stop that the composer left unclaimed survived both checks. Expansions are exempt: the expansion formatter writes no claim, so every "Add restaurants" place arrives unclaimed, and dropping them would empty every expansion on a film journey. An unclaimed expansion place stays and draws no kind pill; a `filmed_here` expansion place without a scene is still dropped.
+- **Chips follow the dropped cities.** `_finalize` takes its "cities before" snapshot before both screen drops, so a chip that names a city they emptied ("Add restaurants in Sarpsborg") is removed instead of filing its places under `cities[0]` (MYS-660).
+- **An emptied compose ends as `NoRegions`.** When the screen drops leave a film or series compose with no city, `compose()` emits discovery's `NoRegions` error (same reader-facing words, `phase=COMPOSITION`) instead of an `ItineraryReady` with no days whose summary could still narrate the dropped city.
+- **Country-only evidence compares resolved countries.** A bare-country evidence entry and a region city's country are both passed through `models.place_key.resolve_country_name`, so "United Kingdom" keeps a region whose city says "UK".
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |

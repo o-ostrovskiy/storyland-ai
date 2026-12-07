@@ -100,6 +100,7 @@ from .prompts import (
 )
 from .cache import TTLCache, build_compose_cache, build_discovery_cache
 from .cache_version import compute_cache_version, compute_compose_cache_version
+from .guardrails.screen_claims import SCREEN_WORK_KINDS
 from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .regions import (
     enrich_region_analysis,
@@ -246,6 +247,14 @@ def _metadata_payload(
     return payload
 
 APP_NAME = "storyland"
+
+# The reader-facing words of the NoRegions outcome: discovery mapped no place,
+# or (a film or series) compose was left with no city once every stop without
+# evidence was dropped (ai-private#106). The site shows its empty state.
+NO_REGIONS_MESSAGE = (
+    "We couldn't map locations for this book. "
+    "Try another title or check the spelling."
+)
 
 
 
@@ -992,10 +1001,7 @@ class WorkflowExecutor:
                 await self._mark_session_failed(job_id, user_id)
                 for ev in error_events(
                     job_id,
-                    (
-                        "We couldn't map locations for this book. "
-                        "Try another title or check the spelling."
-                    ),
+                    NO_REGIONS_MESSAGE,
                     "NoRegions",
                     phase=Phase.DISCOVERY,
                 ):
@@ -1229,6 +1235,22 @@ class WorkflowExecutor:
                 return
 
             itinerary_data, suggestions = result
+            # ai-private#106: on a film or series, the screen checks can drop
+            # every stop (no filming scene, no claim). The composer's
+            # summary may still narrate the dropped city, so an empty
+            # journey ends as discovery's honest NoRegions, not as an
+            # itinerary with no days.
+            if state.work_kind in SCREEN_WORK_KINDS and not itinerary_data.get("cities"):
+                logger.info("compose_screen_journey_empty", job_id=job_id[:8])
+                await self._mark_session_failed(job_id, user_id)
+                for ev in error_events(
+                    job_id,
+                    NO_REGIONS_MESSAGE,
+                    "NoRegions",
+                    phase=Phase.COMPOSITION,
+                ):
+                    yield ev
+                return
             suggestions = self._stamp_suggestion_ids(suggestions)
             book_recommendation_chip = self._build_book_recommendation_chip()
             # MYS-494 r1: use the RETURNED (clamped) list for the emitted
