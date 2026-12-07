@@ -16,6 +16,7 @@ on:
           - local_atmosphere
           - expansion
           - place_to_book
+          - place_recall
       datasets:
         description: 'Itinerary runner only: datasets to evaluate (space-separated). Leave empty to auto-discover itinerary-flow datasets from evaluation/langfuse_datasets.json'
         required: false

@@ -1,0 +1,2916 @@
+{
+  "eval_set_id": "place_recall_v1",
+  "name": "Place recall and filler rate v1",
+  "description": "storyland-ai-private#109. 17 books (11 address-dense city novels, 1 route book, 2 countryside books, 3 less famous books), each with a gold list of real, visitable places. Gold = Google AI Mode's answer to 'real places in <book> by <author> that I can visit' (read 2026-12-07) plus 1-2 literary walking-tour pages. Each place carries label IN_BOOK (the novel puts a scene there or names it, possibly under a fictional name) or MODEL (a prototype, an author-life site or a film location), a one-line scene and its source URLs. Scored by evaluation/tools/place_recall_scorers.py: place recall (share of gold places our output names) and filler rate (share of our stops the pinned judge labels mood-only), on discovery output and on the composed route.",
+  "version": "1.0",
+  "flow": "place_recall",
+  "gold_read_on": "2026-12-07",
+  "eval_cases": [
+    {
+      "eval_id": "pr_shadow_of_the_wind",
+      "book_title": "The Shadow of the Wind",
+      "author": "Carlos Ruiz Zafón",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Plaça Reial",
+            "aliases": [],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Barceló and Clara live here; Daniel meets Fermín",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Els Quatre Gats",
+            "aliases": [
+              "Els 4 Gats",
+              "4 Gats"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Daniel takes Clara for hot chocolate; meets Nuria Monfort",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Ateneu Barcelonès",
+            "aliases": [
+              "Ateneu Barcelones",
+              "Ateneu"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Daniel and Barceló research Julián Carax",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Santa Maria del Mar",
+            "aliases": [
+              "Basílica de Santa Maria del Mar"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Daniel and Bea meet secretly",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Carrer de l'Arc del Teatre",
+            "aliases": [
+              "Arco del Teatro",
+              "Cemetery of Forgotten Books"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "the alley to the Cemetery of Forgotten Books",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Carrer de Santa Anna",
+            "aliases": [
+              "Santa Anna Church",
+              "Sempere & Sons"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "street of the Sempere & Sons bookshop",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "El Xampanyet",
+            "aliases": [
+              "Carrer de Montcada"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Daniel and Fermín stop to eat and drink",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Tibidabo",
+            "aliases": [
+              "Tibidabo funicular",
+              "Tramvia Blau"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "the Aldaya family's neighborhood",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Montjuïc Cemetery",
+            "aliases": [
+              "Cementiri de Montjuïc",
+              "Montjuic"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "haunting pivotal scenes",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Avinguda del Tibidabo 32",
+            "aliases": [
+              "Aldaya mansion",
+              "Villa Penélope",
+              "Hotel Boutique Mirlo",
+              "Avenida del Tibidabo"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "the Aldaya mansion's address",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Plaça de Sant Felip Neri",
+            "aliases": [],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Home of Nuria Monfort",
+            "sources": [
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "University of Barcelona",
+            "aliases": [
+              "Universitat de Barcelona"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Connected to Daniel's search",
+            "sources": [
+              "https://barcelonanavigator.com/?p=40996"
+            ]
+          },
+          {
+            "name": "Rambla de Santa Mònica",
+            "aliases": [
+              "Santa Monica"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Stop on the official Shadow of the Wind route (places frequented by the Sempere family and Carax)",
+            "sources": [
+              "https://www.spain.info/en/activities/literary-tour-barcelona/"
+            ]
+          },
+          {
+            "name": "Carrer del Call",
+            "aliases": [],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Stop on the official Shadow of the Wind route",
+            "sources": [
+              "https://www.spain.info/en/activities/literary-tour-barcelona/"
+            ]
+          },
+          {
+            "name": "Baixada de la Llibreteria",
+            "aliases": [],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Stop on the official Shadow of the Wind route",
+            "sources": [
+              "https://www.spain.info/en/activities/literary-tour-barcelona/"
+            ]
+          },
+          {
+            "name": "Passeig de la Bonanova",
+            "aliases": [
+              "Bonanova"
+            ],
+            "city": "Barcelona",
+            "country": "Spain",
+            "label": "IN_BOOK",
+            "scene": "Final stop on the official Shadow of the Wind route",
+            "sources": [
+              "https://www.spain.info/en/activities/literary-tour-barcelona/"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+The+Shadow+of+the+Wind+by+Carlos+Ruiz+Zaf%C3%B3n+that+I+can+visit",
+        "https://barcelonanavigator.com/?p=40996",
+        "https://www.spain.info/en/activities/literary-tour-barcelona/"
+      ]
+    },
+    {
+      "eval_id": "pr_master_and_margarita",
+      "book_title": "The Master and Margarita",
+      "author": "Mikhail Bulgakov",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Patriarch's Ponds",
+            "aliases": [
+              "Patriarshiye Prudy",
+              "Patriarch Ponds"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Woland meets Berlioz and Ivan",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Master+and+Margarita+by+Mikhail+Bulgakov+that+I+can+visit",
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Bulgakov House, 10 Bolshaya Sadovaya",
+            "aliases": [
+              "Bad Apartment",
+              "Apartment No. 50",
+              "302-bis",
+              "Bulgakov Museum",
+              "Bolshaya Sadovaya 10"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "the Bad Apartment where Woland settles",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Master+and+Margarita+by+Mikhail+Bulgakov+that+I+can+visit",
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Pashkov House",
+            "aliases": [
+              "Dom Pashkova",
+              "Russian State Library"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Woland and his retinue look over Moscow from the roof",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Master+and+Margarita+by+Mikhail+Bulgakov+that+I+can+visit",
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "House of the Master, Mansurovsky Lane 9",
+            "aliases": [
+              "Mansurovsky 9",
+              "Mansurovsky Pereulok",
+              "Master's basement"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "prototype of the Master's basement",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Master+and+Margarita+by+Mikhail+Bulgakov+that+I+can+visit",
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Herzen House, 25 Tverskoy Boulevard",
+            "aliases": [
+              "Griboyedov House",
+              "Gorky Literary Institute",
+              "Tverskoy Boulevard 25",
+              "MASSOLIT"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Griboyedov House, MASSOLIT's headquarters",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Master+and+Margarita+by+Mikhail+Bulgakov+that+I+can+visit",
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Margarita's mansion (Zinaida Morozova Mansion, Spiridonovka 17)",
+            "aliases": [
+              "Morozova Mansion",
+              "Spiridonovka",
+              "Kekusheva Mansion",
+              "Ostozhenka 21",
+              "Margarita's mansion"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "candidate prototypes for Margarita's mansion",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Master+and+Margarita+by+Mikhail+Bulgakov+that+I+can+visit",
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Satire Theatre (Variety Theatre)",
+            "aliases": [
+              "Variety Theatre",
+              "Variete",
+              "Moscow Music Hall",
+              "Triumfalnaya Square"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Woland's black-magic show",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Master+and+Margarita+by+Mikhail+Bulgakov+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Aquarium Garden",
+            "aliases": [
+              "Sad Akvarium"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "Inspired the Variety Theatre and its Summer Garden (the Music Hall building itself is gone)",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Malaya Bronnaya Street (tram turn)",
+            "aliases": [
+              "Malaya Bronnaya",
+              "Annushka's oil",
+              "tram turn"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Annushka spills the oil; Berlioz dies under the tram",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Pushkin Monument, Pushkinskaya Square",
+            "aliases": [
+              "Pushkin Monument",
+              "Pushkinskaya Square"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Poet Ryukhin addresses his monologue to the statue",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Archway of Tverskaya Street 17",
+            "aliases": [
+              "Tverskaya 17"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "Assumed spot of the Master and Margarita's first meeting",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Solovev's House (6 Maly Rzhevsky Lane)",
+            "aliases": [
+              "Maly Rzhevsky",
+              "Solovyov House"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "Possible model for Margarita's house",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Spaso House (10 Spasopeskovskaya Square)",
+            "aliases": [
+              "Spaso House",
+              "Spasopeskovskaya"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "1935 US embassy ball likely inspired Satan's ball",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Former Torgsin store (Arbat 54/2)",
+            "aliases": [
+              "Torgsin",
+              "Arbat 54"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Behemoth eats mandarins in the Torgsin",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "12 Pozharsky Lane",
+            "aliases": [
+              "Pozharsky Lane"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "Model for house 13, where Bezdomny takes the icon and candle",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Prechistenskaya Embankment",
+            "aliases": [],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Bezdomny's ritual dip in the river",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          },
+          {
+            "name": "Alexandrovsky Garden",
+            "aliases": [
+              "Alexander Garden",
+              "Aleksandrovsky Sad"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Azazello approaches Margarita and gives her the cream",
+            "sources": [
+              "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+The+Master+and+Margarita+by+Mikhail+Bulgakov+that+I+can+visit",
+        "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
+      ]
+    },
+    {
+      "eval_id": "pr_a_gentleman_in_moscow",
+      "book_title": "A Gentleman in Moscow",
+      "author": "Amor Towles",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Hotel Metropol",
+            "aliases": [
+              "Metropol Hotel",
+              "Metropol Moscow",
+              "The Piazza",
+              "Boyarsky",
+              "Shalyapin Bar",
+              "Suite 317"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "the Count's house arrest from 1922",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+A+Gentleman+in+Moscow+by+Amor+Towles+that+I+can+visit",
+              "https://www.have-clothes-will-travel.com/a-gentleman-in-moscow-tour-of-the-metropol-hotel-how-you-can-follow-in-the-counts-footsteps/"
+            ]
+          },
+          {
+            "name": "Bolshoi Theatre",
+            "aliases": [
+              "Bolshoi"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "across Theatre Square from the Metropol",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+A+Gentleman+in+Moscow+by+Amor+Towles+that+I+can+visit",
+              "https://www.have-clothes-will-travel.com/a-gentleman-in-moscow-tour-of-the-metropol-hotel-how-you-can-follow-in-the-counts-footsteps/"
+            ]
+          },
+          {
+            "name": "Red Square",
+            "aliases": [],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "the Count is escorted across it after sentencing",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+A+Gentleman+in+Moscow+by+Amor+Towles+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Kremlin",
+            "aliases": [
+              "Moscow Kremlin"
+            ],
+            "city": "Moscow",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "where the Count is sentenced",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+A+Gentleman+in+Moscow+by+Amor+Towles+that+I+can+visit",
+              "https://www.have-clothes-will-travel.com/a-gentleman-in-moscow-tour-of-the-metropol-hotel-how-you-can-follow-in-the-counts-footsteps/"
+            ]
+          },
+          {
+            "name": "Bolton Town Hall",
+            "aliases": [],
+            "city": "Bolton",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "2024 series: Theatre Square",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+A+Gentleman+in+Moscow+by+Amor+Towles+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "St George's Hall",
+            "aliases": [
+              "Liverpool Town Hall"
+            ],
+            "city": "Liverpool",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "2024 series: Paris flashbacks and interiors",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+A+Gentleman+in+Moscow+by+Amor+Towles+that+I+can+visit"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+A+Gentleman+in+Moscow+by+Amor+Towles+that+I+can+visit",
+        "https://www.have-clothes-will-travel.com/a-gentleman-in-moscow-tour-of-the-metropol-hotel-how-you-can-follow-in-the-counts-footsteps/"
+      ]
+    },
+    {
+      "eval_id": "pr_name_of_the_rose",
+      "book_title": "The Name of the Rose",
+      "author": "Umberto Eco",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Sacra di San Michele",
+            "aliases": [],
+            "city": "Sant'Ambrogio di Torino",
+            "country": "Italy",
+            "label": "MODEL",
+            "scene": "model for the abbey's cliffside exterior",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Name+of+the+Rose+by+Umberto+Eco+that+I+can+visit",
+              "https://www.varesenews.it/2019/04/the-treasures-of-romanesque-piedmont-also-include-the-abbey-that-inspired-umberto-eco/813094/"
+            ]
+          },
+          {
+            "name": "Castel del Monte",
+            "aliases": [],
+            "city": "Andria",
+            "country": "Italy",
+            "label": "MODEL",
+            "scene": "blueprint for the Aedificium",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Name+of+the+Rose+by+Umberto+Eco+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Abbey of Saint Gall",
+            "aliases": [
+              "Stiftsbibliothek St. Gallen",
+              "Abbey Library of St Gall",
+              "St. Gallen"
+            ],
+            "city": "St. Gallen",
+            "country": "Switzerland",
+            "label": "MODEL",
+            "scene": "Eco researched monastic libraries here",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Name+of+the+Rose+by+Umberto+Eco+that+I+can+visit",
+              "https://www.varesenews.it/2019/04/the-treasures-of-romanesque-piedmont-also-include-the-abbey-that-inspired-umberto-eco/813094/"
+            ]
+          },
+          {
+            "name": "Eberbach Abbey",
+            "aliases": [
+              "Kloster Eberbach"
+            ],
+            "city": "Eltville",
+            "country": "Germany",
+            "label": "MODEL",
+            "scene": "1986 film interiors",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Name+of+the+Rose+by+Umberto+Eco+that+I+can+visit",
+              "https://www.varesenews.it/2019/04/the-treasures-of-romanesque-piedmont-also-include-the-abbey-that-inspired-umberto-eco/813094/"
+            ]
+          },
+          {
+            "name": "Melk Abbey",
+            "aliases": [
+              "Stift Melk"
+            ],
+            "city": "Melk",
+            "country": "Austria",
+            "label": "IN_BOOK",
+            "scene": "Adso of Melk's home abbey",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Name+of+the+Rose+by+Umberto+Eco+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Pomposa Abbey",
+            "aliases": [
+              "Abbazia di Pomposa"
+            ],
+            "city": "Codigoro",
+            "country": "Italy",
+            "label": "IN_BOOK",
+            "scene": "named in the novel when placing the abbey",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Name+of+the+Rose+by+Umberto+Eco+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Abbey of Sainte-Foy",
+            "aliases": [
+              "Conques",
+              "Sainte-Foy de Conques"
+            ],
+            "city": "Conques",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "referenced by Eco; its portal parallels Adso's",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Name+of+the+Rose+by+Umberto+Eco+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Abbey of San Colombano",
+            "aliases": [
+              "San Colombano",
+              "Bobbio Abbey",
+              "Bobbio"
+            ],
+            "city": "Bobbio",
+            "country": "Italy",
+            "label": "MODEL",
+            "scene": "Inspired the scriptorium",
+            "sources": [
+              "https://www.varesenews.it/2019/04/the-treasures-of-romanesque-piedmont-also-include-the-abbey-that-inspired-umberto-eco/813094/"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+The+Name+of+the+Rose+by+Umberto+Eco+that+I+can+visit",
+        "https://www.varesenews.it/2019/04/the-treasures-of-romanesque-piedmont-also-include-the-abbey-that-inspired-umberto-eco/813094/"
+      ]
+    },
+    {
+      "eval_id": "pr_ulysses",
+      "book_title": "Ulysses",
+      "author": "James Joyce",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "James Joyce Tower",
+            "aliases": [
+              "Martello Tower",
+              "Sandycove Martello Tower",
+              "Joyce Tower and Museum"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "the novel opens here (Telemachus)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit",
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "Forty Foot",
+            "aliases": [
+              "Forty Foot bathing place"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Buck Mulligan swims here",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Sweny's Pharmacy",
+            "aliases": [
+              "Sweny's chemist",
+              "Sweny"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Bloom buys lemon soap (Lotus Eaters)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit",
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "National Library of Ireland",
+            "aliases": [],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Stephen's Hamlet theory (Scylla and Charybdis)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit",
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "Davy Byrne's",
+            "aliases": [
+              "Davy Byrnes",
+              "Davy Byrne's pub"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Bloom's gorgonzola sandwich (Lestrygonians)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit",
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "Glasnevin Cemetery",
+            "aliases": [
+              "Prospect Cemetery"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Paddy Dignam's funeral (Hades)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit",
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "Sandymount Strand",
+            "aliases": [],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Proteus and Nausicaa",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "7 Eccles Street",
+            "aliases": [
+              "Eccles Street",
+              "Bloom's house",
+              "James Joyce Centre"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Bloom's home; door at the James Joyce Centre",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit",
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "Ormond Hotel",
+            "aliases": [
+              "Ormond Quay"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Sirens",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "O'Connell Bridge",
+            "aliases": [],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "crossed in Wandering Rocks and Lestrygonians",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "International Bar, Wicklow Street",
+            "aliases": [
+              "International Bar"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Mentioned in Ulysses (then Ruggy O'Donohoe's)",
+            "sources": [
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "Oval Bar, Middle Abbey Street",
+            "aliases": [
+              "Oval Bar"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Conversation between the professor and Myles Crawford",
+            "sources": [
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "Kennedy's (formerly Conway's), Westland Row",
+            "aliases": [
+              "Kennedy's pub",
+              "Conway's",
+              "Westland Row"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "IN_BOOK",
+            "scene": "Bloom meets McCoy (chapter 5)",
+            "sources": [
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "Museum of Literature Ireland (Newman House)",
+            "aliases": [
+              "MoLI",
+              "Newman House"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "MODEL",
+            "scene": "Joyce's university; on the Bloom walking tour",
+            "sources": [
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          },
+          {
+            "name": "41 Brighton Square, Rathgar",
+            "aliases": [
+              "Brighton Square",
+              "Joyce's birthplace"
+            ],
+            "city": "Dublin",
+            "country": "Ireland",
+            "label": "MODEL",
+            "scene": "Joyce's birthplace",
+            "sources": [
+              "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+Ulysses+by+James+Joyce+that+I+can+visit",
+        "https://www.visitdublin.com/guides/james-joyce-ulysses-locations"
+      ]
+    },
+    {
+      "eval_id": "pr_les_misérables",
+      "book_title": "Les Misérables",
+      "author": "Victor Hugo",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Jardin du Luxembourg",
+            "aliases": [
+              "Luxembourg Gardens"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Marius first sees Cosette",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit",
+              "https://www.pbs.org/wgbh/masterpiece/specialfeatures/les-miserables-paris-locations"
+            ]
+          },
+          {
+            "name": "Paris Sewer Museum",
+            "aliases": [
+              "Musée des Égouts",
+              "Paris sewers"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Valjean carries Marius through the sewers",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit",
+              "https://www.pbs.org/wgbh/masterpiece/specialfeatures/les-miserables-paris-locations"
+            ]
+          },
+          {
+            "name": "Saint-Paul-Saint-Louis",
+            "aliases": [
+              "Église Saint-Paul-Saint-Louis"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Marius and Cosette marry",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit",
+              "https://www.pbs.org/wgbh/masterpiece/specialfeatures/les-miserables-paris-locations"
+            ]
+          },
+          {
+            "name": "Rue Oudinot (Rue Plumet)",
+            "aliases": [
+              "Rue Plumet",
+              "Rue Oudinot"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Valjean and Cosette's house and garden",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Rue Saint-Denis and Les Halles (barricade)",
+            "aliases": [
+              "Corinthe tavern",
+              "Rue de la Chanvrerie",
+              "Saint-Merri",
+              "Les Halles",
+              "Rue Saint-Denis"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "the barricade of 1832",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Place de la Bastille",
+            "aliases": [
+              "Elephant of the Bastille",
+              "Bastille"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Gavroche sleeps in the elephant",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Église Saint-Médard and Rue Mouffetard",
+            "aliases": [
+              "Saint-Médard",
+              "Rue Mouffetard",
+              "Gorbeau House",
+              "Boulevard de l'Hôpital"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "near the Gorbeau tenement",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Maison de Victor Hugo",
+            "aliases": [
+              "Place des Vosges",
+              "Victor Hugo House"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "MODEL",
+            "scene": "Hugo lived here while writing",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Digne-les-Bains",
+            "aliases": [
+              "Digne",
+              "Digne Cathedral",
+              "Cathédrale Saint-Jérôme"
+            ],
+            "city": "Digne-les-Bains",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Bishop Myriel and the silver candlesticks",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Montreuil-sur-Mer",
+            "aliases": [
+              "Montreuil",
+              "Cavée Saint-Firmin"
+            ],
+            "city": "Montreuil-sur-Mer",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Valjean as Monsieur Madeleine",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Toulon arsenal (Bagne of Toulon)",
+            "aliases": [
+              "Toulon",
+              "Bagne de Toulon",
+              "Musée national de la Marine Toulon"
+            ],
+            "city": "Toulon",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Valjean's prison years",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Waterloo battlefield",
+            "aliases": [
+              "Lion's Mound",
+              "Butte du Lion",
+              "Waterloo"
+            ],
+            "city": "Waterloo",
+            "country": "Belgium",
+            "label": "IN_BOOK",
+            "scene": "the Waterloo digression; Thénardier loots",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Rue de Picpus / Picpus Cemetery",
+            "aliases": [
+              "Picpus",
+              "Petit-Picpus"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "MODEL",
+            "scene": "Area of the real convents that served as models for the fictional Petit-Picpus convent",
+            "sources": [
+              "https://www.pbs.org/wgbh/masterpiece/specialfeatures/les-miserables-paris-locations"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+Les+Mis%C3%A9rables+by+Victor+Hugo+that+I+can+visit",
+        "https://www.pbs.org/wgbh/masterpiece/specialfeatures/les-miserables-paris-locations"
+      ]
+    },
+    {
+      "eval_id": "pr_norwegian_wood",
+      "book_title": "Norwegian Wood",
+      "author": "Haruki Murakami",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Waseda University",
+            "aliases": [
+              "Waseda",
+              "Toyama Campus",
+              "Haruki Murakami Library",
+              "International House of Literature"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "Toru's (unnamed) university; meets Midori",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit",
+              "https://www.waseda.jp/top/en/news/41941"
+            ]
+          },
+          {
+            "name": "Wakeijuku dormitory",
+            "aliases": [
+              "Wakeijuku",
+              "Toru's dorm"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "MODEL",
+            "scene": "model for Toru's dormitory",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit",
+              "https://www.waseda.jp/top/en/news/41941"
+            ]
+          },
+          {
+            "name": "Toden Arakawa Line",
+            "aliases": [
+              "Tokyo Sakura Tram",
+              "Arakawa streetcar",
+              "Otsuka"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "Toru rides it to Midori's bookstore",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Yotsuya Station and Sotobori Park",
+            "aliases": [
+              "Yotsuya",
+              "Sotobori",
+              "outer moat",
+              "Iidabashi"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "start of Toru and Naoko's Sunday walk",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit",
+              "https://www.waseda.jp/top/en/news/41941"
+            ]
+          },
+          {
+            "name": "Jinbocho and Ochanomizu",
+            "aliases": [
+              "Jimbocho",
+              "Jinbocho",
+              "Ochanomizu"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "on the Sunday walk",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Hongo and the University of Tokyo",
+            "aliases": [
+              "Hongo",
+              "University of Tokyo",
+              "Todai"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "on the walk; Nagasawa's university",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Komagome (Komatsuan soba)",
+            "aliases": [
+              "Komagome",
+              "Komatsuan",
+              "Rikugien"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "end of the walk, soba and beer",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Shinjuku",
+            "aliases": [
+              "Shinjuku Station",
+              "DUG jazz bar",
+              "Kinokuniya"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "Toru's record-shop job; drinks with Midori",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit",
+              "https://www.tokyoweekender.com/things-to-do-in-tokyo/haruki-murakami-tokyo-locations/"
+            ]
+          },
+          {
+            "name": "Kichijoji",
+            "aliases": [
+              "Inokashira Park"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "Toru's later apartment",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit",
+              "https://www.tokyoweekender.com/things-to-do-in-tokyo/haruki-murakami-tokyo-locations/"
+            ]
+          },
+          {
+            "name": "Ueno Station",
+            "aliases": [
+              "Ueno",
+              "Ueno Park"
+            ],
+            "city": "Tokyo",
+            "country": "Japan",
+            "label": "IN_BOOK",
+            "scene": "linked to Midori's father",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Tonomine Highlands",
+            "aliases": [
+              "Tonomine Kogen",
+              "Mount Tonomine"
+            ],
+            "city": "Kamikawa",
+            "country": "Japan",
+            "label": "MODEL",
+            "scene": "2010 film: the Ami Hostel sanatorium",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+Norwegian+Wood+by+Haruki+Murakami+that+I+can+visit",
+        "https://www.waseda.jp/top/en/news/41941",
+        "https://www.tokyoweekender.com/things-to-do-in-tokyo/haruki-murakami-tokyo-locations/"
+      ]
+    },
+    {
+      "eval_id": "pr_crime_and_punishment",
+      "book_title": "Crime and Punishment",
+      "author": "Fyodor Dostoevsky",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Raskolnikov's House, Grazhdanskaya 19 / Stolyarny Lane 5",
+            "aliases": [
+              "Raskolnikov's house",
+              "Stolyarny Lane",
+              "Grazhdanskaya Street 19"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Raskolnikov's garret; the 730 steps start here",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Old pawnbroker's house, Griboedov Canal 104",
+            "aliases": [
+              "Alyona Ivanovna's house",
+              "pawnbroker's house",
+              "Griboedov Canal 104",
+              "Kanal Griboedova 104"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "the murder",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit",
+              "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+            ]
+          },
+          {
+            "name": "Sonya's house, Griboedov Canal 73",
+            "aliases": [
+              "Sonya Marmeladova's house",
+              "Kapernaumov's house",
+              "Griboedov Canal 73"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Sonya's oddly shaped room",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit",
+              "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+            ]
+          },
+          {
+            "name": "Svidrigailov's lodging, Stolyarny Lane 13",
+            "aliases": [
+              "Svidrigailov's house"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Svidrigailov's room next to Sonya's",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Police office, Sadovaya 58",
+            "aliases": [
+              "Porfiry's police station",
+              "police station",
+              "Sadovaya Street 58"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Porfiry's interrogations",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Sennaya Square",
+            "aliases": [
+              "Haymarket",
+              "Sennaya Ploshchad",
+              "Hay Market"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Raskolnikov kneels and kisses the earth",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit",
+              "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+            ]
+          },
+          {
+            "name": "Kokushkin Bridge",
+            "aliases": [
+              "Kokushkin Most"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "on the novel's opening pages",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit",
+              "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+            ]
+          },
+          {
+            "name": "Voznesensky Bridge",
+            "aliases": [
+              "Voznesensky Most"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Marmeladov trampled; Katerina collapses",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Yusupov Garden",
+            "aliases": [
+              "Yusupovsky Sad",
+              "Yusupov Gardens"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "Raskolnikov wanders before the crime",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Dostoevsky Literary Memorial Museum",
+            "aliases": [
+              "Dostoevsky Museum",
+              "Kuznechny Lane"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "author's last home",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit",
+              "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+            ]
+          },
+          {
+            "name": "Tikhvin Cemetery",
+            "aliases": [
+              "Alexander Nevsky Lavra",
+              "Dostoevsky's grave"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "author's grave",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit",
+              "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+            ]
+          },
+          {
+            "name": "Vladimirskaya Square",
+            "aliases": [
+              "Vladimirskaya",
+              "Vladimir Church"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "IN_BOOK",
+            "scene": "One of the novel's main districts",
+            "sources": [
+              "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+            ]
+          },
+          {
+            "name": "Kaznacheiskaya Street 7",
+            "aliases": [
+              "Kaznacheiskaya"
+            ],
+            "city": "Saint Petersburg",
+            "country": "Russia",
+            "label": "MODEL",
+            "scene": "Dostoevsky lived here while writing the novel",
+            "sources": [
+              "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+Crime+and+Punishment+by+Fyodor+Dostoevsky+that+I+can+visit",
+        "https://www.inyourpocket.com/russia/st-petersburg-en/articles/Dostoevskys-St-Petersburg"
+      ]
+    },
+    {
+      "eval_id": "pr_mrs_dalloway",
+      "book_title": "Mrs Dalloway",
+      "author": "Virginia Woolf",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Big Ben",
+            "aliases": [
+              "Elizabeth Tower",
+              "Houses of Parliament"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Clarissa lives in Westminster; Big Ben strikes the hours",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "St James's Park",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Clarissa meets Hugh Whitbread",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit",
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Trafalgar Square",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Peter Walsh walks after leaving Clarissa",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Bond Street",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Clarissa buys flowers; the motor car backfires",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit",
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Hatchards",
+            "aliases": [
+              "Hatchards bookshop",
+              "Piccadilly bookshop"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Clarissa looks at Cymbeline in the window",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit",
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Piccadilly Circus",
+            "aliases": [
+              "Piccadilly"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Richard Dalloway brings roses",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Regent's Park",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Septimus and Rezia; Peter naps",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit",
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Harley Street",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Septimus sees Sir William Bradshaw",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit",
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Tottenham Court Road and Bloomsbury",
+            "aliases": [
+              "Tottenham Court Road",
+              "Bloomsbury",
+              "British Museum"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "the Warren Smiths' lodgings",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit",
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "10 Downing Street",
+            "aliases": [
+              "Downing Street"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "mentioned as political power",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Dean's Yard, Westminster Abbey",
+            "aliases": [
+              "Dean's Yard"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Where the reader first meets Clarissa",
+            "sources": [
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Victoria Street",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Clarissa crosses it on her morning walk",
+            "sources": [
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Portland Place",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Septimus and Rezia pass through",
+            "sources": [
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Green Park",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Other characters cross it",
+            "sources": [
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          },
+          {
+            "name": "Fleet Street",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Other characters walk along it",
+            "sources": [
+              "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+Mrs+Dalloway+by+Virginia+Woolf+that+I+can+visit",
+        "https://www.londonfictions.com/virginia-woolf-mrs-dalloway.html"
+      ]
+    },
+    {
+      "eval_id": "pr_da_vinci_code",
+      "book_title": "The Da Vinci Code",
+      "author": "Dan Brown",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Louvre Museum",
+            "aliases": [
+              "Louvre",
+              "Grand Gallery",
+              "Louvre Pyramid",
+              "Pyramide Inversée"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Saunière's murder; the ending",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit",
+              "https://thebooktrail.com/book-trails/the-da-vinci-code"
+            ]
+          },
+          {
+            "name": "Saint-Sulpice",
+            "aliases": [
+              "Église Saint-Sulpice",
+              "Rose Line",
+              "gnomon"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Silas searches for the keystone",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit",
+              "https://thebooktrail.com/book-trails/the-da-vinci-code"
+            ]
+          },
+          {
+            "name": "Ritz Paris",
+            "aliases": [
+              "Hôtel Ritz",
+              "Place Vendôme"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Langdon's hotel",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit",
+              "https://www.irishtimes.com/life-and-style/mapping-out-the-da-vinci-code-1.999811"
+            ]
+          },
+          {
+            "name": "Arago medallions (Paris Meridian)",
+            "aliases": [
+              "Arago medallions",
+              "Palais-Royal",
+              "Paris Meridian"
+            ],
+            "city": "Paris",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "the Rose Line through Paris",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Château de Villette",
+            "aliases": [
+              "Villette",
+              "Teabing's château"
+            ],
+            "city": "Condécourt",
+            "country": "France",
+            "label": "IN_BOOK",
+            "scene": "Teabing's estate",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Temple Church",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "the knights' effigies",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit",
+              "https://thebooktrail.com/book-trails/the-da-vinci-code"
+            ]
+          },
+          {
+            "name": "Westminster Abbey",
+            "aliases": [
+              "Newton's tomb",
+              "Chapter House"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Newton's monument; the cryptex",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit",
+              "https://www.irishtimes.com/life-and-style/mapping-out-the-da-vinci-code-1.999811"
+            ]
+          },
+          {
+            "name": "British Library",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "AI Mode only; in the book they use King's College research (unverified)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Rosslyn Chapel",
+            "aliases": [
+              "Roslin",
+              "Apprentice Pillar"
+            ],
+            "city": "Roslin",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "the finale",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit",
+              "https://www.irishtimes.com/life-and-style/mapping-out-the-da-vinci-code-1.999811"
+            ]
+          },
+          {
+            "name": "Lincoln Cathedral",
+            "aliases": [],
+            "city": "Lincoln",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "2006 film stood in for Westminster Abbey",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit",
+              "https://www.irishtimes.com/life-and-style/mapping-out-the-da-vinci-code-1.999811"
+            ]
+          },
+          {
+            "name": "Burghley House",
+            "aliases": [],
+            "city": "Stamford",
+            "country": "France",
+            "label": "MODEL",
+            "scene": "Film location for papal-plot scenes",
+            "sources": [
+              "https://www.irishtimes.com/life-and-style/mapping-out-the-da-vinci-code-1.999811"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+The+Da+Vinci+Code+by+Dan+Brown+that+I+can+visit",
+        "https://thebooktrail.com/book-trails/the-da-vinci-code",
+        "https://www.irishtimes.com/life-and-style/mapping-out-the-da-vinci-code-1.999811"
+      ]
+    },
+    {
+      "eval_id": "pr_my_brilliant_friend",
+      "book_title": "My Brilliant Friend",
+      "author": "Elena Ferrante",
+      "shape": "city",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Rione Luzzatti",
+            "aliases": [
+              "the rione",
+              "Rione",
+              "Lo Stradone",
+              "Stradone"
+            ],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "MODEL",
+            "scene": "the unnamed neighborhood is modeled on it",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit",
+              "https://www.afar.com/magazine/how-to-experience-elena-ferrantes-naples-and-ischia-too"
+            ]
+          },
+          {
+            "name": "Chiesa della Sacra Famiglia",
+            "aliases": [
+              "Sacra Famiglia church"
+            ],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "MODEL",
+            "scene": "the neighborhood parish church",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Gianturco railway underpass",
+            "aliases": [
+              "Gianturco tunnel",
+              "railway tunnel",
+              "Napoli Gianturco"
+            ],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "IN_BOOK",
+            "scene": "the girls walk through it toward the sea",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Biblioteca Andreoli",
+            "aliases": [
+              "neighborhood library",
+              "Andreoli library"
+            ],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "MODEL",
+            "scene": "stands in for the library where Lila borrows books",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit",
+              "https://www.afar.com/magazine/how-to-experience-elena-ferrantes-naples-and-ischia-too"
+            ]
+          },
+          {
+            "name": "Port'Alba",
+            "aliases": [
+              "Port Alba",
+              "Via Port'Alba"
+            ],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "IN_BOOK",
+            "scene": "Lenù buys used textbooks",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Galleria Principe di Napoli",
+            "aliases": [],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "MODEL",
+            "scene": "teenagers eat gelato (AI Mode)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Piazza dei Martiri",
+            "aliases": [
+              "Via Chiaia",
+              "Chiaia"
+            ],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "IN_BOOK",
+            "scene": "the Solaras' shoe shop with Lila's designs",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Piazza del Plebiscito",
+            "aliases": [
+              "Corso Umberto I",
+              "Rettifilo"
+            ],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "IN_BOOK",
+            "scene": "Sunday walks; the trousseau",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Lungomare Caracciolo",
+            "aliases": [
+              "Via Caracciolo",
+              "Castel dell'Ovo",
+              "lungomare",
+              "seafront"
+            ],
+            "city": "Naples",
+            "country": "Italy",
+            "label": "IN_BOOK",
+            "scene": "the seafront promenade",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Barano d'Ischia",
+            "aliases": [
+              "Barano",
+              "Testaccio"
+            ],
+            "city": "Ischia",
+            "country": "Italy",
+            "label": "IN_BOOK",
+            "scene": "Lenù stays with Nella",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Spiaggia dei Maronti",
+            "aliases": [
+              "Maronti beach",
+              "Maronti",
+              "Cavascura"
+            ],
+            "city": "Ischia",
+            "country": "Italy",
+            "label": "IN_BOOK",
+            "scene": "summer days with the Sarratores",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit",
+              "https://www.afar.com/magazine/how-to-experience-elena-ferrantes-naples-and-ischia-too"
+            ]
+          },
+          {
+            "name": "Ischia Ponte and Castello Aragonese",
+            "aliases": [
+              "Castello Aragonese",
+              "Ischia Ponte",
+              "Ischia Porto"
+            ],
+            "city": "Ischia",
+            "country": "Italy",
+            "label": "MODEL",
+            "scene": "seen as ferries arrive",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit",
+        "https://www.afar.com/magazine/how-to-experience-elena-ferrantes-naples-and-ischia-too"
+      ]
+    },
+    {
+      "eval_id": "pr_on_road",
+      "book_title": "On the Road",
+      "author": "Jack Kerouac",
+      "shape": "route",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Vesuvio Cafe",
+            "aliases": [
+              "Vesuvio"
+            ],
+            "city": "San Francisco",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "Kerouac and Cassady's bar",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "City Lights Booksellers",
+            "aliases": [
+              "City Lights"
+            ],
+            "city": "San Francisco",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "Beat bookstore (opened 1953)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Jack Kerouac Alley",
+            "aliases": [],
+            "city": "San Francisco",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "lane engraved with lines from the novel",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Caffe Trieste",
+            "aliases": [],
+            "city": "San Francisco",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "Beat gathering spot",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "My Brother's Bar",
+            "aliases": [
+              "Paul's Place"
+            ],
+            "city": "Denver",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "Cassady and Kerouac's hangout",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Larimer Street",
+            "aliases": [
+              "Larimer Square",
+              "LoDo"
+            ],
+            "city": "Denver",
+            "country": "United States",
+            "label": "IN_BOOK",
+            "scene": "Sal and Dean's bars and pool halls",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Central City Opera House",
+            "aliases": [
+              "Central City"
+            ],
+            "city": "Central City",
+            "country": "United States",
+            "label": "IN_BOOK",
+            "scene": "Sal sees Fidelio",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "White Horse Tavern",
+            "aliases": [],
+            "city": "New York",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "Kerouac's bar",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Columbia University",
+            "aliases": [
+              "Morningside Heights"
+            ],
+            "city": "New York",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "Kerouac studied here",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Algiers Point",
+            "aliases": [
+              "Algiers",
+              "Canal Street Ferry",
+              "Algiers ferry"
+            ],
+            "city": "New Orleans",
+            "country": "United States",
+            "label": "IN_BOOK",
+            "scene": "Sal and Dean visit Old Bull Lee",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Padre Hotel",
+            "aliases": [
+              "Hotel Padre"
+            ],
+            "city": "Bakersfield",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "Central Valley travels (AI Mode)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Lowell (Kerouac Commemorative Park)",
+            "aliases": [
+              "Lowell",
+              "Jack Kerouac Commemorative Park",
+              "Edson Cemetery"
+            ],
+            "city": "Lowell",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "author's hometown",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "454 West 20th Street",
+            "aliases": [
+              "West 20th Street"
+            ],
+            "city": "New York",
+            "country": "United States",
+            "label": "MODEL",
+            "scene": "Kerouac's home where he wrote the novel",
+            "sources": [
+              "https://faroutmagazine.co.uk/jack-kerouac-american-road-trip-on-the-road/"
+            ]
+          },
+          {
+            "name": "Madison Street",
+            "aliases": [],
+            "city": "Chicago",
+            "country": "United States",
+            "label": "IN_BOOK",
+            "scene": "Quoted scene from the novel",
+            "sources": [
+              "https://faroutmagazine.co.uk/jack-kerouac-american-road-trip-on-the-road/"
+            ]
+          },
+          {
+            "name": "The Loop",
+            "aliases": [
+              "Chicago Loop"
+            ],
+            "city": "Chicago",
+            "country": "United States",
+            "label": "IN_BOOK",
+            "scene": "Chicago setting Kerouac describes",
+            "sources": [
+              "https://faroutmagazine.co.uk/jack-kerouac-american-road-trip-on-the-road/"
+            ]
+          },
+          {
+            "name": "French Quarter",
+            "aliases": [
+              "Vieux Carré"
+            ],
+            "city": "New Orleans",
+            "country": "United States",
+            "label": "IN_BOOK",
+            "scene": "New Orleans setting Kerouac enjoyed",
+            "sources": [
+              "https://faroutmagazine.co.uk/jack-kerouac-american-road-trip-on-the-road/"
+            ]
+          },
+          {
+            "name": "Don's Club Tavern",
+            "aliases": [
+              "Don's Club"
+            ],
+            "city": "Denver",
+            "country": "United States",
+            "label": "IN_BOOK",
+            "scene": "Where various scenes unfold; still standing",
+            "sources": [
+              "https://faroutmagazine.co.uk/jack-kerouac-american-road-trip-on-the-road/"
+            ]
+          },
+          {
+            "name": "El Chapultepec",
+            "aliases": [],
+            "city": "Denver",
+            "country": "United States",
+            "label": "IN_BOOK",
+            "scene": "Jazz joint from the novel",
+            "sources": [
+              "https://faroutmagazine.co.uk/jack-kerouac-american-road-trip-on-the-road/"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+On+the+Road+by+Jack+Kerouac+that+I+can+visit",
+        "https://faroutmagazine.co.uk/jack-kerouac-american-road-trip-on-the-road/"
+      ]
+    },
+    {
+      "eval_id": "pr_wuthering_heights",
+      "book_title": "Wuthering Heights",
+      "author": "Emily Brontë",
+      "shape": "countryside",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Top Withens",
+            "aliases": [
+              "Top Withins",
+              "Top Withens ruin"
+            ],
+            "city": "Haworth",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "inspiration for the Wuthering Heights farmhouse",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Wuthering+Heights+by+Emily+Bront%C3%AB+that+I+can+visit",
+              "https://wuthering-heights.co.uk/locations/visiting"
+            ]
+          },
+          {
+            "name": "Ponden Kirk",
+            "aliases": [
+              "Penistone Crags"
+            ],
+            "city": "Stanbury",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "model for Penistone Crags",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Wuthering+Heights+by+Emily+Bront%C3%AB+that+I+can+visit",
+              "https://wuthering-heights.co.uk/locations/visiting"
+            ]
+          },
+          {
+            "name": "Ponden Hall",
+            "aliases": [
+              "Thrushcross Grange"
+            ],
+            "city": "Stanbury",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "cited inspiration for Thrushcross Grange",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Wuthering+Heights+by+Emily+Bront%C3%AB+that+I+can+visit",
+              "https://wuthering-heights.co.uk/locations/visiting"
+            ]
+          },
+          {
+            "name": "Shibden Hall",
+            "aliases": [],
+            "city": "Halifax",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "believed influence on Thrushcross Grange",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Wuthering+Heights+by+Emily+Bront%C3%AB+that+I+can+visit",
+              "https://wuthering-heights.co.uk/locations/visiting"
+            ]
+          },
+          {
+            "name": "Brontë Parsonage Museum",
+            "aliases": [
+              "Bronte Parsonage",
+              "Haworth Parsonage"
+            ],
+            "city": "Haworth",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "where Emily wrote the novel",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Wuthering+Heights+by+Emily+Bront%C3%AB+that+I+can+visit",
+              "https://wuthering-heights.co.uk/locations/visiting"
+            ]
+          },
+          {
+            "name": "Brontë Waterfall",
+            "aliases": [
+              "Bronte Falls",
+              "Brontë Bridge",
+              "Brontë Chair"
+            ],
+            "city": "Haworth",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "Emily's favorite walk",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Wuthering+Heights+by+Emily+Bront%C3%AB+that+I+can+visit",
+              "https://wuthering-heights.co.uk/locations/visiting"
+            ]
+          },
+          {
+            "name": "East Riddlesden Hall",
+            "aliases": [],
+            "city": "Keighley",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "2026 film location",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Wuthering+Heights+by+Emily+Bront%C3%AB+that+I+can+visit"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+Wuthering+Heights+by+Emily+Bront%C3%AB+that+I+can+visit",
+        "https://wuthering-heights.co.uk/locations/visiting"
+      ]
+    },
+    {
+      "eval_id": "pr_hound_of_the_baskervilles",
+      "book_title": "The Hound of the Baskervilles",
+      "author": "Arthur Conan Doyle",
+      "shape": "countryside",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Baker Street (Sherlock Holmes Museum)",
+            "aliases": [
+              "221B Baker Street",
+              "Baker Street",
+              "Sherlock Holmes Museum"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Dr. Mortimer brings the manuscript",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Regent Street",
+            "aliases": [],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "the bearded man in the cab",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Paddington Station",
+            "aliases": [
+              "Paddington"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Watson and Sir Henry leave for Devon",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "The Sherlock Holmes pub, Northumberland Street",
+            "aliases": [
+              "Northumberland Hotel",
+              "Northumberland Street",
+              "Sherlock Holmes pub"
+            ],
+            "city": "London",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "the Northumberland Hotel; stolen boots",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Dartmoor National Park",
+            "aliases": [
+              "Dartmoor",
+              "the moor"
+            ],
+            "city": "Devon",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "the novel's moor",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Princetown and HM Prison Dartmoor",
+            "aliases": [
+              "Princetown",
+              "Dartmoor Prison",
+              "High Moorland Visitor Centre",
+              "Duchy Hotel"
+            ],
+            "city": "Princetown",
+            "country": "United Kingdom",
+            "label": "IN_BOOK",
+            "scene": "Selden escapes from the prison",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit",
+              "https://www.countryfile.com/go-outdoors/walks/baskerville-country-dartmoor-devon/"
+            ]
+          },
+          {
+            "name": "Fox Tor Mires",
+            "aliases": [
+              "Grimpen Mire",
+              "Foxtor Mire"
+            ],
+            "city": "Princetown",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "inspired the Grimpen Mire",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Grimspound",
+            "aliases": [],
+            "city": "Postbridge",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "model for the stone huts where Holmes hides",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Hound Tor",
+            "aliases": [],
+            "city": "Manaton",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "inspiration for the eerie moor",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Holy Trinity Church, Buckfastleigh",
+            "aliases": [
+              "Squire Cabell's tomb",
+              "Cabell tomb",
+              "Buckfastleigh"
+            ],
+            "city": "Buckfastleigh",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "the legend behind the plot",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Baskerville Hall Hotel",
+            "aliases": [
+              "Baskerville Hall"
+            ],
+            "city": "Hay-on-Wye",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "the family the estate was named after",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Bellever Tor",
+            "aliases": [],
+            "city": "Dartmoor",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "Likely the granite pinnacle where Watson sees Holmes's silhouette",
+            "sources": [
+              "https://www.countryfile.com/go-outdoors/walks/baskerville-country-dartmoor-devon/"
+            ]
+          },
+          {
+            "name": "Laughter Hole House",
+            "aliases": [
+              "Lafter Hall",
+              "Laughter Hole"
+            ],
+            "city": "Postbridge",
+            "country": "United Kingdom",
+            "label": "MODEL",
+            "scene": "Likely site of Lafter Hall",
+            "sources": [
+              "https://www.countryfile.com/go-outdoors/walks/baskerville-country-dartmoor-devon/"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+The+Hound+of+the+Baskervilles+by+Arthur+Conan+Doyle+that+I+can+visit",
+        "https://www.countryfile.com/go-outdoors/walks/baskerville-country-dartmoor-devon/",
+        "https://www.countryfile.com/go-outdoors/historic-places/baskerville-country-dartmoor-devon"
+      ]
+    },
+    {
+      "eval_id": "pr_night_train_to_lisbon",
+      "book_title": "Night Train to Lisbon",
+      "author": "Pascal Mercier",
+      "shape": "less_famous",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Santa Apolónia Station",
+            "aliases": [
+              "Santa Apolonia",
+              "Estação de Santa Apolónia"
+            ],
+            "city": "Lisbon",
+            "country": "Portugal",
+            "label": "IN_BOOK",
+            "scene": "Gregorius arrives in Lisbon",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Miradouro de Santa Catarina",
+            "aliases": [
+              "Rua de Santa Catarina",
+              "Pensão Silva",
+              "Bairro Alto",
+              "Adamastor"
+            ],
+            "city": "Lisbon",
+            "country": "Portugal",
+            "label": "IN_BOOK",
+            "scene": "Gregorius's lodging area",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Chiado and Livraria Bertrand",
+            "aliases": [
+              "Chiado",
+              "Livraria Bertrand",
+              "Bertrand bookshop",
+              "Rua Garrett",
+              "Rua Augusta",
+              "Baixa"
+            ],
+            "city": "Lisbon",
+            "country": "Portugal",
+            "label": "MODEL",
+            "scene": "bookshop browsing (shops in the book are fictional)",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Alfama",
+            "aliases": [],
+            "city": "Lisbon",
+            "country": "Portugal",
+            "label": "IN_BOOK",
+            "scene": "Prado's practice and resistance",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Cemitério dos Prazeres",
+            "aliases": [
+              "Prazeres Cemetery",
+              "Cemiterio dos Prazeres"
+            ],
+            "city": "Lisbon",
+            "country": "Portugal",
+            "label": "IN_BOOK",
+            "scene": "Gregorius reflects on Prado's life",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit",
+              "https://www.thebooktrail.com/?p=385"
+            ]
+          },
+          {
+            "name": "Caxias Prison (Forte de São Bruno)",
+            "aliases": [
+              "Caxias",
+              "Forte de São Bruno",
+              "Caxias fort"
+            ],
+            "city": "Caxias",
+            "country": "Portugal",
+            "label": "MODEL",
+            "scene": "Estado Novo political prison in the backstory and film",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Kirchenfeldbrücke",
+            "aliases": [
+              "Kirchenfeld Bridge"
+            ],
+            "city": "Bern",
+            "country": "Switzerland",
+            "label": "IN_BOOK",
+            "scene": "the novel opens: the Portuguese woman",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit",
+              "https://joolsstone.substack.com/p/bern-baby-burn"
+            ]
+          },
+          {
+            "name": "Bern railway station",
+            "aliases": [
+              "Bern Bahnhof",
+              "Bern Hauptbahnhof",
+              "Bern station"
+            ],
+            "city": "Bern",
+            "country": "Switzerland",
+            "label": "IN_BOOK",
+            "scene": "Gregorius boards the train",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+Night+Train+to+Lisbon+by+Pascal+Mercier+that+I+can+visit",
+        "https://www.thebooktrail.com/?p=385",
+        "https://joolsstone.substack.com/p/bern-baby-burn"
+      ]
+    },
+    {
+      "eval_id": "pr_island",
+      "book_title": "The Island",
+      "author": "Victoria Hislop",
+      "shape": "less_famous",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Spinalonga",
+            "aliases": [
+              "Spinalonga island",
+              "Kalydon",
+              "Dante's Gate",
+              "leper colony"
+            ],
+            "city": "Elounda",
+            "country": "Greece",
+            "label": "IN_BOOK",
+            "scene": "the leper colony; Eleni and Maria",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Island+by+Victoria+Hislop+that+I+can+visit",
+              "https://turquoiseholidays.co.uk/blog/a-story-about-spinalonga"
+            ]
+          },
+          {
+            "name": "Plaka",
+            "aliases": [
+              "Plaka Crete",
+              "Plaka Elounda"
+            ],
+            "city": "Plaka",
+            "country": "Greece",
+            "label": "IN_BOOK",
+            "scene": "Petrakis family village; Alexis arrives",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Island+by+Victoria+Hislop+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Elounda",
+            "aliases": [
+              "Schisma Eloundas",
+              "Schisma",
+              "Olous"
+            ],
+            "city": "Elounda",
+            "country": "Greece",
+            "label": "IN_BOOK",
+            "scene": "port town and medical assessments",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Island+by+Victoria+Hislop+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Agios Nikolaos",
+            "aliases": [
+              "Ayios Nikolaos",
+              "Lake Voulismeni"
+            ],
+            "city": "Agios Nikolaos",
+            "country": "Greece",
+            "label": "IN_BOOK",
+            "scene": "Anna's livelier life; Alexis's records search",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Island+by+Victoria+Hislop+that+I+can+visit"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+The+Island+by+Victoria+Hislop+that+I+can+visit",
+        "https://turquoiseholidays.co.uk/blog/a-story-about-spinalonga"
+      ]
+    },
+    {
+      "eval_id": "pr_glass_room",
+      "book_title": "The Glass Room",
+      "author": "Simon Mawer",
+      "shape": "less_famous",
+      "expected_output": {
+        "gold_places": [
+          {
+            "name": "Villa Tugendhat",
+            "aliases": [
+              "Tugendhat House",
+              "Landauer House",
+              "Černopolní",
+              "Villa Landauer"
+            ],
+            "city": "Brno",
+            "country": "Czech Republic",
+            "label": "IN_BOOK",
+            "scene": "the Landauer House itself",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Glass+Room+by+Simon+Mawer+that+I+can+visit",
+              "https://www.tripfiction.com/books/the-glass-room/"
+            ]
+          },
+          {
+            "name": "Villa Löw-Beer",
+            "aliases": [
+              "Löw-Beer Villa",
+              "Low-Beer"
+            ],
+            "city": "Brno",
+            "country": "Czech Republic",
+            "label": "MODEL",
+            "scene": "Greta Tugendhat's parents' mansion",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Glass+Room+by+Simon+Mawer+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Špilberk Castle",
+            "aliases": [
+              "Spilberk",
+              "Spielberg Castle"
+            ],
+            "city": "Brno",
+            "country": "Czech Republic",
+            "label": "IN_BOOK",
+            "scene": "the view through the Glass Room's windows",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Glass+Room+by+Simon+Mawer+that+I+can+visit"
+            ]
+          },
+          {
+            "name": "Villa Müller",
+            "aliases": [
+              "Müller Villa",
+              "Villa Muller"
+            ],
+            "city": "Prague",
+            "country": "Czech Republic",
+            "label": "MODEL",
+            "scene": "Adolf Loos companion villa",
+            "sources": [
+              "https://www.google.com/search?udm=50&q=real+places+in+The+Glass+Room+by+Simon+Mawer+that+I+can+visit"
+            ]
+          }
+        ]
+      },
+      "sources": [
+        "https://www.google.com/search?udm=50&q=real+places+in+The+Glass+Room+by+Simon+Mawer+that+I+can+visit",
+        "https://www.tripfiction.com/books/the-glass-room/",
+        "https://www.gotobrno.cz/en/place/the-glass-room-skleneny-pokoj/"
+      ]
+    }
+  ]
+}
