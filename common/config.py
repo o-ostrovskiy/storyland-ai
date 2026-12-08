@@ -40,6 +40,11 @@ class Config:
     session_max_events: int
     max_context_tokens: int
     model_name: str
+    # Model for the two place-search researchers in Discovery
+    # (city_researcher, landmark_researcher; ai-private#110). Equal to
+    # model_name unless DISCOVERY_RESEARCH_MODEL_NAME is set, so an unset var
+    # changes nothing. Every other agent keeps model_name.
+    discovery_research_model_name: str
     workflow_timeout: int
     agent_timeout: int
     log_level: str
@@ -171,6 +176,8 @@ def load_config() -> Config:
         - ENABLE_ADK_DEBUG: Enable DEBUG for ADK loggers
 
     Optional:
+        - DISCOVERY_RESEARCH_MODEL_NAME: model for the city and landmark
+          researchers in Discovery only (ai-private#110). (default: MODEL_NAME)
         - DATABASE_URL: Database connection string
         - LANGFUSE_SECRET_KEY: Langfuse secret key
         - LANGFUSE_PUBLIC_KEY: Langfuse public key
@@ -211,13 +218,17 @@ def load_config() -> Config:
     Raises:
         ValueError: If any required variable is not set
     """
+    model_name = os.environ.get("MODEL_NAME") or DEFAULT_MODEL_NAME
     return Config(
         google_api_key=_require_env("GOOGLE_API_KEY"),
         database_url=os.getenv("DATABASE_URL"),
         use_database=_require_env_bool("USE_DATABASE"),
         session_max_events=_require_env_int("SESSION_MAX_EVENTS"),
         max_context_tokens=_require_env_int("MAX_CONTEXT_TOKENS"),
-        model_name=os.environ.get("MODEL_NAME") or DEFAULT_MODEL_NAME,
+        model_name=model_name,
+        discovery_research_model_name=(
+            os.environ.get("DISCOVERY_RESEARCH_MODEL_NAME") or model_name
+        ),
         workflow_timeout=_require_env_int("WORKFLOW_TIMEOUT"),
         agent_timeout=_require_env_int("AGENT_TIMEOUT"),
         log_level=_require_env("LOG_LEVEL").upper(),

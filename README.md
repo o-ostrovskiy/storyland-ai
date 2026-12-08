@@ -127,7 +127,8 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 
 | Role | Model | Where it's set |
 |------|-------|----------------|
-| All agent workflows — discovery, composition, local-atmosphere, expansion, book recommendations, place→book | `gemini-3.1-flash-lite` (default) | `MODEL_NAME` env var; code default `DEFAULT_MODEL_NAME` in `common/config.py`. One shared model — every workflow runs on the executor's single `Gemini` instance. |
+| All agent workflows — discovery, composition, local-atmosphere, expansion, book recommendations, place→book | `gemini-3.1-flash-lite` (default) | `MODEL_NAME` env var; code default `DEFAULT_MODEL_NAME` in `common/config.py`. One shared model — every workflow runs on the executor's single `Gemini` instance, except the two place researchers in the next row when their override is set. |
+| Discovery place researchers — `city_researcher`, `landmark_researcher` only (their formatters, `book_context_*`, `author_*` and `region_analyzer` stay on `MODEL_NAME`) | Same as `MODEL_NAME` (default) | `DISCOVERY_RESEARCH_MODEL_NAME` env var (ai-private#110). Unset or equal to `MODEL_NAME`: the same shared instance and the same cache keys as before. Set: a second `Gemini` instance for those two agents, and the Discovery and compose cache keys gain the research model so answers from the two setups never mix. |
 | Eval system-under-test (CI eval runs) | `gemini-3.1-flash-lite` | `.github/workflows/scheduled-eval.yml` `.env` step; the runners stamp the effective value as `model_under_test` in run metadata and results JSON. |
 | Eval LLM-as-judge | `_DEFAULT_JUDGE_MODEL` in `evaluation/tools/llm_scorer.py` (pinned, currently `gemini-3.1-pro-preview`) | Read the constant, never this table — it was `gemini-2.5-flash-lite` until 2026-08-09, when the whole 2.5 line began 404ing (MYS-825). Intentionally decoupled from `MODEL_NAME`: a fixed judge keeps scores comparable across system-model lifts, and it is deliberately a *different family* from the generator so the model does not grade its own work. |
 
@@ -274,6 +275,7 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 |----------|-------------|---------|
 | `GOOGLE_API_KEY` | **Required.** Google AI API key from [AI Studio](https://aistudio.google.com/app/apikey) | — |
 | `MODEL_NAME` | Gemini model to use | `gemini-3.1-flash-lite` (code default — a deploy without MODEL_NAME no longer crashes at boot) |
+| `DISCOVERY_RESEARCH_MODEL_NAME` | Model for the two Discovery place researchers (`city_researcher`, `landmark_researcher`) only; every other agent keeps `MODEL_NAME` | Same as `MODEL_NAME` |
 | `USE_DATABASE` | Enable SQLite persistence | `false` |
 | `DATABASE_URL` | SQLite database path | `sqlite+aiosqlite:///storyland_sessions_v2.db` |
 | `SESSION_MAX_EVENTS` | Max events in session | `20` |

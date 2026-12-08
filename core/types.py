@@ -23,6 +23,10 @@ class ExecutorConfig:
 
     model_name: str
     google_api_key: str
+    # Model for the place-search researchers (city_researcher,
+    # landmark_researcher) in Discovery, ai-private#110. None or equal to
+    # model_name means they share the one model like every other agent.
+    discovery_research_model_name: Optional[str] = None
     workflow_timeout: int = 300
     database_url: Optional[str] = None
     use_database: bool = False
@@ -57,6 +61,9 @@ class ExecutorConfig:
         return cls(
             model_name=config.model_name,
             google_api_key=config.google_api_key,
+            discovery_research_model_name=_config_value(
+                config, "discovery_research_model_name"
+            ),
             workflow_timeout=config.workflow_timeout,
             database_url=config.database_url,
             use_database=config.use_database,
@@ -74,6 +81,14 @@ class ExecutorConfig:
             retry_attempts=_config_value(config, "retry_attempts"),
             rec_min_results=_config_value(config, "rec_min_results"),
         )
+
+    @property
+    def research_model_override(self) -> Optional[str]:
+        """The research model when it differs from ``model_name``, else None."""
+        name = self.discovery_research_model_name
+        if not isinstance(name, str) or not name or name == self.model_name:
+            return None
+        return name
 
 
 def _config_value(config: Any, name: str) -> Any:

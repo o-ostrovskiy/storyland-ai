@@ -58,6 +58,7 @@ def create_book_to_place_discovery_workflow(
     taste_context: dict | None = None,
     prompts: AgentPrompts | None = None,
     work_kind: str = DEFAULT_WORK_KIND,
+    research_model=None,
 ):
     """
     Create the book→place discovery workflow (phase 1 of the primary flow).
@@ -89,6 +90,10 @@ def create_book_to_place_discovery_workflow(
 
     Args:
         model: The LLM model to use
+        research_model: Optional model for city_researcher and
+            landmark_researcher only (ai-private#110). None means ``model``.
+            Their formatters, the other researchers and region_analyzer keep
+            ``model``.
         book_title: Exact book title (pre-confirmed by caller)
         author: Exact author name (pre-confirmed by caller)
         prompts: Optional AgentPrompts instance. Loads default version if not provided.
@@ -134,6 +139,12 @@ def create_book_to_place_discovery_workflow(
         taste_context=taste_context,
         prompts=prompts,
     )
+    if research_model is not None:
+        # Set here, not through the researcher factories: agents.discovery_agents
+        # is hashed into the Discovery cache version, so editing it would flush
+        # every cached answer even with the override unset.
+        city_researcher.model = research_model
+        landmark_researcher.model = research_model
     region_analyzer = create_region_analyzer_agent(
         model, book_title=book_title, author=author, prompts=prompts
     )
