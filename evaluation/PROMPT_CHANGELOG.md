@@ -4,6 +4,36 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v9 — 2026-12-08
+
+**Why:** v8 fixed discovery, but the route composer still dropped places that discovery found. The place-recall eval (storyland-ai-private#109) measured The Shadow of the Wind on v7: discovery found 8 of 16 gold places, and the route kept 5. The composer capped each city at "3-7 stops", did not prefer scene-backed places, and invited "general atmospheric locations", so a stop such as "Montjuïc Cemetery reflects the darker themes" could survive while a scene place was dropped (storyland-ai-private#108). Only `trip_composer` changed; every other agent is byte-identical to v8 (pinned by `test_v9_is_v8_plus_the_composer_only`). Films and series keep v8's composer text (`screen_v1.json` pins it), because their landmark formatter does not write the v8 book labels.
+
+### Changes
+| Agent | Change |
+|---|---|
+| trip_composer | New Step 3b ranks the stops: `in_book` and `model` places first (keep every one in a selected city), author sites next, then `experience`, `scenic_stop` and `route_point`, and `mood_only` last (only for a city with fewer than 3 better stops). When the pace leaves too few slots, `mood_only` stops go first and `experience` stops next. The "3-7 stops" cap is gone: a city gets more days at the reader's pace (up to `CityPlan`'s 7) instead of losing places, and the budget/pace self-check may not remove an `in_book` or `model` place. Each stop's `reason` names its scene, character or event; wording like "reflects the themes" is allowed only for a `mood_only` stop, whose `match_type` is `vibe`. The ERROR HANDLING line that invited "general atmospheric locations" now allows mood places only for a city with fewer than 3 researched places. A final check makes the model go through the `in_book`/`model` landmarks city by city before it returns the envelope. |
+
+### Before/after (live, 2026-12-08)
+A/B on the composer alone. For each of the 17 books in `place_recall_v1`, one discovery run (v8 and v9 landmark agents are identical), then the same regions (up to 3) were composed once with the v8 composer and once with the v9 composer. Model `gemini-3.1-flash-lite`, discovery cache off. Scored with the place-recall eval from storyland-ai-private#109 (PR #339). Each number comes from one run per version, so per-book numbers are noisy; compare the pooled lines.
+
+| Run | Scoring | Route recall, in book (v8 → v9) | Route filler rate (v8 → v9) | Places lost in compose (v8 → v9) | Route stops (v8 → v9) |
+|---|---|---|---|---|---|
+| 1 (v9 without the final check) | judge (`gemini-3.1-pro-preview`) | 48.5% → 53.0% | 21.1% → 10.9% | 23 → 16 | 161 → 156 |
+| 2 (v9 as merged) | name match only (judge quota ran out) | 43.2% → 49.2% | not measured; `vibe` stops 35.3% → 24.0% | 25 → 16 | 170 → 171 |
+
+The name-match recall is a lower bound on the judged one. Run 2 also shows the cap is gone: the largest city had 6 stops on v8 and 9 on v9 (The Shadow of the Wind, Barcelona), with 145 suggested days over 77 cities on v9 against 142 over 76 on v8.
+
+Routes from run 2, same discovery for both versions:
+- **The Shadow of the Wind** (discovery: 8 `in_book`/`model` places). v8: Barcelona, 4 days, 6 stops, Santa Maria del Mar and Montjuïc Cemetery left out. v9: Barcelona, 4 days, 9 stops, all 8 places plus the literary walking tour.
+- **The Master and Margarita** (discovery: 7 `in_book`/`model` places). v8: Moscow kept 4 of them (5 stops), and Jerusalem added two mood stops (the Old City walls, the Austrian Hospice rooftop). v9: Moscow kept 6 (7 stops, adding Dramlit House and Spaso House), and Jerusalem kept only the Tower of David.
+
+Known gaps:
+- The St. Petersburg region of The Master and Margarita is still three mood stops on both versions: the book has no places there, so the region itself is the filler (storyland-ai-private#85).
+- Some `in_book` reasons still end with a mood clause ("the melancholic and quiet atmosphere here reflects the tragedy…"). The place is right and the scene is named, but the extra clause remains.
+- Places lost in compose did not reach zero (16). The largest remaining losses are Ulysses (4) and The Hound of the Baskervilles (3).
+
+---
+
 ## v8 — 2026-12-07
 
 **Why:** On 2026-12-07 Olga compared our answers with Google AI Mode. For well-known novels, Google lists 8–11 real places, each tied to a scene; we listed 4–5, some of them mood-only filler (storyland-ai-private#107). The landmark prompt asked for "at least 3-5 landmarks across the cities" and allowed "atmospheric locations". Two agents changed; every other agent is byte-identical to v7 (pinned by `test_v8_is_v7_plus_the_landmark_agents_only`).

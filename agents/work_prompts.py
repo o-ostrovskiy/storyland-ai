@@ -9,8 +9,11 @@ path never reads the screen overlay, so its instructions are byte-identical
 screen overlay ``agents/prompts/screen_v1.json`` applied (ai-private#67 Part 2):
 ``replace`` swaps an agent's whole instruction (the context researcher and
 formatter, the city, landmark and creator researchers, and since prompt v8 the
-landmark formatter, pinned to v7's text), ``append`` adds a
-section to the book text (the trip composer's filmed_here / set_here rules).
+landmark formatter, pinned to v7's text; since prompt v9 the trip composer's
+base text, pinned to v8's, because v9's ranking reads the book labels
+in_book/model/mood_only that a film's v7 formatter never writes), ``append``
+adds a section to the book text, or to the replaced text when the agent is
+also replaced (the trip composer's filmed_here / set_here rules).
 The screen path adds no agents, only different instructions.
 
 Why the overlay is not in ``_PROMPT_MODULES`` (``core/cache_version.py``): that
@@ -78,7 +81,7 @@ def for_kind(kind: str, version: str = CURRENT_PROMPT_VERSION) -> AgentPrompts:
         # a film's connection lines keep the clarity rules (ai#337).
         changes = _inject_clarity_rules(_inject_tone_guardrail(dict(data.get("replace", {}))))
         for name, extra in data.get("append", {}).items():
-            changes[name] = getattr(base, name) + extra
+            changes[name] = changes.get(name, getattr(base, name)) + extra
         _cache[version] = dataclasses.replace(base, **changes)
     return _cache[version]
 

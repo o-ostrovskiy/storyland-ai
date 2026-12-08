@@ -52,7 +52,16 @@ from pathlib import Path
 # two agents changed. The discovery cache flips on its own (this source and the
 # v8.json content are both in the fingerprint); the bump also moves the
 # place2book key to place2book:v1:v8:…, a flush this change does not need.
-CURRENT_PROMPT_VERSION = "v8"
+# v9 (2026-12-08, storyland-ai-private#108): v8 + the trip composer keeps the
+# book's places. Stops rank in_book/model first, author sites next, experience
+# after, mood_only last; a city keeps every in_book and model place and gets
+# more days at the reader's pace (up to CityPlan's 7) instead of the "3-7 stops"
+# cap; each reason names its scene or character, and a "reflects the themes"
+# reason is allowed only for a mood_only stop. Only trip_composer changed.
+# Films and series keep v8's composer text (screen_v1.json pins it). The
+# discovery cache flips on its own (fingerprint); the place2book key moves to
+# place2book:v1:v9:…, a flush this change does not need.
+CURRENT_PROMPT_VERSION = "v9"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}

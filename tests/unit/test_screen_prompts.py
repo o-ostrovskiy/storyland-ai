@@ -56,11 +56,17 @@ class TestForKind:
             # load_prompts' reader rules are added to a replaced instruction too
             # (today: the landmark formatter's clarity rules, ai#337).
             expected = _inject_clarity_rules(_inject_tone_guardrail({name: text}))[name]
+            # An agent both replaced and appended to (the composer since prompt
+            # v9) gets the append after the replaced text.
+            expected += OVERLAY["append"].get(name, "")
             assert getattr(prompts, name) == expected
 
     @pytest.mark.parametrize("kind", SCREEN)
-    def test_the_composer_keeps_the_book_text_and_adds_the_screen_rules(self, kind):
-        book = load_prompts().trip_composer
+    def test_the_composer_keeps_the_v8_book_text_and_adds_the_screen_rules(self, kind):
+        # Prompt v9 (ai-private#108) changed the book composer to rank the v8
+        # book labels (in_book/model/mood_only), which a film's v7 landmark
+        # formatter never writes, so films keep v8's composer text.
+        book = load_prompts("v8").trip_composer
         screen = for_kind(kind).trip_composer
         assert screen == book + OVERLAY["append"]["trip_composer"]
         for rule in ('"filmed_here"', '"set_here"', "filming_scene", "fictional"):

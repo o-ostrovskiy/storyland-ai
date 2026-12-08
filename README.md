@@ -87,7 +87,7 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 - **Book Context Agent** - Researches setting, themes, and time period
 - **Discovery Agents** - Parallel search for cities, landmarks, and author sites. Since prompt v8 the landmark researcher looks for every real place the book names or that a source documents as a model for one, each with its address and scene, and allows a mood-only place only for a city with fewer than 3 scene-backed places (labeled `mood_only`)
 - **Region Analyzer** - Groups cities by geographic proximity using LLM world knowledge
-- **Trip Composer** - Creates personalized itinerary based on user preferences
+- **Trip Composer** - Creates personalized itinerary based on user preferences. Since prompt v9 it keeps every `in_book` and `model` place in a selected city (adding days at the reader's pace instead of capping a city at 3–7 stops), ranks author sites next, experiences after and `mood_only` places last, and each stop's reason names its scene or character
 - **Reader preferences** - `user:preferences` from session state go straight into the composer prompt (`core/prompts.py`); the separate reader-profile agent was removed in MYS-436
 - **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30). Wikidata (`core/wikidata.py`, P840 "narrative location") is a second source behind a `variant` switch: `search` (production), `wikidata`, `both`; Wikidata candidates carry their work and place QIDs (ADR #42); an eval run can reach Wikidata over HTTP (default) or the Wikidata MCP server (`run_place_to_book_eval.py --transport http|mcp`, ADR #43)
 - **Local Atmosphere Pipeline** - Single-phase researcher → formatter that finds nearby places (within ~80 km of the user) whose mood and aesthetic evoke the book, for readers who can't travel to the actual setting
@@ -331,7 +331,8 @@ storyland-ai/
 │       ├── v5.json               # + place→book small-town revision (Luga)
 │       ├── v6.json               # + book-identity check
 │       ├── v7.json               # + reading highlights (trip_composer)
-│       └── v8.json               # Current prompts (CURRENT_PROMPT_VERSION): + scene-level place discovery (ai-private#107)
+│       ├── v8.json               # + scene-level place discovery (ai-private#107)
+│       └── v9.json               # Current prompts (CURRENT_PROMPT_VERSION): + composer keeps the book's places (ai-private#108)
 │
 ├── core/                # Transport-agnostic orchestration & SDK
 │   ├── executor.py      # WorkflowExecutor (discover/compose/expand/recommend)
@@ -393,7 +394,7 @@ Agent prompts include reliability improvements:
 - **Error handling:** `"If the tool returns an error, report it clearly and explain what went wrong"`
 - **Disambiguation:** Book title and author injected into search queries to avoid confusion with similarly-named books
 
-**Versioned prompts** — all agent instructions live in `agents/prompts/v8.json` (`v1.json`–`v7.json` kept for history). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v8`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
+**Versioned prompts** — all agent instructions live in `agents/prompts/v9.json` (`v1.json`–`v8.json` kept for history). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v9`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
 
 ## Deployment
 
