@@ -871,7 +871,7 @@ def clear_screen_claims_unless_screen_work(
 
 
 def extract_itinerary_from_response(
-    final_response, state_accessor
+    final_response, state_accessor, *, flow: str = "compose"
 ) -> Optional[Tuple[dict, list]]:
     """Two-phase extraction: session state first, then text fallback.
 
@@ -881,6 +881,11 @@ def extract_itinerary_from_response(
     Args:
         final_response: The final ADK event from runner.run_async()
         state_accessor: SessionStateAccessor wrapping session.state
+        flow: ``"compose"`` (default) or ``"local_atmosphere"``. A local outing
+            is exempt from ``drop_unclaimed_screen_stops``, as expansions are:
+            its formatter writes no ``screen_claim``, so on a film or series
+            every stop would arrive unclaimed and the outing would come back
+            empty (Eng Lead + Codex on ai#336).
 
     Returns:
         (itinerary_dict, suggestions_list) tuple or None
@@ -911,9 +916,10 @@ def extract_itinerary_from_response(
         itinerary_dict = drop_filmed_here_without_filming_scene(
             itinerary_dict, state_accessor.work_kind
         )
-        itinerary_dict = drop_unclaimed_screen_stops(
-            itinerary_dict, state_accessor.work_kind
-        )
+        if flow != "local_atmosphere":
+            itinerary_dict = drop_unclaimed_screen_stops(
+                itinerary_dict, state_accessor.work_kind
+            )
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
         # MYS-660 r6/r7: a city the guards above just removed can orphan a
         # suggestion chip that named it -- see _drop_suggestions_naming_

@@ -1619,7 +1619,7 @@ class WorkflowExecutor:
 
             run_state = SessionStateAccessor(active_session.state)
             result = extract_itinerary_from_response(
-                capture.final_response, run_state
+                capture.final_response, run_state, flow="local_atmosphere"
             )
 
             if result is None:

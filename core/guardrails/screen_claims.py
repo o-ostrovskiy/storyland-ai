@@ -150,7 +150,9 @@ def drop_unclaimed_screen_stops(holder: Optional[dict], work_kind: object) -> Op
     Composed itineraries only. Expansions are left alone on purpose: the
     expansion formatter writes no claim, so every "Add restaurants" place
     arrives unclaimed, and dropping them would empty every expansion on a
-    screen journey. No-op unless ``work_kind`` is film or series. Mutates and
+    screen journey. The local-atmosphere outing is left alone for the same
+    reason (its formatter writes no claim either): ``extract_itinerary_from_response``
+    skips this check when ``flow="local_atmosphere"``. No-op unless ``work_kind`` is film or series. Mutates and
     returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS:
