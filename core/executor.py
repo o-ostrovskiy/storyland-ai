@@ -119,15 +119,22 @@ from .types import ExecutorConfig
 logger = get_logger("storyland.core.executor")
 
 
-def _discovery_model_key(model_name: str, research_override: Optional[str]) -> str:
+def _discovery_model_key(
+    model_name: str,
+    research_override: Optional[str],
+    research_thinking_level: Optional[str] = None,
+) -> str:
     """The model part of the Discovery/compose cache namespace.
 
-    Exactly ``model_name`` when no research override is set, so the default
+    Exactly ``model_name`` when neither research setting is set, so the default
     cache keys (and the entries already on the prod disk) stay valid.
     """
-    if not research_override:
-        return model_name
-    return f"{model_name}|research={research_override}"
+    key = model_name
+    if research_override:
+        key += f"|research={research_override}"
+    if research_thinking_level:
+        key += f"|research_thinking={research_thinking_level}"
+    return key
 
 
 def _map_phase_exception(
@@ -311,17 +318,18 @@ class WorkflowExecutor:
         # The research model shapes the discovered places, so a run with an
         # override must never be served a cached answer built without it (or
         # the reverse). Unset, the key input is exactly model_name as before.
-        self._cache_version = compute_cache_version(
-            _discovery_model_key(config.model_name, research_override)
+        self._research_thinking_level = config.discovery_research_thinking_level
+        research_key = _discovery_model_key(
+            config.model_name, research_override, self._research_thinking_level
         )
+        self._cache_version = compute_cache_version(research_key)
         # Compose cache (ADR #40): the reader's FIRST compose of a discovered
         # book (Home composes regions[0]). Same backend/TTL/budget as the
         # Discovery cache, its own store, its own namespace (the Discovery
         # inputs + the composer's modules), so a prompt change flips both.
         self._compose_cache = build_compose_cache(config)
         self._compose_cache_version = compute_compose_cache_version(
-            _discovery_model_key(config.model_name, research_override),
-            COMPOSER_MAX_OUTPUT_TOKENS,
+            research_key, COMPOSER_MAX_OUTPUT_TOKENS
         )
         # Per-session locks serializing the check-then-set concurrency guards
         # in expand()/recommend_books() (MYS-401): without this, two
@@ -851,6 +859,7 @@ class WorkflowExecutor:
             discovery_workflow = create_book_to_place_discovery_workflow(
                 self._model,
                 research_model=self._research_model,
+                research_thinking_level=self._research_thinking_level,
                 book_title=exact_title,
                 author=exact_author,
                 vibe=vibe,

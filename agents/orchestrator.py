@@ -27,6 +27,7 @@ WHY TWO PHASES WITH HITL?
 """
 
 from google.adk.tools import google_search
+from google.genai import types
 from google.adk.workflow import JoinNode, START, Workflow
 
 from .book_context_agent import create_book_context_agents
@@ -50,6 +51,19 @@ from models.work import DEFAULT_WORK_KIND
 PLACE_TO_BOOK_VARIANTS = ("search", "wikidata", "both")
 
 
+def _with_thinking_level(config, level: str):
+    """``config`` (or a new one) with ``thinking_config.thinking_level`` set."""
+    config = (
+        config.model_copy(deep=True)
+        if config is not None
+        else types.GenerateContentConfig()
+    )
+    config.thinking_config = types.ThinkingConfig(
+        thinking_level=types.ThinkingLevel(level.upper())
+    )
+    return config
+
+
 def create_book_to_place_discovery_workflow(
     model,
     book_title: str,
@@ -59,6 +73,7 @@ def create_book_to_place_discovery_workflow(
     prompts: AgentPrompts | None = None,
     work_kind: str = DEFAULT_WORK_KIND,
     research_model=None,
+    research_thinking_level: str | None = None,
 ):
     """
     Create the book→place discovery workflow (phase 1 of the primary flow).
@@ -94,6 +109,8 @@ def create_book_to_place_discovery_workflow(
             landmark_researcher only (ai-private#110). None means ``model``.
             Their formatters, the other researchers and region_analyzer keep
             ``model``.
+        research_thinking_level: Optional thinking level ("low", …) for the
+            same two researchers only. None sends no thinking config.
         book_title: Exact book title (pre-confirmed by caller)
         author: Exact author name (pre-confirmed by caller)
         prompts: Optional AgentPrompts instance. Loads default version if not provided.
@@ -145,6 +162,11 @@ def create_book_to_place_discovery_workflow(
         # every cached answer even with the override unset.
         city_researcher.model = research_model
         landmark_researcher.model = research_model
+    if research_thinking_level is not None:
+        for researcher in (city_researcher, landmark_researcher):
+            researcher.generate_content_config = _with_thinking_level(
+                researcher.generate_content_config, research_thinking_level
+            )
     region_analyzer = create_region_analyzer_agent(
         model, book_title=book_title, author=author, prompts=prompts
     )

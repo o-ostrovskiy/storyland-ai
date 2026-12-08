@@ -6,10 +6,11 @@ Unset, everything must stay exactly as it was: one shared model instance, the
 same agents on it, and the same Discovery and compose cache keys (so the
 entries already on the prod disk stay valid).
 """
+import pytest
 from google.adk.models.google_llm import Gemini
 
 from agents.orchestrator import create_book_to_place_discovery_workflow
-from common.config import load_config
+from common.config import load_config, parse_thinking_level
 from core.cache_version import compute_cache_version, compute_compose_cache_version
 from common.config import COMPOSER_MAX_OUTPUT_TOKENS
 from core.executor import WorkflowExecutor
@@ -148,3 +149,67 @@ def test_the_candidate_research_models_are_priced_and_flash_lite_is_unchanged():
     assert _pricing_for("gemini-3.8-flash") == (0.75, 3.75)
     assert _pricing_for("gemini-3.1-flash-lite") == (0.25, 1.50)
     assert _pricing_for("gemini-3.1-flash-lite-preview") == (0.25, 1.50)
+
+
+# --- thinking level ------------------------------------------------------------
+
+def test_unset_thinking_level_is_none(monkeypatch):
+    _base_env(monkeypatch)
+    monkeypatch.delenv("DISCOVERY_RESEARCH_THINKING_LEVEL", raising=False)
+    assert load_config().discovery_research_thinking_level is None
+
+
+def test_a_thinking_level_is_read_in_lower_case(monkeypatch):
+    _base_env(monkeypatch)
+    monkeypatch.setenv("DISCOVERY_RESEARCH_THINKING_LEVEL", " Low ")
+    config = load_config()
+    assert config.discovery_research_thinking_level == "low"
+    assert ExecutorConfig.from_config(config).discovery_research_thinking_level == "low"
+
+
+def test_a_blank_thinking_level_is_unset():
+    assert parse_thinking_level("") is None
+    assert parse_thinking_level("  ") is None
+
+
+def test_a_typo_in_the_thinking_level_stops_the_boot():
+    with pytest.raises(ValueError, match="DISCOVERY_RESEARCH_THINKING_LEVEL"):
+        parse_thinking_level("lo")
+
+
+def test_without_a_thinking_level_no_agent_gets_a_thinking_config():
+    agents = _agents(create_book_to_place_discovery_workflow("base", "Ulysses", "James Joyce"))
+    for agent in agents.values():
+        config = agent.generate_content_config
+        assert config is None or config.thinking_config is None, agent.name
+
+
+def test_a_thinking_level_reaches_only_the_two_place_researchers():
+    from google.genai import types
+
+    agents = _agents(
+        create_book_to_place_discovery_workflow(
+            "base", "Ulysses", "James Joyce", research_thinking_level="low"
+        )
+    )
+    for name, agent in agents.items():
+        config = agent.generate_content_config
+        thinking = config.thinking_config if config is not None else None
+        if name in RESEARCHERS:
+            assert thinking.thinking_level == types.ThinkingLevel.LOW, name
+        else:
+            assert thinking is None, name
+
+
+def test_the_thinking_level_changes_the_cache_namespace_only_when_set():
+    plain = _executor()
+    low = _executor(discovery_research_thinking_level="low")
+    assert plain._cache_version == compute_cache_version("base-model")
+    assert low._cache_version != plain._cache_version
+    assert low._compose_cache_version != plain._compose_cache_version
+    both = _executor(
+        discovery_research_model_name="gemini-3.8-flash",
+        discovery_research_thinking_level="low",
+    )
+    model_only = _executor(discovery_research_model_name="gemini-3.8-flash")
+    assert both._cache_version != model_only._cache_version

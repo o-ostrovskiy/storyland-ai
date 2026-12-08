@@ -45,6 +45,11 @@ class Config:
     # model_name unless DISCOVERY_RESEARCH_MODEL_NAME is set, so an unset var
     # changes nothing. Every other agent keeps model_name.
     discovery_research_model_name: str
+    # Thinking level for those same two researchers ("minimal", "low",
+    # "medium", "high"; ai-private#110). None (DISCOVERY_RESEARCH_THINKING_LEVEL
+    # unset) sends no thinking config, so the model's own default applies, as
+    # today. Validated at boot: a typo fails loudly rather than being ignored.
+    discovery_research_thinking_level: Optional[str]
     workflow_timeout: int
     agent_timeout: int
     log_level: str
@@ -158,6 +163,27 @@ def _env_bool(key: str, default: bool) -> bool:
     return value.lower() == "true"
 
 
+THINKING_LEVELS = ("minimal", "low", "medium", "high")
+
+
+def parse_thinking_level(value: Optional[str]) -> Optional[str]:
+    """A thinking level in lower case, None when unset or blank.
+
+    Raises ValueError for any other value, so a typo in the env var stops the
+    boot instead of silently running with the model's default thinking.
+    Whether a given model accepts a level is the API's call (gemini-3.8-flash
+    rejects "minimal" with a 400).
+    """
+    if value is None or not value.strip():
+        return None
+    level = value.strip().lower()
+    if level not in THINKING_LEVELS:
+        raise ValueError(
+            f"DISCOVERY_RESEARCH_THINKING_LEVEL must be one of {', '.join(THINKING_LEVELS)}; got {value!r}"
+        )
+    return level
+
+
 def load_config() -> Config:
     """
     Load configuration from environment variables.
@@ -178,6 +204,9 @@ def load_config() -> Config:
     Optional:
         - DISCOVERY_RESEARCH_MODEL_NAME: model for the city and landmark
           researchers in Discovery only (ai-private#110). (default: MODEL_NAME)
+        - DISCOVERY_RESEARCH_THINKING_LEVEL: thinking level for those two
+          researchers only: minimal, low, medium or high. Unset sends no
+          thinking config (the model's default). (default: unset)
         - DATABASE_URL: Database connection string
         - LANGFUSE_SECRET_KEY: Langfuse secret key
         - LANGFUSE_PUBLIC_KEY: Langfuse public key
@@ -228,6 +257,9 @@ def load_config() -> Config:
         model_name=model_name,
         discovery_research_model_name=(
             os.environ.get("DISCOVERY_RESEARCH_MODEL_NAME") or model_name
+        ),
+        discovery_research_thinking_level=parse_thinking_level(
+            os.environ.get("DISCOVERY_RESEARCH_THINKING_LEVEL")
         ),
         workflow_timeout=_require_env_int("WORKFLOW_TIMEOUT"),
         agent_timeout=_require_env_int("AGENT_TIMEOUT"),

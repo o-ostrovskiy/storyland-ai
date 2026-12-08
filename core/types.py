@@ -27,6 +27,9 @@ class ExecutorConfig:
     # landmark_researcher) in Discovery, ai-private#110. None or equal to
     # model_name means they share the one model like every other agent.
     discovery_research_model_name: Optional[str] = None
+    # Thinking level for those two researchers only (ai-private#110). None
+    # sends no thinking config, so the model's default applies.
+    discovery_research_thinking_level: Optional[str] = None
     workflow_timeout: int = 300
     database_url: Optional[str] = None
     use_database: bool = False
@@ -63,6 +66,9 @@ class ExecutorConfig:
             google_api_key=config.google_api_key,
             discovery_research_model_name=_config_value(
                 config, "discovery_research_model_name"
+            ),
+            discovery_research_thinking_level=_config_value(
+                config, "discovery_research_thinking_level"
             ),
             workflow_timeout=config.workflow_timeout,
             database_url=config.database_url,

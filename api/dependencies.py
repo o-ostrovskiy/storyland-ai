@@ -134,6 +134,7 @@ async def initialize() -> AppState:
         "api_initialized",
         model=config.model_name,
         discovery_research_model=getattr(config, "discovery_research_model_name", None),
+        discovery_research_thinking=getattr(config, "discovery_research_thinking_level", None),
     )
     return _app_state
 
