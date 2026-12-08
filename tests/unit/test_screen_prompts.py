@@ -17,7 +17,7 @@ from agents.orchestrator import (
     create_book_to_place_composition_workflow,
     create_book_to_place_discovery_workflow,
 )
-from agents.prompts import AgentPrompts, load_prompts
+from agents.prompts import AgentPrompts, _inject_clarity_rules, _inject_tone_guardrail, load_prompts
 from agents.work_prompts import _SCREEN_OVERLAY, for_kind, is_screen_kind, screen_prompt_hash
 from models.book import BookContext
 from models.screen import ScreenContext, ScreenResearch
@@ -53,7 +53,10 @@ class TestForKind:
     def test_replaced_agents_carry_the_overlay_text(self, kind):
         prompts = for_kind(kind)
         for name, text in OVERLAY["replace"].items():
-            assert getattr(prompts, name) == text
+            # load_prompts' reader rules are added to a replaced instruction too
+            # (today: the landmark formatter's clarity rules, ai#337).
+            expected = _inject_clarity_rules(_inject_tone_guardrail({name: text}))[name]
+            assert getattr(prompts, name) == expected
 
     @pytest.mark.parametrize("kind", SCREEN)
     def test_the_composer_keeps_the_book_text_and_adds_the_screen_rules(self, kind):

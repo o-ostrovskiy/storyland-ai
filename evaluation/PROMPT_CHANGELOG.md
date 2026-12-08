@@ -14,6 +14,8 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 | landmark_researcher | Asks for EVERY real, visitable place that the book names or that a source documents as the model for a place in it, each with its street address, the specific scene or character, and the source. Several searches are required, including in the book's original language and for literary walking tours and "real places in" pages. The "3-5 across the cities" goal is gone. Labels: IN_BOOK, MODEL, EXPERIENCE, SCENIC_STOP, ROUTE_POINT, MOOD_ONLY. A mood-only place is allowed only for a city with fewer than 3 IN_BOOK or MODEL places (at most 2 there). |
 | landmark_formatter | Keeps every sourced place (no maximum), fills the new optional `LandmarkInfo.address`, writes `landmark_type` as `in_book` / `model` / `experience` / `scenic_stop` / `route_point` / `mood_only`, and lists `mood_only` places last. |
 
+**Films and series:** unchanged. The screen overlay (`screen_v1.json`) already replaced the landmark researcher; it now also replaces the landmark formatter with v7's, so a film or series never gets the v8 book labels or the `mood_only` ordering (pinned by `test_films_and_series_keep_the_v7_landmark_formatter`). The overlay edit re-keys film and series cache entries only.
+
 ### Before/after (live, 2026-12-07)
 Discovery graph only (no compose), `gemini-3.1-flash-lite`, two runs per book per version. "Scene-backed" = a place the book names or a documented model for a place in it, checked by hand. "Filler" = a stop presented only by mood, a whole city, or an invented place no one can visit. Tours, museums and filming sites are counted apart as "experiences".
 
@@ -25,6 +27,8 @@ Discovery graph only (no compose), `gemini-3.1-flash-lite`, two runs per book pe
 | The Name of the Rose | 2, 2 | 4, 4 | 1, 0 | 0, 0 | 1, 3 | 2, 2 | 13.8 s, 13.4 s | 13.4 s, 14.3 s |
 
 Mean discovery time: v7 13.1 s, v8 14.2 s (+1.1 s; the largest gap was +2.7 s on The Master and Margarita). No v8 run returned a `mood_only` place: every city in these books had 3 or more scene-backed places.
+
+Search cost: not measured. "Run SEVERAL searches" can add `google_search` queries per discovery, and the raw 12-07 runs were not kept, so queries per discovery are reported from the place-recall eval run (ai-private#109; live Gemini, needs Olga's spend ✅).
 
 Known gap: in The Shadow of the Wind runs, 3–4 of the v8 `in_book` places carried a vague connection line ("a backdrop to the characters as they move through the city") instead of the scene. The place is right; the line does not name the scene. The place-recall eval (ai-private#109) should measure this.
 

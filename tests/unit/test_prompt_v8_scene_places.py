@@ -95,3 +95,27 @@ def test_landmark_info_address_is_optional_so_v7_payloads_still_load():
         landmark_type="model",
     )
     assert new.address == "Avinguda del Tibidabo 31"
+
+
+def test_films_and_series_keep_the_v7_landmark_formatter():
+    """Eng Lead on ai#337: the screen overlay replaces the landmark researcher, so
+    the v8 book formatter (in_book/model labels, mood_only last) must not reach a
+    film or series. The overlay pins v7's formatter for screen kinds."""
+    from agents import work_prompts
+
+    work_prompts._cache.clear()
+    try:
+        assert work_prompts.for_kind("book").landmark_formatter == load_prompts("v8").landmark_formatter
+        for kind in ("film", "series"):
+            formatter = work_prompts.for_kind(kind).landmark_formatter
+            assert formatter == load_prompts("v7").landmark_formatter, kind
+            assert '"mood_only"' not in formatter, kind
+    finally:
+        work_prompts._cache.clear()
+
+
+def test_v8_researcher_names_no_target_count():
+    # Eng Lead on ai#337: "aim for completeness, not a number" with no range after it.
+    researcher = load_prompts("v8").landmark_researcher
+    assert "8-15" not in researcher
+    assert "Aim for completeness, not a number." in researcher
