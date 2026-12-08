@@ -28,6 +28,15 @@ Environment variables:
                                 cache hits, and workflow failures are
                                 chartable without per-site instrumentation
     SENTRY_TRACES_SAMPLE_RATE   0.0-1.0, default 0.0 (errors only)
+    SENTRY_PROFILE_SESSION_SAMPLE_RATE
+                                0.0-1.0, default 0.0 (off) — share of
+                                processes that run Sentry's continuous
+                                profiler. Profiling runs only while a trace
+                                is active (profile_lifecycle="trace"), so it
+                                needs SENTRY_TRACES_SAMPLE_RATE > 0 and bills
+                                profile hours only while requests run.
+                                Profiles hold stack frames (function and file
+                                names), never local variables or bodies.
     ENVIRONMENT                 reused as the Sentry environment tag
     SENTRY_RELEASE              release tag (read by the SDK itself); the
                                 deploy tooling sets it to the deployed git
@@ -267,6 +276,15 @@ def init_sentry() -> bool:
         return False
 
     traces_sample_rate = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE") or "0.0")
+    profile_rate = float(os.getenv("SENTRY_PROFILE_SESSION_SAMPLE_RATE") or "0.0")
+    if not 0.0 <= profile_rate <= 1.0:
+        raise ValueError(f"SENTRY_PROFILE_SESSION_SAMPLE_RATE must be 0.0-1.0, got {profile_rate}")
+    # Off = the keys are not passed at all, so the SDK's profiler never loads.
+    profiling = (
+        {"profile_session_sample_rate": profile_rate, "profile_lifecycle": "trace"}
+        if profile_rate > 0
+        else {}
+    )
     environment = os.getenv("ENVIRONMENT", "local")
     # Default ON when Sentry itself is on: log volume at current traffic is
     # tiny and searchable prod logs are the point. Kill switches, not opt-ins.
@@ -310,11 +328,13 @@ def init_sentry() -> bool:
         # bridge in common.logging; new call sites can use sentry_sdk.metrics
         # directly (examples in the module docstring).
         enable_metrics=enable_metrics,
+        **profiling,
     )
     logger.info(
         "sentry_enabled",
         environment=environment,
         traces_sample_rate=traces_sample_rate,
+        profile_session_sample_rate=profile_rate,
         logs_enabled=enable_logs,
         metrics_enabled=enable_metrics,
     )
