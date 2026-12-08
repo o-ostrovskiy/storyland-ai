@@ -18,6 +18,7 @@ def clean_sentry_env(monkeypatch):
     for var in (
         "SENTRY_DSN",
         "SENTRY_TRACES_SAMPLE_RATE",
+        "SENTRY_PROFILE_SESSION_SAMPLE_RATE",
         "SENTRY_ENABLE_LOGS",
         "SENTRY_ENABLE_METRICS",
         "ENVIRONMENT",
@@ -78,6 +79,36 @@ class TestInitSentry:
     def test_malformed_sample_rate_fails_loudly(self, monkeypatch):
         monkeypatch.setenv("SENTRY_DSN", "https://key@example.ingest.sentry.io/1")
         monkeypatch.setenv("SENTRY_TRACES_SAMPLE_RATE", "not-a-number")
+        with patch("sentry_sdk.init") as mock_init:
+            with pytest.raises(ValueError):
+                init_sentry()
+        mock_init.assert_not_called()
+
+    def test_profiling_off_by_default_passes_no_profiler_keys(self, monkeypatch):
+        monkeypatch.setenv("SENTRY_DSN", "https://key@example.ingest.sentry.io/1")
+        with patch("sentry_sdk.init") as mock_init:
+            init_sentry()
+        kwargs = mock_init.call_args.kwargs
+        assert "profile_session_sample_rate" not in kwargs
+        assert "profile_lifecycle" not in kwargs
+
+    def test_profiling_on_runs_only_inside_traces(self, monkeypatch):
+        monkeypatch.setenv("SENTRY_DSN", "https://key@example.ingest.sentry.io/1")
+        monkeypatch.setenv("SENTRY_TRACES_SAMPLE_RATE", "1.0")
+        monkeypatch.setenv("SENTRY_PROFILE_SESSION_SAMPLE_RATE", "1.0")
+        with patch("sentry_sdk.init") as mock_init:
+            init_sentry()
+        kwargs = mock_init.call_args.kwargs
+        assert kwargs["profile_session_sample_rate"] == 1.0
+        assert kwargs["profile_lifecycle"] == "trace"
+        # profiling never loosens the privacy settings
+        assert kwargs["include_local_variables"] is False
+        assert kwargs["send_default_pii"] is False
+
+    @pytest.mark.parametrize("value", ["not-a-number", "1.5", "-0.1"])
+    def test_bad_profile_rate_fails_loudly(self, monkeypatch, value):
+        monkeypatch.setenv("SENTRY_DSN", "https://key@example.ingest.sentry.io/1")
+        monkeypatch.setenv("SENTRY_PROFILE_SESSION_SAMPLE_RATE", value)
         with patch("sentry_sdk.init") as mock_init:
             with pytest.raises(ValueError):
                 init_sentry()
