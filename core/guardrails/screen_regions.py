@@ -104,6 +104,35 @@ def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
     return False
 
 
+def story_location_evidence(book_context: object) -> List[str]:
+    """The research's ``story_locations`` that name a place smaller than a country.
+
+    A bare country entry ("Italy") is enough to keep a region in discovery, but
+    it says nothing about which city the story happens in, so it is no evidence
+    for calling a stop "set here" (``claim_evidenced_setting_stops``).
+    """
+    if not isinstance(book_context, dict):
+        return []
+    values = book_context.get("story_locations")
+    if not isinstance(values, list):
+        return []
+    return [
+        v
+        for v in values
+        if isinstance(v, str)
+        and v.strip()
+        and not ("," not in v and resolve_country_name(v.strip()) is not None)
+    ]
+
+
+def city_is_story_location(city: object, evidence: Iterable[str]) -> bool:
+    """Whether a composed city matches one of the story's own places."""
+    if not isinstance(city, dict):
+        return False
+    region = {"cities": [{"name": city.get("name"), "country": city.get("country")}]}
+    return region_has_evidence(region, evidence)
+
+
 def keep_evidenced_screen_regions(
     region_analysis: Optional[dict], work_kind: object, book_context: object
 ) -> Tuple[Optional[dict], int]:

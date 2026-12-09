@@ -4,6 +4,34 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## screen_v2 — 2026-12-09 (films and series only)
+
+**Why:** *The Great Gatsby* (2013, Baz Luhrmann) is set in New York and was filmed in Sydney. On Olga's local stack the New York journey came back with three stops and no `screen_claim`; the ADR #46 check dropped all three, and the page said "We couldn't map locations for this book. Try another title or check the spelling." The base composer text films use (v8's) says "Default to vibe", and Step 6 allowed only `set_here` with strong evidence or `filmed_here` with a scene, so a story place the model was unsure of had no honest label and came back unclaimed.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/screen_v2.json` | `screen_v1` + three lines in the composer's Step 6: a `set_here` source names the scene; "default to vibe" creates no third kind of stop; never leave `screen_claim` empty; a setting-only city (in `story_locations`, not in `filming_locations`) gets `set_here` stops from the places the story names there, not general sights. Every other agent is byte-identical to `screen_v1`. |
+| `core/guardrails/screen_claims.py` | `claim_evidenced_setting_stops` and `demote_set_here_in_filming_only_cities` (ARCHITECTURE.md ADR 46, update of 2026-12-09). |
+| `core/executor.py` | An emptied film compose is `ScreenJourneyEmpty`, not `NoRegions`. |
+
+Cache: the overlay edit re-keys film and series discovery and compose entries only (`screen_prompt_hash()` is in the film discovery key, and the compose key carries the discovery key). Book keys do not move. A deploy needs no cache clear.
+
+### Live check (2026-12-09, `gemini-3.1-flash-lite`, cache off, one run per row, so a spot check)
+| Work | Region | Before (main) | After (this branch) |
+|---|---|---|---|
+| The Great Gatsby (2013) | New York (setting only) | Olga's run: 3 unclaimed stops, all dropped, error "check the spelling". Re-run here: 3 `set_here` stops | Run 1: 1 `set_here` stop (Plaza Hotel). Run 2: 2 `set_here` stops |
+| The Great Gatsby (2013) | Sydney (filming only) | 9 `filmed_here` stops, each with its scene | 5 and 5 `filmed_here` stops, each with its scene |
+| The Talented Mr. Ripley (1999) | New York | 1 `filmed_here` kept, 2 unclaimed `vibe` stops dropped (Central Park, "Upper West Side Cafes") | 2 `set_here` (run 1), 1 stop (run 2) |
+| The Talented Mr. Ripley (1999) | Ischia / Procida | `filmed_here` | Run 1 (prompt only): Bagno Antonio and Corricella as `set_here`, the Mongibello mistake; after the filming-only-city guard (run 2): no `set_here` there |
+| The Talented Mr. Ripley (1999) | Venice | 3 `filmed_here` | Run 1: 3 `set_here` with no source, demoted and dropped, `ScreenJourneyEmpty` |
+| Game of Thrones (series) | Northern Ireland | not run | 2 `filmed_here` stops without a scene dropped, `ScreenJourneyEmpty` (rule from ai-private#106, unchanged) |
+| Game of Thrones (series) | Croatia, Spain, Malta | not run | 4, 1 and 3 stops, no `set_here` (invented world) |
+
+The code fallback did not fire in these runs: with `screen_v2` the model labelled New York itself. The fallback is the net for the unclaimed shape Olga hit, and is pinned by unit tests on that shape.
+
+---
+
 ## v12 — 2026-12-09
 
 **Numbering:** written as v11 in storyland-ai PR #347, renumbered v12 when #346 (v11, expansions stay in the parent city) merged first. v12 = v11 + the changes below.
