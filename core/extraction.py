@@ -15,6 +15,8 @@ from pydantic import ValidationError
 
 from common.logging import get_logger
 from core.reading_highlights import apply_reading_highlights, names_from_state
+from core.route_backfill import backfill_book_places
+from core.session_state import SessionStateKeys
 from core.guardrails import (
     sanitize_itinerary_explanations,
     sanitize_expansion_explanations,
@@ -889,6 +891,23 @@ def extract_itinerary_from_response(
     evidence_disqualified = state_accessor.all_discovery_unverified
 
     def _finalize(itinerary_dict, suggestions):
+        # ai-private#108: put back the book's in_book/model places the composer
+        # left out of a route city. Before the grounding guard, so a backfilled
+        # stop is checked like any other; skipped for films and series (their
+        # landmarks carry no book labels) and for an unsearched landmark payload.
+        landmark_discovery = getattr(state_accessor, "landmark_discovery", None)
+        if (
+            landmark_discovery
+            and state_accessor.work_kind not in _SCREEN_WORK_KINDS
+            and SessionStateKeys.LANDMARK_DISCOVERY
+            not in (getattr(state_accessor, "unverified_discovery", None) or ())
+        ):
+            itinerary_dict, _ = backfill_book_places(
+                itinerary_dict,
+                landmark_discovery,
+                preferences=getattr(state_accessor, "user_preferences", None),
+                author=getattr(state_accessor, "author", "") or "",
+            )
         # ai-private#67: a screen journey's "set here" must carry its evidence.
         # Source-less strong set_here stops go first; those that cite evidence the
         # book-path downgrade then rejects follow it (see core/guardrails/screen_claims.py).
