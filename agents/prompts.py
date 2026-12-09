@@ -61,7 +61,13 @@ from pathlib import Path
 # Films and series keep v8's composer text (screen_v1.json pins it). The
 # discovery cache flips on its own (fingerprint); the place2book key moves to
 # place2book:v1:v9:…, a flush this change does not need.
-CURRENT_PROMPT_VERSION = "v9"
+# v10 (Olga, 2026-12-08; written as v8 in ai PR #343): v9 + trip_composer and
+# local_atmosphere_formatter no longer read or mention budget, pace, mood or
+# travel style (preferences are parked; see preferences_block), and both ban
+# stock brochure phrases. Days come from the stop count (about 3-4 a day), and a
+# city still keeps every in_book and model place (more days, up to 7). Moves
+# place2book:v1:v10:…, another flush that this change does not itself need.
+CURRENT_PROMPT_VERSION = "v10"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -174,15 +180,15 @@ def preferences_block(preferences: dict | None) -> str:
     preferences were supplied — the instruction is byte-identical to the
     no-preferences build. Lives in this cache-fingerprinted module for the
     same reason as book_facts_block.
-    """
-    if not preferences:
-        return ""
-    import json
 
-    return (
-        "\n\nREADER PREFERENCES — honor these when choosing places and "
-        "pacing:\n" + json.dumps(preferences)
-    )
+    Parked (Olga, 2026-12-08): reader preferences (budget, pace, mood, travel
+    style) are NOT sent to the model for now. The model echoed them back as
+    stock lines ("moderate pace", "moderate budget"), and the site does not
+    let readers set them. The API still accepts the field, so no client
+    breaks; this block is always empty until preferences come back.
+    """
+    del preferences  # parked: accepted by the API, never put in a prompt
+    return ""
 
 
 def prompt_content_hash(version: str = CURRENT_PROMPT_VERSION) -> str:

@@ -283,12 +283,12 @@ class TestComposerExplicitGrounding:
             "city-marker-reason",
             "landmark-marker",
             "author-marker",
-            # MYS-436 follow-up: user:preferences must reach the composer
-            # explicitly (the reader_profile turn that used to carry them is
-            # gone; the API and the eval harness still supply them).
-            "prefs-marker-pace",
         ):
             assert marker in prompt, f"composer prompt lost grounding: {marker}"
+        # Preferences are parked (Olga, 2026-12-08): accepted in state, never
+        # sent to the composer, so the model cannot echo "moderate pace".
+        assert "prefs-marker-pace" not in prompt
+        assert "READER PREFERENCES" not in prompt
 
     async def test_cache_hit_compose_prompt_carries_grounding(self, monkeypatch):
         """A discovery CACHE HIT must compose with the same grounding as a

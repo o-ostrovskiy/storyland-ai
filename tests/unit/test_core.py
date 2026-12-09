@@ -356,6 +356,19 @@ class TestPrompts:
         # The flow's defining instruction is to skip the actual setting.
         assert "atmospheric" in prompt.lower()
 
+    def test_preferences_are_parked_out_of_both_prompts(self):
+        """Olga, 2026-12-08: budget, pace and mood are accepted by the API but
+        never sent to the model, which echoed them as "moderate pace"."""
+        prefs = {"budget": "moderate", "preferred_pace": "moderate", "mood": "cozy"}
+        regions = [{"region_id": 1, "region_name": "England"}]
+        with_prefs = build_composition_prompt("1984", "George Orwell", regions, preferences=prefs)
+        assert with_prefs == build_composition_prompt("1984", "George Orwell", regions)
+        local = build_local_atmosphere_prompt("Dune", "Frank Herbert", "Phoenix, AZ", 80, preferences=prefs)
+        assert local == build_local_atmosphere_prompt("Dune", "Frank Herbert", "Phoenix, AZ", 80)
+        for prompt in (with_prefs, local):
+            assert "moderate" not in prompt
+            assert "preference" not in prompt.lower()
+
 
 # Extraction
 

@@ -248,7 +248,12 @@ def test_extraction_does_not_backfill_from_an_unsearched_landmark_payload():
 
 @pytest.mark.parametrize("kind", ["film", "series"])
 def test_extraction_does_not_backfill_a_film_or_series(kind):
-    itinerary, _ = extract_itinerary_from_response(
-        None, SessionStateAccessor(_state([_lm("El Xampanyet")], work_kind=kind))
-    )
-    assert all(s.get("source") != BACKFILL_SOURCE for s in itinerary["cities"][0]["stops"])
+    state = _state([_lm("El Xampanyet")], work_kind=kind)
+    # A screen stop needs its claim and scene, or ADR #46's screen drops remove
+    # it (ai#336) and the city would be empty before backfill is even asked.
+    composed = state["composer_envelope"]["itinerary"]["cities"][0]["stops"][0]
+    composed.update(screen_claim="filmed_here", filming_scene="The opening chase")
+    itinerary, _ = extract_itinerary_from_response(None, SessionStateAccessor(state))
+    stops = itinerary["cities"][0]["stops"]
+    assert [s["name"] for s in stops] == ["Plaça Reial"], "control: the claimed stop stays"
+    assert all(s.get("source") != BACKFILL_SOURCE for s in stops)

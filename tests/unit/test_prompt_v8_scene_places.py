@@ -18,9 +18,9 @@ def _agents(version: str) -> dict:
 
 
 def test_v8_landmark_agents_are_still_current():
-    # v9 (ai-private#108) changed only the trip composer, so the current
-    # landmark agents are v8's (pinned in test_prompt_v9_composer_keeps_book_places).
-    assert CURRENT_PROMPT_VERSION in ("v8", "v9")
+    # v9 (ai-private#108) and v10 (ai#343) changed only the itinerary writers, so
+    # the current landmark agents are v8's (pinned in test_prompt_v9_composer_keeps_book_places).
+    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10")
     assert load_prompts().landmark_researcher == load_prompts("v8").landmark_researcher
     assert load_prompts().landmark_formatter == load_prompts("v8").landmark_formatter
 

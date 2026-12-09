@@ -21,9 +21,13 @@ def _agents(version: str) -> dict:
     return json.loads(Path(f"agents/prompts/{version}.json").read_text(encoding="utf-8"))["agents"]
 
 
-def test_v9_is_current():
-    assert CURRENT_PROMPT_VERSION == "v9"
-    assert load_prompts().trip_composer == load_prompts("v9").trip_composer
+def test_v9_rules_are_still_current():
+    # v10 (ai#343) rewrote the composer's preference parts; v9's book-places rules stay.
+    assert CURRENT_PROMPT_VERSION == "v10"
+    current = load_prompts().trip_composer
+    assert "Keep EVERY \"in_book\" and \"model\" place that lies in a selected city" in current
+    assert "There is no maximum for the book's own places." in current
+    assert "add days to that city, up to 7, instead of dropping places" in current
 
 
 def test_v9_is_v8_plus_the_composer_only():

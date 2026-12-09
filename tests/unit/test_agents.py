@@ -157,10 +157,10 @@ class TestLocalAtmosphereAgents:
         assert "Salem, MA" in formatter.instruction
         assert "60" in formatter.instruction
 
-    def test_preferences_baked_into_both_instructions(self, model_name, mock_google_search_tool):
-        """Codex P2 (2026-07-19 21:10): preferences appended to the initial
-        user prompt reach only the FIRST graph node; the formatter is 3-4
-        nodes downstream. Both local agents must carry them in-instruction."""
+    def test_preferences_are_parked_out_of_both_instructions(self, model_name, mock_google_search_tool):
+        """Preferences are parked (Olga, 2026-12-08): the model echoed them
+        back as stock lines ("moderate pace"), so neither local agent may
+        carry them, even when the API receives them."""
         researcher, formatter = create_local_atmosphere_agents(
             model_name,
             mock_google_search_tool,
@@ -168,8 +168,9 @@ class TestLocalAtmosphereAgents:
             radius_km=60,
             preferences={"pace": "la-prefs-marker", "budget": "low"},
         )
-        assert "la-prefs-marker" in researcher.instruction
-        assert "la-prefs-marker" in formatter.instruction
+        for instruction in (researcher.instruction, formatter.instruction):
+            assert "la-prefs-marker" not in instruction
+            assert "READER PREFERENCES" not in instruction
 
     def test_no_preferences_leaves_instructions_unchanged(self, model_name, mock_google_search_tool):
         with_none = create_local_atmosphere_agents(
