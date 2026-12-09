@@ -121,6 +121,24 @@ from .types import ExecutorConfig
 logger = get_logger("storyland.core.executor")
 
 
+def _discovery_model_key(
+    model_name: str,
+    research_override: Optional[str],
+    research_thinking_level: Optional[str] = None,
+) -> str:
+    """The model part of the Discovery/compose cache namespace.
+
+    Exactly ``model_name`` when neither research setting is set, so the default
+    cache keys (and the entries already on the prod disk) stay valid.
+    """
+    key = model_name
+    if research_override:
+        key += f"|research={research_override}"
+    if research_thinking_level:
+        key += f"|research_thinking={research_thinking_level}"
+    return key
+
+
 def _map_phase_exception(
     flow_name: str,
     phase: Optional[Phase],
@@ -284,6 +302,16 @@ class WorkflowExecutor:
             use_database=config.use_database,
         )
         self._model = model or self._create_model()
+        # ai-private#110: the place-search researchers may run on a stronger
+        # model. Unset (or equal to model_name) means the same shared instance,
+        # so prod is byte-for-byte unchanged until DISCOVERY_RESEARCH_MODEL_NAME
+        # is set.
+        research_override = config.research_model_override
+        self._research_model = (
+            self._create_model(research_override)
+            if research_override
+            else self._model
+        )
         # In-process result cache for the Discovery chain. Replays prior
         # validated discovery results verbatim, so it cannot introduce new
         # hallucinations. Gated by cache_enabled (default True): when disabled
@@ -297,14 +325,21 @@ class WorkflowExecutor:
         # change auto-invalidates all prior entries (essential now that the disk
         # backend persists them across deploys — no stale grounded recs, and no
         # post-deploy warmup needed).
-        self._cache_version = compute_cache_version(config.model_name)
+        # The research model shapes the discovered places, so a run with an
+        # override must never be served a cached answer built without it (or
+        # the reverse). Unset, the key input is exactly model_name as before.
+        self._research_thinking_level = config.discovery_research_thinking_level
+        research_key = _discovery_model_key(
+            config.model_name, research_override, self._research_thinking_level
+        )
+        self._cache_version = compute_cache_version(research_key)
         # Compose cache (ADR #40): the reader's FIRST compose of a discovered
         # book (Home composes regions[0]). Same backend/TTL/budget as the
         # Discovery cache, its own store, its own namespace (the Discovery
         # inputs + the composer's modules), so a prompt change flips both.
         self._compose_cache = build_compose_cache(config)
         self._compose_cache_version = compute_compose_cache_version(
-            config.model_name, COMPOSER_MAX_OUTPUT_TOKENS
+            research_key, COMPOSER_MAX_OUTPUT_TOKENS
         )
         # Per-session locks serializing the check-then-set concurrency guards
         # in expand()/recommend_books() (MYS-401): without this, two
@@ -339,7 +374,12 @@ class WorkflowExecutor:
         """Expose the shared LLM model (e.g. for the place→book resolver)."""
         return self._model
 
-    def _create_model(self) -> Gemini:
+    @property
+    def research_model(self):
+        """The model the city and landmark researchers run on (ai-private#110)."""
+        return self._research_model
+
+    def _create_model(self, model_name: Optional[str] = None) -> Gemini:
         retry_config = build_retry_options(
             attempts=self._config.retry_attempts,
             exp_base=self._config.retry_exp_base,
@@ -350,7 +390,7 @@ class WorkflowExecutor:
         # silently DROPPED by pydantic, falling back to env auth) — the key
         # must go through client_kwargs, which Gemini passes to genai.Client.
         return Gemini(
-            model=self._config.model_name,
+            model=model_name or self._config.model_name,
             client_kwargs={"api_key": self._config.google_api_key},
             retry_options=retry_config,
         )
@@ -828,6 +868,8 @@ class WorkflowExecutor:
             # prompt that used to carry them).
             discovery_workflow = create_book_to_place_discovery_workflow(
                 self._model,
+                research_model=self._research_model,
+                research_thinking_level=self._research_thinking_level,
                 book_title=exact_title,
                 author=exact_author,
                 vibe=vibe,
