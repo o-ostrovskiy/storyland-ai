@@ -66,7 +66,10 @@ class TestForKind:
         # Prompt v9 (ai-private#108) changed the book composer to rank the v8
         # book labels (in_book/model/mood_only), which a film's v7 landmark
         # formatter never writes, so films keep v8's composer text.
-        book = load_prompts("v8").trip_composer
+        # The appended clarity block is the current version's (v11, 2026-12-09).
+        from agents.prompts import READER_CLARITY_RULES, clarity_block
+
+        book = load_prompts("v8").trip_composer.replace(READER_CLARITY_RULES, clarity_block())
         screen = for_kind(kind).trip_composer
         assert screen == book + OVERLAY["append"]["trip_composer"]
         for rule in ('"filmed_here"', '"set_here"', "filming_scene", "fictional"):

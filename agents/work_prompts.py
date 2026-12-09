@@ -79,7 +79,9 @@ def for_kind(kind: str, version: str = CURRENT_PROMPT_VERSION) -> AgentPrompts:
         # A replaced instruction gets the same reader rules load_prompts adds to
         # the book text (today only landmark_formatter is in those lists), so
         # a film's connection lines keep the clarity rules (ai#337).
-        changes = _inject_clarity_rules(_inject_tone_guardrail(dict(data.get("replace", {}))))
+        changes = _inject_clarity_rules(
+            _inject_tone_guardrail(dict(data.get("replace", {}))), version=version
+        )
         for name, extra in data.get("append", {}).items():
             changes[name] = changes.get(name, getattr(base, name)) + extra
         _cache[version] = dataclasses.replace(base, **changes)

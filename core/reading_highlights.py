@@ -92,7 +92,7 @@ def pick_highlights(text: Any, model_picks: Any, names: List[str]) -> List[str]:
     for raw in model_picks if isinstance(model_picks, list) else []:
         if model_kept >= MAX_MODEL_PICKS_PER_FIELD:
             break
-        phrase = raw.strip() if isinstance(raw, str) else ""
+        phrase = strip_markdown_emphasis(raw).strip() if isinstance(raw, str) else ""
         if not phrase or not phrase_has_name(phrase):
             continue
         start = text.find(phrase)
@@ -113,15 +113,63 @@ def pick_highlights(text: Any, model_picks: Any, names: List[str]) -> List[str]:
     return [phrase for _, _, phrase in sorted(chosen)][:MAX_HIGHLIGHTS_PER_FIELD]
 
 
+_MD_BOLD_UNDERSCORE = re.compile(r"__(\S(?:.*?\S)?)__")
+_MD_STARS = re.compile(r"\*+")
+_SPACES = re.compile(r"[ \t]{2,}")
+
+# Text fields of a TripItinerary dict the page shows (Olga, 2026-12-09).
+_ITINERARY_TEXT_FIELDS = ("headline", "summary_text")
+_CITY_TEXT_FIELDS = ("overview",)
+_STOP_TEXT_FIELDS = ("reason", "book_hook", "notes", "filming_scene")
+
+
+def strip_markdown_emphasis(text: Any) -> Any:
+    """Drop markdown emphasis the model wrote anyway: ``**bold**``, ``*it*``, ``__b__``.
+
+    The page bolds on its own (``*_highlights``), so every star in model text
+    is printed literally ("the narrative of **Jay Gatsby*", 2026-12-09).
+    Prompt v11 forbids markdown; this is the server-side net for when the model
+    ignores that. Non-strings are returned unchanged.
+    """
+    if not isinstance(text, str) or ("*" not in text and "__" not in text):
+        return text
+    cleaned = _MD_STARS.sub("", _MD_BOLD_UNDERSCORE.sub(r"\1", text))
+    return _SPACES.sub(" ", cleaned).strip()
+
+
+def strip_itinerary_markdown(itinerary: Any) -> Any:
+    """Apply ``strip_markdown_emphasis`` to every reader-facing text field, in place."""
+    if not isinstance(itinerary, dict):
+        return itinerary
+    for key in _ITINERARY_TEXT_FIELDS:
+        if key in itinerary:
+            itinerary[key] = strip_markdown_emphasis(itinerary[key])
+    for city in itinerary.get("cities") or []:
+        if not isinstance(city, dict):
+            continue
+        for key in _CITY_TEXT_FIELDS:
+            if key in city:
+                city[key] = strip_markdown_emphasis(city[key])
+        for stop in city.get("stops") or []:
+            if isinstance(stop, dict):
+                for key in _STOP_TEXT_FIELDS:
+                    if key in stop:
+                        stop[key] = strip_markdown_emphasis(stop[key])
+    return itinerary
+
+
 def apply_reading_highlights(itinerary: Any, names: List[str]) -> Any:
     """Rewrite every highlights list in a TripItinerary dict in place; returns it.
 
     Fields: ``summary_highlights`` for ``summary_text``, ``overview_highlights``
     for each city's ``overview``, ``highlights`` for each stop's ``reason``.
+    Markdown emphasis is stripped from the text fields first, so a highlight
+    phrase is matched against the text the page actually shows.
     A non-dict input is returned unchanged.
     """
     if not isinstance(itinerary, dict):
         return itinerary
+    strip_itinerary_markdown(itinerary)
     itinerary["summary_highlights"] = pick_highlights(
         itinerary.get("summary_text"), itinerary.get("summary_highlights"), names
     )
