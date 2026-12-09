@@ -93,3 +93,15 @@ def test_films_get_the_current_composer_rules():
         assert "Never mark bold yourself" in composer
         assert 'never an "itinerary"' in composer
         assert "Step 6: Film or series journey" in composer
+
+
+def test_step6_carries_the_qa_49_and_52_lines_for_films():
+    # QA 49: a scene's location is filmed_here; QA 52: days follow the stops.
+    for kind in ("film", "series"):
+        composer = for_kind(kind).trip_composer
+        assert '"provided the location for…"' in composer
+        assert '"set_here" is only for a place where the story itself is set' in composer
+        assert 'a "full_day" stop is a day of its own' in composer
+        # screen_v2's Step 6 lines survive the re-pin.
+        assert "Never leave screen_claim empty" in composer
+        assert "setting-only city" in composer
