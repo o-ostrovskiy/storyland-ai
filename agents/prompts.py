@@ -67,7 +67,15 @@ from pathlib import Path
 # stock brochure phrases. Days come from the stop count (about 3-4 a day), and a
 # city still keeps every in_book and model place (more days, up to 7). Moves
 # place2book:v1:v10:…, another flush that this change does not itself need.
-CURRENT_PROMPT_VERSION = "v10"
+# v11 (2026-12-09, storyland-ai-private#103): v10 + expansions stay in the parent
+# city. expansion_researcher and expansion_formatter ask only for places in the
+# parent city or within about 30 km, and leave out a place in another city even
+# when it fits the request (prod 2026-12-03: Bogotá and Ciénaga places filed
+# under Aracataca). Only those two agents changed; films and series use them too
+# (screen_v1.json does not replace them). core/extraction.py's
+# drop_off_trip_expansion_places is the code backstop. The bump moves the
+# place2book key to place2book:v1:v11:…, a flush this change does not need.
+CURRENT_PROMPT_VERSION = "v11"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
