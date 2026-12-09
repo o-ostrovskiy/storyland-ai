@@ -16,7 +16,7 @@ The eval harness in [`evaluation/`](evaluation/README.md) runs the pipeline on f
 
 | Flow | Dataset | What is scored |
 |---|---|---|
-| Book → trip | `storyland_eval`, `books_v1` (10 books each) | An LLM judge scores six dimensions from 1 to 5: book relevance, preferences, completeness, actionability, geography, engagement. The runner also records which researchers called Google Search. |
+| Book → trip | `storyland_eval`, `books_v1` (10 books each) | An LLM judge scores six dimensions from 1 to 5: book relevance, preferences (not scored since preferences were parked in v8), completeness, actionability, geography, engagement. The runner also records which researchers called Google Search. |
 | Place → books | `place_to_book_v1` (16 places) | Pass or fail: a minimum number of `literal` books per place, an empty answer for invented places (Macondo, Wakanda), no book listed twice, the expected author for each named book. |
 | Near me, suggestion chips, film and series claims | `local_atmosphere_v1` (8), `expansion_v1` (5), `screen_v1` (12) | Pass-or-fail checks; "near me" is also scored by the judge. |
 
@@ -87,8 +87,8 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 - **Book Context Agent** - Researches setting, themes, and time period
 - **Discovery Agents** - Parallel search for cities, landmarks, and author sites
 - **Region Analyzer** - Groups cities by geographic proximity using LLM world knowledge
-- **Trip Composer** - Creates personalized itinerary based on user preferences
-- **Reader preferences** - `user:preferences` from session state go straight into the composer prompt (`core/prompts.py`); the separate reader-profile agent was removed in MYS-436
+- **Trip Composer** - Creates the itinerary for the selected region(s)
+- **Reader preferences** - parked since 2026-12-08 (prompt v8): the API still accepts `preferences` and keeps them in `user:preferences`, but no prompt receives them, because the model echoed them back as "moderate pace" / "moderate budget" and the site does not let readers set them. The separate reader-profile agent was removed in MYS-436
 - **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30). Wikidata (`core/wikidata.py`, P840 "narrative location") is a second source behind a `variant` switch: `search` (production), `wikidata`, `both`; Wikidata candidates carry their work and place QIDs (ADR #42); an eval run can reach Wikidata over HTTP (default) or the Wikidata MCP server (`run_place_to_book_eval.py --transport http|mcp`, ADR #43)
 - **Local Atmosphere Pipeline** - Single-phase researcher → formatter that finds nearby places (within ~80 km of the user) whose mood and aesthetic evoke the book, for readers who can't travel to the actual setting
 - **Expansion Pipeline** - On-demand researcher → formatter that adds 3-5 new places to an existing city when the user clicks a suggestion chip

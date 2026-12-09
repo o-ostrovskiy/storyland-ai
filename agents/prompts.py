@@ -42,7 +42,11 @@ from pathlib import Path
 # highlights; all optional on the models). Only trip_composer changed. The bump
 # also moves the place2book cache key to place2book:v1:v7:…, a flush of that
 # cache that this change does not itself need.
-CURRENT_PROMPT_VERSION = "v7"
+# v8 (Olga, 2026-12-08): v7 + trip_composer and local_atmosphere_formatter no
+# longer read or mention budget, pace, mood or travel style (preferences are
+# parked; see preferences_block), and both ban stock brochure phrases. Moves
+# place2book:v1:v8:…, another flush that this change does not itself need.
+CURRENT_PROMPT_VERSION = "v8"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -155,15 +159,15 @@ def preferences_block(preferences: dict | None) -> str:
     preferences were supplied — the instruction is byte-identical to the
     no-preferences build. Lives in this cache-fingerprinted module for the
     same reason as book_facts_block.
-    """
-    if not preferences:
-        return ""
-    import json
 
-    return (
-        "\n\nREADER PREFERENCES — honor these when choosing places and "
-        "pacing:\n" + json.dumps(preferences)
-    )
+    Parked (Olga, 2026-12-08): reader preferences (budget, pace, mood, travel
+    style) are NOT sent to the model for now. The model echoed them back as
+    stock lines ("moderate pace", "moderate budget"), and the site does not
+    let readers set them. The API still accepts the field, so no client
+    breaks; this block is always empty until preferences come back.
+    """
+    del preferences  # parked: accepted by the API, never put in a prompt
+    return ""
 
 
 def prompt_content_hash(version: str = CURRENT_PROMPT_VERSION) -> str:

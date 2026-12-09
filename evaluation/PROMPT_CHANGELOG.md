@@ -4,6 +4,25 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v8 — 2026-12-08
+
+**Why:** journeys kept saying "moderate pace" and "moderate budget", and a design review of an Ouray journey also found "breathtaking geography" and "Experience the rugged mountain refuge". The cause was in the prompt: when no preferences came in, v7 told the composer to use "moderate budget, balanced pace" defaults, and it told the summary to "explicitly mention one preference that shaped the trip". Olga decided (2026-12-08) to stop sending budget, pace and mood to the model for now; the site does not let readers set them. Two agents changed; every other agent is byte-identical to v7 (pinned by `test_v8_is_v7_plus_the_two_itinerary_writers_only`).
+
+### Changes
+| Agent | Change |
+|---|---|
+| trip_composer | Removed "Check User Preferences" (budget/pace/museums/kids, the "moderate" defaults, the budget self-check), the budget and pace tables and the pace-to-days mapping, and "mention one preference" in `summary_text`. `days_suggested` now comes from the stop count (about 3-4 stops per day; 4 or fewer stops = 1 day). New block "Plain words, no brochure phrases" bans stock phrases ("breathtaking", "nestled", "vibrant hub", "Experience the…") and any mention of the reader's pace, budget, mood or travel style. |
+| local_atmosphere_formatter | Same: removed "Read User Preferences", "Apply Preferences", the budget rule in `notes` and "mention one preference"; added the same brochure-phrase block. |
+
+Code: `build_composition_prompt`, `build_local_atmosphere_prompt` and `preferences_block` accept `preferences` but no longer put them in any prompt (comment: parked). The API fields are unchanged. The eval runners no longer ask the judge to score `preference_adherence`.
+
+Cache: the discovery and compose caches flip on their own (the prompt modules and the vN.json content are fingerprinted). The version bump also moves the place2book key to `place2book:v1:v8:…`, so that cache is flushed although place-to-book prompts did not change.
+
+### Eval
+Not run live for this change (no paid calls); unit tests pin the prompt text.
+
+---
+
 ## v7 — 2026-11-25
 
 **Why:** Olga found the itinerary page hard to read (2026-11-25) and approved a design where the page bolds the key details and leads each stop with how it appears in the book (canvas https://claude.ai/artifact/RjAqBvV5vd5ughn3wpKGtu). Three agents changed; every other agent is byte-identical to v6 (pinned by `test_v7_is_v6_plus_the_composer_and_book_context_changes_only`).

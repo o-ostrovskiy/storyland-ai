@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
+from agents.prompts import load_prompts
 from models.itinerary import CityPlan, CityStop, TripItinerary
 
 
@@ -17,8 +17,7 @@ def test_v7_is_v6_plus_the_composer_and_book_context_changes_only():
     )
 
 
-def test_v7_is_current_and_asks_for_every_highlight_field():
-    assert CURRENT_PROMPT_VERSION == "v7"
+def test_v7_asks_for_every_highlight_field():
     composer = load_prompts("v7").trip_composer
     for field in ("headline", "summary_highlights", "overview_highlights", "book_hook", "highlights"):
         assert field in composer, field
