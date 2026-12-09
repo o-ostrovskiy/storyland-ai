@@ -43,9 +43,13 @@ class CityStop(BaseModel):
     notes: Optional[str] = Field(
         default=None, description="Practical tips for visiting"
     )
-    source: Literal["composed", "expansion"] = Field(
+    source: Literal["composed", "expansion", "backfilled"] = Field(
         default="composed",
-        description="Whether this stop was part of the original itinerary or added via expansion",
+        description=(
+            "Whether this stop was part of the original itinerary, added via expansion, "
+            "or 'backfilled': a place the book names that discovery found and the composer "
+            "left out, put back in code from the discovery record (ai-private#108)"
+        ),
     )
     match_type: Literal["literal", "historical", "thematic", "vibe"] = Field(
         default="vibe",

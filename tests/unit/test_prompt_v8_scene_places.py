@@ -17,9 +17,12 @@ def _agents(version: str) -> dict:
     return json.loads(Path(f"agents/prompts/{version}.json").read_text(encoding="utf-8"))["agents"]
 
 
-def test_v8_is_current():
-    assert CURRENT_PROMPT_VERSION == "v8"
+def test_v8_landmark_agents_are_still_current():
+    # v9 (ai-private#108) changed only the trip composer, so the current
+    # landmark agents are v8's (pinned in test_prompt_v9_composer_keeps_book_places).
+    assert CURRENT_PROMPT_VERSION in ("v8", "v9")
     assert load_prompts().landmark_researcher == load_prompts("v8").landmark_researcher
+    assert load_prompts().landmark_formatter == load_prompts("v8").landmark_formatter
 
 
 def test_v8_is_v7_plus_the_landmark_agents_only():

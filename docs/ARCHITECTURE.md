@@ -1619,6 +1619,26 @@ Prompt v8 (`agents/prompts/v8.json`, v7 + the two landmark agents). The research
 - The labels are the model's own claim. A wrong `in_book` is still possible; the composer's `match_type` grounding guard is unchanged.
 - The prompt bump flips the discovery cache namespace once, so the first requests after the ship are cold.
 
+## 48. The Route Composer Keeps Every Scene-Backed Place and Ranks Mood-Only Stops Last (2026-12-08)
+
+### Context
+storyland-ai-private#108. After prompt v8 (ADR 47), discovery found more scene-backed places, but the composer still dropped some of them: on v7 The Shadow of the Wind's discovery found 8 of 16 gold places and the route kept 5. `trip_composer` capped each city at "3-7 stops", did not use the landmark labels, and invited "general atmospheric locations" when data was thin.
+
+### Decision
+Prompt v9 (`agents/prompts/v9.json`, v8 + `trip_composer` only). The composer ranks stops by the v8 labels: `in_book`/`model` first (every one in a selected city is kept), author sites next, `experience` (and scenic or route stops) after, `mood_only` last, and only for a city with fewer than 3 better stops. A city gets more days at the reader's pace, up to `CityPlan.days_suggested`'s maximum of 7, instead of losing places, so the pace sets stops per day, not the number of places. Each `reason` names the scene or character; mood wording is allowed only on a `mood_only` stop. Nothing in code cuts stops: `composer_truncation.py` only detects a cut-off envelope (the output ceiling is 65,536 tokens), and the post-compose passes in `core/extraction.py` relabel or re-file stops but never drop one for count (pinned by `test_no_code_caps_a_city_at_seven_stops`). Films and series keep v8's composer text through the screen overlay, because their landmark formatter does not write these labels.
+
+### Trade-offs
+- Measured as an A/B on the composer alone over the 17 books of `place_recall_v1` (`evaluation/PROMPT_CHANGELOG.md` v9): route recall (in book) rose 6 points in both runs, and places lost in compose fell from 23–25 to 16. The judged filler rate halved (21% to 11%).
+- Longer trips: a book with many places in one city now gets more stops there. Compose output grows a little (compose cost across the 17 books rose by about 6%, from $0.120 to $0.128).
+- The ranking alone was not enough: flash-lite ignored "keep every place" and stopped at 4–9 stops per city (card #110's breakdown: 25 of 26 lost in-book places were dropped by the composer from cities it was composing). So the rule is also enforced in code; see the addendum below.
+
+### Addendum (2026-12-08): the route backfill
+`core/route_backfill.py` runs first in `extract_itinerary_from_response._finalize`, after compose and before the grounding guard. Each discovery landmark labeled `in_book` or `model` whose city is a route city, and that no stop on the route already names, is appended to that city. The stop is built only from the discovery record: name and address, `reason` = the connection line, `book_hook` = that line when it is 12 words or fewer (or its first clause before a joining word), `match_type` `literal` for `in_book` and `historical` for `model`, and `source` `"backfilled"` (a new `CityStop.source` value; the site shows it like a composed stop). The city's `days_suggested` then grows to fit the reader's pace (3/4/5 stops a day for relaxed/moderate/fast-paced), capped at 7, and never shrinks. Nothing is removed or reordered. Each run logs `route_book_places_backfilled` with per-city counts.
+
+Matching is tolerant, so a place the composer kept under another spelling is not added twice. It compares names and their aliases only, never addresses: bracketed parts and parts around "/", ";", a spaced dash or a comma count as aliases, accents are folded, and near spellings match. Generic place words ("Santa", "Street", "House", "Site", "Maison") and the author's name are ignored, and the shorter name's remaining words must all appear in the other. Ties go to "already there": a missed backfill is the old behavior, while a duplicate stop would be a visible defect. A landmark that is the town itself is skipped. The backfill is skipped for films and series (their landmarks carry no book labels) and when the landmark researcher never searched (an unverified payload).
+
+Measured on the 17 books of `place_recall_v1`, research on `gemini-3.8-flash` (thinking low, PR #341), with one compose per region scored without and with the backfill: route recall (in book) rose from 59% to 74%, equal to discovery recall, and in-book places lost in compose fell from 33 to 11 (the rest are in regions the eval does not compose). The backfill added 44 stops to 9 cities and took under 1 ms per route.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
