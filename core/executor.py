@@ -268,13 +268,28 @@ def _metadata_payload(
 
 APP_NAME = "storyland"
 
-# The reader-facing words of the NoRegions outcome: discovery mapped no place,
-# or (a film or series) compose was left with no city once every stop without
-# evidence was dropped (ai-private#106). The site shows its empty state.
+# The reader-facing words of the NoRegions outcome: discovery mapped no place.
+# The site shows its empty state.
 NO_REGIONS_MESSAGE = (
     "We couldn't map locations for this book. "
     "Try another title or check the spelling."
 )
+
+# A film or series compose that the screen checks left with no city
+# (ai-private#106, ADR #46). Not NoRegions: discovery did find this region, the
+# title is spelled right, and a retry of the same region would only repeat the
+# result (The Great Gatsby 2013, New York City, 2026-12-09). The site gives
+# this error type its own words (storyland-web); this message is the fallback.
+SCREEN_JOURNEY_EMPTY = "ScreenJourneyEmpty"
+
+
+def screen_journey_empty_message(work_kind: object) -> str:
+    """Plain words for an empty film or series journey in one region."""
+    noun = "series" if work_kind == "series" else "film"
+    return (
+        f"We couldn't find places here that we can tie to a scene or to the story of this {noun}. "
+        "Try another place from it, or another title."
+    )
 
 
 
@@ -1282,15 +1297,16 @@ class WorkflowExecutor:
             # ai-private#106: on a film or series, the screen checks can drop
             # every stop (no filming scene, no claim). The composer's
             # summary may still narrate the dropped city, so an empty
-            # journey ends as discovery's honest NoRegions, not as an
-            # itinerary with no days.
+            # journey ends as an error, not as an itinerary with no days.
+            # Its own error type (2026-12-09): the book "check the spelling"
+            # words were wrong for a film whose title discovery had found.
             if state.work_kind in SCREEN_WORK_KINDS and not itinerary_data.get("cities"):
                 logger.info("compose_screen_journey_empty", job_id=job_id[:8])
                 await self._mark_session_failed(job_id, user_id)
                 for ev in error_events(
                     job_id,
-                    NO_REGIONS_MESSAGE,
-                    "NoRegions",
+                    screen_journey_empty_message(state.work_kind),
+                    SCREEN_JOURNEY_EMPTY,
                     phase=Phase.COMPOSITION,
                 ):
                     yield ev

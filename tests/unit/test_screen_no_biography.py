@@ -21,7 +21,7 @@ from google.adk.events.event_actions import EventActions
 from google.adk.workflow import Workflow
 
 from core.events import ItineraryReady, Phase, RegionsReady, WorkflowComplete, WorkflowError
-from core.executor import NO_REGIONS_MESSAGE
+from core.executor import SCREEN_JOURNEY_EMPTY, screen_journey_empty_message
 from core.extraction import extract_expansion_from_state, extract_itinerary_from_response
 from core.guardrails.screen_claims import (
     drop_filmed_here_without_filming_scene,
@@ -471,13 +471,14 @@ EMPTIED_BY_THE_CHECKS = {
 
 
 class TestComposeSeam:
-    async def test_a_film_compose_the_checks_emptied_ends_as_no_regions(self, monkeypatch):
+    async def test_a_film_compose_the_checks_emptied_ends_as_screen_journey_empty(self, monkeypatch):
         events = await _compose_events(monkeypatch, ALTRUIST, EMPTIED_BY_THE_CHECKS)
         assert not any(isinstance(e, ItineraryReady) for e in events)
         errors = [e for e in events if isinstance(e, WorkflowError)]
-        assert [(e.error_type, e.phase) for e in errors] == [("NoRegions", Phase.COMPOSITION)]
-        # the reader sees discovery's own empty-state words, not a new string
-        assert errors[0].message == NO_REGIONS_MESSAGE
+        assert [(e.error_type, e.phase) for e in errors] == [(SCREEN_JOURNEY_EMPTY, Phase.COMPOSITION)]
+        # Its own words, not the book "check the spelling" empty state (Gatsby 2013).
+        assert errors[0].message == screen_journey_empty_message("film")
+        assert "spelling" not in errors[0].message and "book" not in errors[0].message
         assert any(isinstance(e, WorkflowComplete) for e in events)
 
     async def test_a_film_compose_with_an_evidenced_stop_is_ready(self, monkeypatch):

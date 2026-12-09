@@ -16,6 +16,7 @@ import core.extraction as extraction
 import core.guardrails.screen_claims as screen_claims
 from core.extraction import downgrade_ungrounded_match_types
 from core.guardrails.screen_claims import (
+    demote_set_here_in_filming_only_cities,
     demote_set_here_that_lost_grounding,
     downgrade_unsupported_set_here_claims,
 )
@@ -65,11 +66,20 @@ def _run_screen_lost_grounding():
     return stop
 
 
+def _run_screen_filming_only_city():
+    stop = _stop("literal", claim="set_here", source="the opening")
+    demote_set_here_in_filming_only_cities(
+        _itinerary(stop), "film", {"filming_locations": ["Paris, France"], "story_locations": ["Rome"]}
+    )
+    return stop
+
+
 DEMOTION_RUNS = {
     "downgrade_ungrounded_match_types": _run_book_path,
     "downgrade_unsupported_set_here_claims": _run_screen_unsupported,
     "downgrade_unsupported_set_here_claims (expansion)": _run_screen_unsupported_expansion,
     "demote_set_here_that_lost_grounding": _run_screen_lost_grounding,
+    "demote_set_here_in_filming_only_cities": _run_screen_filming_only_city,
 }
 
 

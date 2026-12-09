@@ -24,6 +24,8 @@ from core.guardrails import (
 )
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
+    claim_evidenced_setting_stops,
+    demote_set_here_in_filming_only_cities,
     demote_set_here_that_lost_grounding,
     downgrade_unsupported_set_here_claims,
     drop_filmed_here_without_filming_scene,
@@ -1044,6 +1046,14 @@ def extract_itinerary_from_response(
         itinerary_dict = downgrade_unsupported_set_here_claims(
             itinerary_dict, state_accessor.work_kind
         )
+        # 2026-12-09: "set here" in a city the research knows only as a
+        # filming location is a setting inferred from filming (Ischia for the
+        # invented Mongibello).
+        itinerary_dict = demote_set_here_in_filming_only_cities(
+            itinerary_dict,
+            state_accessor.work_kind,
+            getattr(state_accessor, "book_context", None),
+        )
         strong_set_here = strong_set_here_stops(itinerary_dict, state_accessor.work_kind)
         itinerary_dict = downgrade_ungrounded_match_types(
             itinerary_dict, grounding_text, evidence_disqualified
@@ -1059,6 +1069,14 @@ def extract_itinerary_from_response(
             itinerary_dict, state_accessor.work_kind
         )
         if flow != "local_atmosphere":
+            # 2026-12-09: an unclaimed stop that already carries "set here"
+            # evidence in a story-location city keeps its place (Gatsby 2013,
+            # New York). After the book-path downgrade, so its source held up.
+            itinerary_dict = claim_evidenced_setting_stops(
+                itinerary_dict,
+                state_accessor.work_kind,
+                getattr(state_accessor, "book_context", None),
+            )
             itinerary_dict = drop_unclaimed_screen_stops(
                 itinerary_dict, state_accessor.work_kind
             )

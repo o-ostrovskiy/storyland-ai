@@ -24,6 +24,21 @@ Stops are never upgraded. "Filmed here" needs evidence too (ai-private#106):
   **dropped** too (2026-12-07): a screen journey has no third, unclaimed kind
   of stop. Expansions are exempt (see ``drop_unclaimed_screen_stops``).
 
+One narrow exception runs first (2026-12-09, ``claim_evidenced_setting_stops``):
+an unclaimed stop that already carries the full "set here" evidence (a
+``literal``/``historical`` label with a ``grounding_source`` that survived the
+book-path check) in a city the context research names as a story location is
+given ``set_here``. The Great Gatsby (2013) was filmed in Sydney and is set in
+New York; the composer once returned New York's three stops with no claim, and
+the whole journey was dropped. A creator's hometown is still dropped: it is
+not one of the research's story locations.
+
+Its mirror image (``demote_set_here_in_filming_only_cities``): a ``set_here``
+stop in a city the research lists only as a filming location, and not as a
+city of the story, is downgraded to ``filmed_here``. That is a setting inferred
+from a filming location (Ischia stood in for the invented Mongibello in *The
+Talented Mr. Ripley*; a live run on 2026-12-09 called its beach "Set here").
+
 Book journeys are untouched here:
 ``clear_screen_claims_unless_screen_work`` nulls every screen claim on them.
 """
@@ -134,6 +149,90 @@ def drop_filmed_here_without_filming_scene(
     dropped = _drop_stops(holder, stops_path, _unevidenced_filmed_here)
     if dropped:
         logger.info("screen_filmed_here_dropped", dropped=dropped, reason="no_filming_scene")
+    return holder
+
+
+def claim_evidenced_setting_stops(
+    holder: Optional[dict], work_kind: object, book_context: object
+) -> Optional[dict]:
+    """Give ``set_here`` to an unclaimed, evidenced stop in a story-location city.
+
+    A stop qualifies only when all of these hold:
+
+    * its ``screen_claim`` is empty (a claimed stop is never changed);
+    * its ``match_type`` is ``literal``/``historical`` and it has a non-blank
+      ``grounding_source``: the same evidence ``downgrade_unsupported_set_here_claims``
+      asks of every ``set_here`` stop. Run this after the book-path downgrade,
+      so a source the research does not support has already lost its label;
+    * its city matches an entry of the research's ``story_locations`` that is
+      smaller than a country (``story_location_evidence``).
+
+    A ``vibe``/``thematic`` stop stays unclaimed and is dropped as before: an
+    atmosphere stop in the story's city is not a place of the story. No-op
+    unless ``work_kind`` is film or series. Mutates and returns ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict):
+        return holder
+    # Imported here: screen_regions imports SCREEN_WORK_KINDS from this module.
+    from core.guardrails.screen_regions import city_is_story_location, story_location_evidence
+
+    evidence = story_location_evidence(book_context)
+    if not evidence:
+        return holder
+    claimed = 0
+    for city in holder.get("cities") or []:
+        if not isinstance(city, dict) or not city_is_story_location(city, evidence):
+            continue
+        for stop in city.get("stops") or []:
+            if (
+                isinstance(stop, dict)
+                and _unclaimed(stop)
+                and stop.get("match_type") in _STRONG_MATCH_TYPES
+                and (stop.get("grounding_source") or "").strip()
+            ):
+                stop["screen_claim"] = "set_here"
+                claimed += 1
+    if claimed:
+        logger.info("screen_setting_stops_claimed", claimed=claimed, reason="story_location_with_evidence")
+    return holder
+
+
+def demote_set_here_in_filming_only_cities(
+    holder: Optional[dict], work_kind: object, book_context: object
+) -> Optional[dict]:
+    """Downgrade ``set_here`` in a city that is a filming location but no story city.
+
+    "Story city" means an entry of ``story_locations`` smaller than a country
+    (``story_location_evidence``): "Italy" does not make Ischia a setting. A
+    city that matches no filming location is left alone, so a journey whose
+    research is thin loses nothing here. The downgrade is ``_demote``'s, so the
+    stop keeps its ``filming_scene`` and is dropped later if it has none. No-op
+    unless ``work_kind`` is film or series. Mutates and returns ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict):
+        return holder
+    from core.guardrails.screen_regions import city_is_story_location, story_location_evidence
+
+    filming = (
+        [v for v in book_context.get("filming_locations") or [] if isinstance(v, str) and v.strip()]
+        if isinstance(book_context, dict)
+        else []
+    )
+    if not filming:
+        return holder
+    story = story_location_evidence(book_context)
+    demoted = 0
+    for city in holder.get("cities") or []:
+        if not isinstance(city, dict):
+            continue
+        if not city_is_story_location(city, filming) or city_is_story_location(city, story):
+            continue
+        for stop in city.get("stops") or []:
+            if isinstance(stop, dict) and stop.get("screen_claim") == "set_here":
+                _demote(stop)
+                demoted += 1
+    if demoted:
+        logger.info("screen_set_here_downgraded", downgraded=demoted, reason="filming_only_city")
     return holder
 
 
