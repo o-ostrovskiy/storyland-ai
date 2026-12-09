@@ -60,6 +60,7 @@ DEDICATED_RUNNERS = {
     "local_atmosphere": "evaluation/tools/run_local_atmosphere_eval.py",
     "expansion": "evaluation/tools/run_expansion_eval.py",
     "screen": "evaluation/tools/run_screen_eval.py",
+    "place_recall": "evaluation/tools/run_place_recall_eval.py",
 }
 
 
