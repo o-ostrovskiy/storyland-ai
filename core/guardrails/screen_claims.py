@@ -14,7 +14,17 @@ filming location is sold as the setting (Dubrovnik is not King's Landing). So a
   in the book-path downgrade (the cited evidence did not trace to research) is
   downgraded the same way.
 
-Stops are never dropped and never upgraded. Book journeys are untouched here:
+Stops are never upgraded. "Filmed here" needs evidence too (ai-private#106):
+
+* a ``filmed_here`` stop with no ``filming_scene`` is **dropped**, the demoted
+  ``set_here`` stops above included. The filming scene is the schema's evidence
+  slot for that claim; a stop without one has no claim it can honestly carry
+  (an original film once got its director's birthplace as "Filmed here");
+* a composed stop whose claim is neither ``filmed_here`` nor ``set_here`` is
+  **dropped** too (2026-12-07): a screen journey has no third, unclaimed kind
+  of stop. Expansions are exempt (see ``drop_unclaimed_screen_stops``).
+
+Book journeys are untouched here:
 ``clear_screen_claims_unless_screen_work`` nulls every screen claim on them.
 """
 
@@ -28,6 +38,7 @@ SCREEN_WORK_KINDS = frozenset({"film", "series"})
 _STRONG_MATCH_TYPES = ("literal", "historical")
 _WEAKER_CLAIM = "filmed_here"
 _WEAKER_MATCH_TYPE = "vibe"
+_SCREEN_CLAIMS = ("filmed_here", "set_here")
 
 
 def _stops(holder: Optional[dict], stops_path: str) -> Iterator[dict]:
@@ -106,3 +117,87 @@ def demote_set_here_that_lost_grounding(stops: List[dict]) -> int:
     if demoted:
         logger.info("screen_set_here_downgraded", downgraded=demoted, reason="ungrounded_title")
     return demoted
+
+
+def drop_filmed_here_without_filming_scene(
+    holder: Optional[dict], work_kind: object, stops_path: str = "itinerary"
+) -> Optional[dict]:
+    """Drop every ``filmed_here`` stop whose ``filming_scene`` is blank (ai-private#106).
+
+    Runs after the ``set_here`` demotions, so a demoted stop that cannot name a
+    filmed scene goes too. A city this check leaves with no stops is removed
+    with them, so a journey whose every stop was unevidenced has no cities. No-op unless ``work_kind`` is film or
+    series. Mutates and returns ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS:
+        return holder
+    dropped = _drop_stops(holder, stops_path, _unevidenced_filmed_here)
+    if dropped:
+        logger.info("screen_filmed_here_dropped", dropped=dropped, reason="no_filming_scene")
+    return holder
+
+
+def drop_unclaimed_screen_stops(holder: Optional[dict], work_kind: object) -> Optional[dict]:
+    """Drop every composed stop whose claim is neither ``filmed_here`` nor ``set_here``.
+
+    A film or series journey has exactly two kinds of stop (ADR #46,
+    2026-12-07). A stop the composer left unclaimed (the schema default is
+    ``None``) is not a third kind: it is a place the composer could not tie to
+    a filmed scene or to the story's setting, such as the creator's hometown.
+    A city this check empties goes with it, as in
+    ``drop_filmed_here_without_filming_scene``.
+
+    Composed itineraries only. Expansions are left alone on purpose: the
+    expansion formatter writes no claim, so every "Add restaurants" place
+    arrives unclaimed, and dropping them would empty every expansion on a
+    screen journey. The local-atmosphere outing is left alone for the same
+    reason (its formatter writes no claim either): ``extract_itinerary_from_response``
+    skips this check when ``flow="local_atmosphere"``. No-op unless ``work_kind`` is film or series. Mutates and
+    returns ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS:
+        return holder
+    dropped = _drop_stops(holder, "itinerary", _unclaimed)
+    if dropped:
+        logger.info("screen_unclaimed_dropped", dropped=dropped, reason="no_screen_claim")
+    return holder
+
+
+def _drop_stops(holder: Optional[dict], stops_path: str, should_drop) -> int:
+    """Remove the stops ``should_drop`` picks; remove the cities that leaves empty."""
+    if not isinstance(holder, dict):
+        return 0
+    if stops_path == "expansion":
+        lists = [holder] if isinstance(holder.get("places"), list) else []
+        key = "places"
+    else:
+        lists = [
+            city
+            for city in holder.get("cities") or []
+            if isinstance(city, dict) and isinstance(city.get("stops"), list)
+        ]
+        key = "stops"
+    dropped = 0
+    emptied = []
+    for owner in lists:
+        kept = [stop for stop in owner[key] if not should_drop(stop)]
+        if owner[key] and not kept:
+            emptied.append(owner)
+        dropped += len(owner[key]) - len(kept)
+        owner[key] = kept
+    if emptied and stops_path != "expansion":
+        # A city a check emptied goes with its stops (MYS-268: an empty city
+        # section is worse than none); a city that arrived empty is left alone.
+        holder["cities"] = [c for c in holder["cities"] if not any(c is e for e in emptied)]
+    return dropped
+
+
+def _unevidenced_filmed_here(stop: object) -> bool:
+    if not isinstance(stop, dict) or stop.get("screen_claim") != _WEAKER_CLAIM:
+        return False
+    scene = stop.get("filming_scene")
+    return not (isinstance(scene, str) and scene.strip())
+
+
+def _unclaimed(stop: object) -> bool:
+    return isinstance(stop, dict) and stop.get("screen_claim") not in _SCREEN_CLAIMS

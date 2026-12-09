@@ -100,6 +100,8 @@ from .prompts import (
 )
 from .cache import TTLCache, build_compose_cache, build_discovery_cache
 from .cache_version import compute_cache_version, compute_compose_cache_version
+from .guardrails.screen_claims import SCREEN_WORK_KINDS
+from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .regions import (
     enrich_region_analysis,
     get_valid_region_ids,
@@ -245,6 +247,14 @@ def _metadata_payload(
     return payload
 
 APP_NAME = "storyland"
+
+# The reader-facing words of the NoRegions outcome: discovery mapped no place,
+# or (a film or series) compose was left with no city once every stop without
+# evidence was dropped (ai-private#106). The site shows its empty state.
+NO_REGIONS_MESSAGE = (
+    "We couldn't map locations for this book. "
+    "Try another title or check the spelling."
+)
 
 
 
@@ -955,6 +965,31 @@ class WorkflowExecutor:
                     yield ev
                 return
 
+            # ai-private#106: a film or series region must touch a place the
+            # research ties to the work itself (a filming or story location).
+            # Dropped here, before the empty guard below, so a work whose only
+            # "regions" were its creator's biography ends as NoRegions. Written
+            # with append_event: compose() must not select a dropped region,
+            # and typed setters are no-ops on persisted state (MYS-172).
+            screen_regions, dropped_regions = keep_evidenced_screen_regions(
+                run_state.region_analysis, _work_kind(work), run_state.book_context
+            )
+            if dropped_regions:
+                await self._session_service.append_event(
+                    session,
+                    Event(
+                        invocation_id="system",
+                        author="system",
+                        actions=EventActions(
+                            state_delta={SessionStateKeys.REGION_ANALYSIS: screen_regions}
+                        ),
+                    ),
+                )
+                session = await self._session_service.get_session(
+                    app_name=APP_NAME, user_id=user_id, session_id=job_id
+                )
+                run_state = SessionStateAccessor(session.state)
+
             # Empty-discovery guard: when discovery yields zero regions
             # (obscure book, failed/empty google_search, extraction miss),
             # emit a clean NoRegions error instead of a silent, empty-but-
@@ -966,10 +1001,7 @@ class WorkflowExecutor:
                 await self._mark_session_failed(job_id, user_id)
                 for ev in error_events(
                     job_id,
-                    (
-                        "We couldn't map locations for this book. "
-                        "Try another title or check the spelling."
-                    ),
+                    NO_REGIONS_MESSAGE,
                     "NoRegions",
                     phase=Phase.DISCOVERY,
                 ):
@@ -1203,6 +1235,22 @@ class WorkflowExecutor:
                 return
 
             itinerary_data, suggestions = result
+            # ai-private#106: on a film or series, the screen checks can drop
+            # every stop (no filming scene, no claim). The composer's
+            # summary may still narrate the dropped city, so an empty
+            # journey ends as discovery's honest NoRegions, not as an
+            # itinerary with no days.
+            if state.work_kind in SCREEN_WORK_KINDS and not itinerary_data.get("cities"):
+                logger.info("compose_screen_journey_empty", job_id=job_id[:8])
+                await self._mark_session_failed(job_id, user_id)
+                for ev in error_events(
+                    job_id,
+                    NO_REGIONS_MESSAGE,
+                    "NoRegions",
+                    phase=Phase.COMPOSITION,
+                ):
+                    yield ev
+                return
             suggestions = self._stamp_suggestion_ids(suggestions)
             book_recommendation_chip = self._build_book_recommendation_chip()
             # MYS-494 r1: use the RETURNED (clamped) list for the emitted
@@ -1571,7 +1619,7 @@ class WorkflowExecutor:
 
             run_state = SessionStateAccessor(active_session.state)
             result = extract_itinerary_from_response(
-                capture.final_response, run_state
+                capture.final_response, run_state, flow="local_atmosphere"
             )
 
             if result is None:

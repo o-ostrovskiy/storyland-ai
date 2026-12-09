@@ -336,6 +336,7 @@ storyland-ai/
 │   ├── run_harness.py   # Shared ADK runner scaffold (event pump, timeout/error policy)
 │   ├── place_to_book.py # PlaceToBookResolver (place→book reverse routing)
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, place→book stores)
+│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46)
 │   └── session_state.py # Typed session-state accessor
 │
 ├── api/                 # FastAPI SSE streaming API
@@ -435,6 +436,7 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 |------|---------|
 | Models & agents | `test_models.py`, `test_agents.py` |
 | Core workflow | `test_core.py`, `test_discovery_errors.py`, `test_empty_discovery_guard.py`, `test_book_identity.py`, `test_retry_backoff.py` |
+| Film & series | `test_work_kind.py`, `test_screen_prompts.py`, `test_screen_claims.py`, `test_screen_world.py`, `test_screen_no_biography.py`, `test_screen_eval.py` |
 | API layer | `test_api.py`, `test_gateway_auth.py`, `test_ratelimit.py`, `test_request_input_limits.py`, `test_dependencies.py` |
 | Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py` |
 | Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_to_book_eval.py` |

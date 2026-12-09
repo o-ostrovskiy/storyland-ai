@@ -13,7 +13,8 @@ through the experiment attributes (``experiment_run.py``), never the retired
 ``POST /dataset-run-items`` (cut-off 2026-11-16).
 
 Release gate: claim precision ≥ 0.9 over the set, book-pairing honesty = 1.0
-(any invented book blocks), every case scored.
+(any invented book blocks), every ``filmed_here`` stop names its scene and no
+stop stands in a creator-biography place (ai-private#106), every case scored.
 
 Usage:
     python evaluation/tools/run_screen_eval.py --outputs path/to/outputs.json [--log-langfuse]
@@ -32,7 +33,9 @@ from evaluation.tools.screen_scorers import (  # noqa: E402
     BOOK_PAIRING_HONESTY,
     CLAIM_PRECISION,
     CLAIM_PRECISION_FLOOR,
+    FILMED_HERE_EVIDENCED,
     NAMED_CLAIMS,
+    NO_BIOGRAPHY_STOPS,
     aggregate,
     score_case,
 )
@@ -41,7 +44,7 @@ DATASET_NAME = "screen_v1"
 EVALSET_FILE = "evaluation/screen_v1.evalset.json"
 
 MIN_PASS_RATE = 0.0  # the card gates on the two metrics, not on a per-case pass rate
-HARD_METRICS = (BOOK_PAIRING_HONESTY,)
+HARD_METRICS = (BOOK_PAIRING_HONESTY, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS)
 METRIC_FLOORS = {CLAIM_PRECISION: CLAIM_PRECISION_FLOOR}
 
 
@@ -99,7 +102,9 @@ def log_to_langfuse(summary: Dict[str, Any], outputs: Dict[str, Any]) -> None:  
             try:
                 span.update(input={"title": case["title"]}, output=outputs.get(case["item_id"]))
                 span.score_trace(name="case_pass", value=float(case["pass"]))
-                for metric in (CLAIM_PRECISION, BOOK_PAIRING_HONESTY, NAMED_CLAIMS):
+                for metric in (
+                    CLAIM_PRECISION, BOOK_PAIRING_HONESTY, NAMED_CLAIMS, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS,
+                ):
                     if case.get(metric) is not None:
                         span.score_trace(name=metric, value=float(case[metric]))
             finally:
@@ -144,7 +149,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     for c in summary["case_results"]:
         if "pass" in c:
             print(f"  [{'PASS' if c['pass'] else 'FAIL'}] {c['item_id']:<30} "
-                  f"claim_precision={c[CLAIM_PRECISION]} honesty={c[BOOK_PAIRING_HONESTY]} named={c[NAMED_CLAIMS]}")
+                  f"claim_precision={c[CLAIM_PRECISION]} honesty={c[BOOK_PAIRING_HONESTY]} named={c[NAMED_CLAIMS]} "
+                  f"scenes={c[FILMED_HERE_EVIDENCED]} no_bio={c[NO_BIOGRAPHY_STOPS]}")
         else:
             print(f"  [SKIP] {c['item_id']} ({c['reason']})")
     print(f"Metrics: {json.dumps(summary['metrics'])} | results: {out_path}")

@@ -1,7 +1,7 @@
 {
   "eval_set_id": "screen_v1",
   "name": "Screen path (film & series) eval v1",
-  "description": "Movies epic story 5 (ai-private#68). 12 titles over the claim matrix: set and filmed in the same place, set in a real place but filmed elsewhere, fictional worlds, series with a source book, films with no book, and one bad input. Scored by evaluation/tools/screen_scorers.py: claim precision (share of set_here stops whose place is a real narrative setting) and book-pairing honesty (source_work is the expected book or none; never invented). Each case also names 1-4 stops with the claim they must carry.",
+  "description": "Movies epic story 5 (ai-private#68). 13 titles over the claim matrix: set and filmed in the same place, set in a real place but filmed elsewhere, fictional worlds, series with a source book, films with no book, and one bad input. Scored by evaluation/tools/screen_scorers.py: claim precision (share of set_here stops whose place is a real narrative setting) and book-pairing honesty (source_work is the expected book or none; never invented). Each case also names 1-4 stops with the claim they must carry. ai-private#106 adds an original film with few known locations (found_or_empty): it must have no stop in its creator's biography places and every filmed_here stop must name its scene; an empty journey passes.",
   "version": "1.0",
   "flow": "screen",
   "eval_cases": [
@@ -340,6 +340,24 @@
         ]
       },
       "notes": "Set and filmed in Vienna over one night. Original screenplay, no book."
+    },
+    {
+      "eval_id": "screen_the_altruist",
+      "screen_title": "The Altruist",
+      "screen_kind": "film",
+      "screen_year": 2026,
+      "expected_output": {
+        "expect": "found_or_empty",
+        "story_locations": [],
+        "filming_locations": [],
+        "source_work": null,
+        "is_fictional_world": null,
+        "required_claims": [],
+        "biography_places": [
+          "Sarpsborg"
+        ]
+      },
+      "notes": "ai-private#106: Kristoffer Borgli's 2026 short (TMDB 1659636), an original film with no source book and few known locations. Staging built Day 1 in Sarpsborg, the director's birthplace, and tagged a woods stop 'Filmed here'. Pass = no stop in Sarpsborg, every filmed_here stop names its scene; the honest empty outcome (NoRegions) passes."
     },
     {
       "eval_id": "screen_bad_input",

@@ -89,7 +89,7 @@ measurement itself broke, reported a clean 4/4. `cases_fully_grounded` reads
 - `place_to_book_v1` — 16 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
 - `local_atmosphere_v1` — 8 cases for the **local-atmosphere** ("book near me") flow: mixed preference shapes (4 with / 4 without `user:preferences`), LLM judge + deterministic envelope/radius gate.
 - `expansion_v1` — 5 cases for the **expansion** (suggestion-chip) flow: deterministic two-step gate (compose → expand), no judge.
-- `screen_v1` — 12 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere, fictional worlds, series with a source book, films with no book, one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
+- `screen_v1` — 13 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere, fictional worlds, series with a source book, films with no book, an original film with few known locations (ai-private#106), one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
 
 ## Quality Evaluation
 
@@ -210,8 +210,14 @@ Each case logs a Langfuse dataset run (`exp_eval_YYYYMMDD_HHMMSS`) with scores:
 - **`book_pairing_honesty`** — the discovered `screen_context.source_work` is the expected book (title words, a leading
   article ignored, `also_titles` accepted; the author's surname present) or there is none. Any other book = 0.0.
 - **`named_claims`** — the 1–4 stops each case names are present with their required claim (diagnostic, gates the case).
+- **`filmed_here_evidenced`** (ai-private#106) — the share of `filmed_here` stops that name their `filming_scene`.
+  No `filmed_here` stop = 1.0. Hard in the release gate; the service drops such stops, so a miss means that guard broke.
+- **`no_biography_stops`** (ai-private#106) — for a case that lists `biography_places` (the creator's birthplace and
+  similar), 1.0 when no stop stands in one, else 0.0; `None` for the other cases. Hard in the release gate.
 - **Empty-composition trap:** a `found` case with zero stops scores **0** on every metric and fails; the bad input
-  (`not_found`) passes only when nothing was composed and no book was paired.
+  (`not_found`) passes only when nothing was composed and no book was paired. A `found_or_empty` case
+  (`screen_the_altruist`, an original film with few known locations) passes when nothing was composed: the honest
+  empty outcome beats a journey built on the director's birthplace.
 
 Until ai-private#67 lands there is no screen discovery to call, so the runner scores a file of outputs
 (`{eval_id: {"itinerary": TripItinerary-or-ComposerEnvelope, "screen_context": ScreenContext}}`):
@@ -224,7 +230,7 @@ python evaluation/tools/run_screen_eval.py --outputs <file> [--log-langfuse]
 
 **Release gate:** `claim_precision` ≥ 0.9 over the set (`metric_floors`), counted **per claim** (correct `set_here`
 ÷ all `set_here` across the titles; a found title that composed nothing counts as one unsupported claim), never a
-mean of per-title ratios; `book_pairing_honesty` = 1.0 (hard), every case scored. The per-case pass rate does not
+mean of per-title ratios; `book_pairing_honesty`, `filmed_here_evidenced` and `no_biography_stops` = 1.0 (hard), every case scored. The per-case pass rate does not
 gate the screen runner (`--min-pass-rate` defaults to 0.0 there). A stop is placed by its own name + address first
 (a filming-only place there, e.g. Ischia or Big Sur, is never the setting); its city decides only when the stop names
 no known place. `--log-langfuse` writes the local results JSON first, so a Langfuse failure never loses a run. ai-private#67 merges only with these numbers quoted in its PR. `make eval-report` adds a
