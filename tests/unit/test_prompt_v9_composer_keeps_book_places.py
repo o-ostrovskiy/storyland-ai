@@ -147,7 +147,11 @@ def test_no_code_caps_a_city_at_seven_stops():
     itinerary, _ = extract_itinerary_from_response(None, SessionStateAccessor(_state()))
     city = itinerary["cities"][0]
     assert len(city["stops"]) == len(_SCENE_PLACES) + 1 == 11
-    assert city["days_suggested"] == 5
+    # The composer said 5; core.guardrails.city_days only ever raises it to
+    # what the stops need (QA 2026-12-09). This fixture times all 11 "morning".
+    from core.guardrails.city_days import days_needed
+
+    assert city["days_suggested"] == max(5, days_needed(city["stops"])) == 6
     assert [s["name"] for s in city["stops"]][1:] == [n for n, _, _ in _SCENE_PLACES]
 
 

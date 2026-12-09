@@ -23,9 +23,11 @@ from core.guardrails import (
     sanitize_book_recommendations,
 )
 from core.guardrails.author_site_labels import cap_literal_on_author_sites
+from core.guardrails.city_days import fit_days_to_stops
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
+    demote_set_here_described_as_filming,
     demote_set_here_in_filming_only_cities,
     demote_set_here_that_lost_grounding,
     downgrade_unsupported_set_here_claims,
@@ -1064,6 +1066,11 @@ def extract_itinerary_from_response(
             state_accessor.work_kind,
             getattr(state_accessor, "book_context", None),
         )
+        # QA 2026-12-09 (Notting Hill): a "set here" stop whose own reason
+        # says it was used as a filming location is "filmed here".
+        itinerary_dict = demote_set_here_described_as_filming(
+            itinerary_dict, state_accessor.work_kind
+        )
         strong_set_here = strong_set_here_stops(itinerary_dict, state_accessor.work_kind)
         itinerary_dict = downgrade_ungrounded_match_types(
             itinerary_dict, grounding_text, evidence_disqualified
@@ -1091,6 +1098,9 @@ def extract_itinerary_from_response(
                 itinerary_dict, state_accessor.work_kind
             )
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
+        # QA 2026-12-09: a city's days cover its stops (a full_day stop is a
+        # day; Notting Hill had 5 stops, one of them full_day, in "2 days").
+        itinerary_dict = fit_days_to_stops(itinerary_dict)
         # MYS-660 r6/r7: a city the guards above just removed can orphan a
         # suggestion chip that named it -- see _drop_suggestions_naming_
         # removed_cities's own doc comment for why that matters, and why it

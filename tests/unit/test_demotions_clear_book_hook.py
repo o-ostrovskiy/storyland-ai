@@ -16,6 +16,7 @@ import core.extraction as extraction
 import core.guardrails.screen_claims as screen_claims
 from core.extraction import downgrade_ungrounded_match_types
 from core.guardrails.screen_claims import (
+    demote_set_here_described_as_filming,
     demote_set_here_in_filming_only_cities,
     demote_set_here_that_lost_grounding,
     downgrade_unsupported_set_here_claims,
@@ -74,12 +75,20 @@ def _run_screen_filming_only_city():
     return stop
 
 
+def _run_screen_text_describes_filming():
+    stop = _stop("literal", claim="set_here", source="the opening")
+    stop["reason"] = "It was used as the location for the scene."
+    demote_set_here_described_as_filming(_itinerary(stop), "film")
+    return stop
+
+
 DEMOTION_RUNS = {
     "downgrade_ungrounded_match_types": _run_book_path,
     "downgrade_unsupported_set_here_claims": _run_screen_unsupported,
     "downgrade_unsupported_set_here_claims (expansion)": _run_screen_unsupported_expansion,
     "demote_set_here_that_lost_grounding": _run_screen_lost_grounding,
     "demote_set_here_in_filming_only_cities": _run_screen_filming_only_city,
+    "demote_set_here_described_as_filming": _run_screen_text_describes_filming,
 }
 
 
