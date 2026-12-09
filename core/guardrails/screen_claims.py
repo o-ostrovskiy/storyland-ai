@@ -43,6 +43,7 @@ Book journeys are untouched here:
 ``clear_screen_claims_unless_screen_work`` nulls every screen claim on them.
 """
 
+import re
 from typing import Iterator, List, Optional
 
 from common.logging import get_logger
@@ -233,6 +234,62 @@ def demote_set_here_in_filming_only_cities(
                 demoted += 1
     if demoted:
         logger.info("screen_set_here_downgraded", downgraded=demoted, reason="filming_only_city")
+    return holder
+
+
+#: Words that describe a place as a filming location, not as the story's own
+#: place (QA 2026-12-09, Notting Hill: "This location was used as the site for
+#: the failing restaurant", "provided the location for the period film").
+_FILMING_TEXT = re.compile(
+    r"\b(?:used\s+as\s+(?:the\s+|a\s+)?(?:site|location|setting|backdrop|stand-?in)"
+    r"|provided\s+the\s+(?:location|setting|backdrop)"
+    r"|(?:stood|stands|stand)\s+in\s+for"
+    r"|doubl(?:ed|es)\s+(?:as|for)"
+    r"|(?:filming|shooting)\s+location"
+    r"|location\s+for\s+the\s+(?:scene|scenes|film|filming|shoot|movie|series|episode)"
+    r"|(?:was|were|is|are)\s+(?:filmed|shot)\b)",
+    re.IGNORECASE,
+)
+
+
+def _filming_text(stop: dict) -> Optional[str]:
+    """The first of the stop's own lines that describes filming, or None."""
+    for key in ("reason", "book_hook", "grounding_source"):
+        text = stop.get(key)
+        if isinstance(text, str) and _FILMING_TEXT.search(text):
+            return text
+    return None
+
+
+def demote_set_here_described_as_filming(holder: Optional[dict], work_kind: object) -> Optional[dict]:
+    """Downgrade a ``set_here`` stop whose own text says it was a filming location.
+
+    The composer sometimes labels every stop of a film journey "set here",
+    while its own reason says the place "was used as the site for" a scene.
+    That reason is the stop's evidence, and it is evidence for "filmed here".
+    The stop goes through ``_demote`` (``filmed_here`` + ``vibe``, source and
+    hook cleared). A blank ``filming_scene`` is filled from the line that
+    described the filming, so the stop keeps the evidence it carried instead
+    of being dropped by ``drop_filmed_here_without_filming_scene``. Never
+    upgrades. No-op unless ``work_kind`` is film or series. Mutates and
+    returns ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS:
+        return holder
+    demoted = 0
+    for stop in _stops(holder, "itinerary"):
+        if stop.get("screen_claim") != "set_here":
+            continue
+        line = _filming_text(stop)
+        if line is None:
+            continue
+        scene = stop.get("filming_scene")
+        _demote(stop)
+        if not (isinstance(scene, str) and scene.strip()):
+            stop["filming_scene"] = line.strip()
+        demoted += 1
+    if demoted:
+        logger.info("screen_set_here_downgraded", downgraded=demoted, reason="text_describes_filming")
     return holder
 
 
