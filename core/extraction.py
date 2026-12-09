@@ -22,6 +22,7 @@ from core.guardrails import (
     sanitize_expansion_explanations,
     sanitize_book_recommendations,
 )
+from core.guardrails.author_site_labels import cap_literal_on_author_sites
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
@@ -1038,6 +1039,15 @@ def extract_itinerary_from_response(
                 itinerary_dict,
                 landmark_discovery,
                 preferences=getattr(state_accessor, "user_preferences", None),
+                author=getattr(state_accessor, "author", "") or "",
+            )
+        # QA 2026-12-09: a visitor centre or author site is never "in the
+        # book" (Rebecca: the Daphne du Maurier Literary Centre was literal).
+        if state_accessor.work_kind not in _SCREEN_WORK_KINDS:
+            itinerary_dict = cap_literal_on_author_sites(
+                itinerary_dict,
+                landmark_discovery,
+                getattr(state_accessor, "author_sites", None),
                 author=getattr(state_accessor, "author", "") or "",
             )
         # ai-private#67: a screen journey's "set here" must carry its evidence.

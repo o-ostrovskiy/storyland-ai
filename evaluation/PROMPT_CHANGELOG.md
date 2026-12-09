@@ -4,6 +4,22 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## Composition user prompt — 2026-12-09 (no version bump)
+
+**Why:** QA on main. Stop sources read "Source: Discovery research notes that…", which is our own pipeline stage shown to readers, and they repeated the stop's reason. A Rebecca stop, the "Daphne du Maurier Literary Centre", was labeled `literal` ("In the book"), although the book never names it.
+
+### Changes
+| Where | Change |
+|---|---|
+| `core/prompts.py` `build_composition_prompt` | The research block's heading is now "Researched places from web search" (it was "Grounded discovery research", which the model echoed). It says that a `grounding_source` names a source a reader can check, never "discovery research", "the research" or "research notes", and does not repeat the reason. A visitor centre, museum or tour about the author is `historical`, never `literal`. Books and films both get this. |
+| `core/guardrails/author_site_labels.py` | `cap_literal_on_author_sites` (book journeys, in `_finalize` before the grounding guard): a `literal` stop whose name matches an `author_sites` entry or a landmark labeled `experience`, and no `in_book` or `model` landmark, becomes `historical`. The author's own name is ignored when matching. |
+
+The site also hides a source line that names our research or repeats a line the card shows, and labels a `historical` hook "Behind the book" (storyland-web).
+
+Cache: this is the composer's user prompt, not a `vN.json`. The compose cache key hashes the prompt, so compose entries re-key on their own. The discovery cache is unchanged.
+
+---
+
 ## screen_v2 — 2026-12-09 (films and series only)
 
 **Why:** *The Great Gatsby* (2013, Baz Luhrmann) is set in New York and was filmed in Sydney. On Olga's local stack the New York journey came back with three stops and no `screen_claim`; the ADR #46 check dropped all three, and the page said "We couldn't map locations for this book. Try another title or check the spelling." The base composer text films use (v8's) says "Default to vibe", and Step 6 allowed only `set_here` with strong evidence or `filmed_here` with a scene, so a story place the model was unsure of had no honest label and came back unclaimed.

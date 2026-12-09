@@ -119,9 +119,17 @@ def build_composition_prompt(
     del preferences
     if grounded:
         sections.append(
-            "Grounded discovery research — prefer these real, researched "
-            "places (within the selected regions) when composing stops, and "
-            "label match_type/grounding_source from this evidence:\n"
+            "Researched places from web search — prefer these real places "
+            "(within the selected regions) when composing stops, and label "
+            "match_type/grounding_source from this evidence. A "
+            "grounding_source names where the fact comes from, in words a "
+            "reader can check: a chapter or passage, the author's letters or "
+            "notebooks, a museum's or a tour's own site, a named article. "
+            "Never write \"discovery research\", \"the research\" or "
+            "\"research notes\" (readers never see our research), and do not "
+            "repeat the stop's reason in it. A visitor centre, museum or tour "
+            "about the author is \"historical\", never \"literal\":"
+            " the book does not name it.\n"
             f"{json.dumps(grounded)}\n"
         )
     sections.append(
