@@ -87,7 +87,7 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 - **Book Context Agent** - Researches setting, themes, and time period
 - **Discovery Agents** - Parallel search for cities, landmarks, and author sites. Since prompt v8 the landmark researcher looks for every real place the book names or that a source documents as a model for one, each with its address and scene, and allows a mood-only place only for a city with fewer than 3 scene-backed places (labeled `mood_only`)
 - **Region Analyzer** - Groups cities by geographic proximity using LLM world knowledge
-- **Trip Composer** - Creates personalized itinerary based on user preferences. Since prompt v9 it keeps every `in_book` and `model` place in a selected city (adding days at the reader's pace instead of capping a city at 3–7 stops), ranks author sites next, experiences after and `mood_only` places last, and each stop's reason names its scene or character
+- **Trip Composer** - Creates personalized itinerary based on user preferences. Since prompt v9 it keeps every `in_book` and `model` place in a selected city (adding days at the reader's pace instead of capping a city at 3–7 stops), ranks author sites next, experiences after and `mood_only` places last, and each stop's reason names its scene or character. A code step (`core/route_backfill.py`) then puts back any `in_book`/`model` place of a route city that the composer still left out (`source: "backfilled"`), built from the discovery record
 - **Reader preferences** - `user:preferences` from session state go straight into the composer prompt (`core/prompts.py`); the separate reader-profile agent was removed in MYS-436
 - **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30). Wikidata (`core/wikidata.py`, P840 "narrative location") is a second source behind a `variant` switch: `search` (production), `wikidata`, `both`; Wikidata candidates carry their work and place QIDs (ADR #42); an eval run can reach Wikidata over HTTP (default) or the Wikidata MCP server (`run_place_to_book_eval.py --transport http|mcp`, ADR #43)
 - **Local Atmosphere Pipeline** - Single-phase researcher → formatter that finds nearby places (within ~80 km of the user) whose mood and aesthetic evoke the book, for readers who can't travel to the actual setting
@@ -339,6 +339,7 @@ storyland-ai/
 │   ├── run_harness.py   # Shared ADK runner scaffold (event pump, timeout/error policy)
 │   ├── place_to_book.py # PlaceToBookResolver (place→book reverse routing)
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, place→book stores)
+│   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   └── session_state.py # Typed session-state accessor
 │
 ├── api/                 # FastAPI SSE streaming API

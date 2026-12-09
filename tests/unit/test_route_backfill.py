@@ -70,6 +70,18 @@ def test_a_missing_in_book_place_is_added_from_the_discovery_record():
     ComposerEnvelope.model_validate({"itinerary": out, "suggestions": []})
 
 
+@pytest.mark.parametrize("connection, hook", [
+    ("Victor Hugo places the street urchin Gavroche living inside the colossal, hollow plaster model of the Elephant of the Bastille.", None),
+    ("Rezia tries to distract Septimus from his hallucinations in the park, while Peter Walsh also walks here and falls asleep.",
+     "Rezia tries to distract Septimus from his hallucinations in the park."),
+    ("Leopold Bloom eats dinner and writes a letter while listening to music in the hotel dining saloon in the eleventh episode.", None),
+])
+def test_the_hook_is_cut_only_at_a_clause_break(connection, hook):
+    landmarks = {"landmarks": [_lm("El Xampanyet", connection=connection)]}
+    out, _ = backfill_book_places(_itinerary([_stop("Plaça Reial")]), landmarks)
+    assert out["cities"][0]["stops"][-1]["book_hook"] == hook
+
+
 def test_a_model_place_is_added_as_historical_with_a_short_hook():
     landmarks = {"landmarks": [_lm(
         "Casa Roviralta", kind="model",

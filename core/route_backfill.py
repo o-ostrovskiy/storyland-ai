@@ -79,6 +79,9 @@ _GENERIC = frozenset(
 )
 _PARENS = re.compile(r"\(([^)]*)\)")
 _SPLIT_ALIASES = re.compile(r"\s+/\s+|;|\s+[–—-]\s+|,")
+_CLAUSE_BREAK = re.compile(
+    r";\s|\s[–—]\s|,\s(?=(?:where|while|when|before|after|and then|then|as|until|which|who|unable)\b)"
+)
 
 
 def _fold(text: object) -> str:
@@ -171,17 +174,18 @@ def _same_city(a: object, b: object) -> bool:
 def _hook_from(connection: str) -> Optional[str]:
     """A short "In the book" line from the connection sentence, or None.
 
-    The whole sentence when it is 12 words or fewer; otherwise its first clause
-    (before a comma, semicolon or dash) when that clause has 3-12 words. Never a
-    sentence cut mid-clause.
+    The whole sentence when it is 12 words or fewer; otherwise the part before
+    a clause that starts with a joining word (", where", ", while", "; ") when
+    that part has 3-12 words. A bare comma is never a cut point: "inside the
+    colossal, hollow plaster model" would become "inside the colossal."
     """
     text = connection.strip()
     if not text:
         return None
     if len(text.split()) <= 12:
         return text
-    head = re.split(r",\s|;\s|\s[–—-]\s", text, maxsplit=1)[0].strip().rstrip(".")
-    if 3 <= len(head.split()) <= 12:
+    head = _CLAUSE_BREAK.split(text, maxsplit=1)[0].strip().rstrip(".")
+    if head != text.rstrip(".") and 3 <= len(head.split()) <= 12:
         return head + "."
     return None
 
