@@ -264,6 +264,8 @@ def backfill_book_places(
         city = next((c for c in cities if _same_city(landmark.get("city"), c.get("name"))), None)
         if city is None:
             continue  # its city is not on this route (another region, or no city)
+        if names_match(name, city.get("name")) or _same_city(name, city.get("name")):
+            continue  # the "place" is the town itself ("Mariánské Lázně" in Marianske Lazne)
         on_route = (
             s.get("name") for c in cities for s in c.get("stops") or [] if isinstance(s, dict)
         )

@@ -96,6 +96,12 @@ def test_a_place_in_a_city_not_on_the_route_is_not_added():
     assert count == 0
 
 
+def test_a_landmark_that_is_the_town_itself_is_not_added():
+    landmarks = {"landmarks": [_lm("Mariánské Lázně", city="Marianske Lazne")]}
+    _, count = backfill_book_places(_itinerary([_stop("The Colonnade")], city="Marianske Lazne"), landmarks)
+    assert count == 0
+
+
 def test_a_landmark_city_with_a_country_matches_the_route_city():
     landmarks = {"landmarks": [_lm("El Xampanyet", city="Barcelona, Spain")]}
     _, count = backfill_book_places(_itinerary([_stop("Plaça Reial")]), landmarks)
