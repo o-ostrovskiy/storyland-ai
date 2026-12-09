@@ -1360,7 +1360,7 @@ A film or series journey makes a claim a book journey never does: "the story is 
 
 ### Decision
 - `models/screen.py::ScreenContext` holds the three separate answers: `story_locations`, `filming_locations`, `source_work` (a book or nothing) and `is_fictional_world`. An invented world has no story locations, enforced by the model.
-- `core/guardrails/screen_claims.py`, applied in `core/extraction.py` before any `ItineraryReady`/expansion event leaves: on a film or series journey, a `set_here` stop becomes `filmed_here` + `vibe` unless it is labelled `literal`/`historical` **and** has a `grounding_source` (a `vibe`/`thematic`/missing label is no evidence for a setting) (the weaker claim, the book path's "choose the weaker claim when unsure" rule). A `set_here` stop whose cited evidence the book-path downgrade (`downgrade_ungrounded_match_types`) rejects is demoted the same way. Stops are never dropped or upgraded; `filming_scene` is kept.
+- `core/guardrails/screen_claims.py`, applied in `core/extraction.py` before any `ItineraryReady`/expansion event leaves: on a film or series journey, a `set_here` stop becomes `filmed_here` + `vibe` unless it is labelled `literal`/`historical` **and** has a `grounding_source` (a `vibe`/`thematic`/missing label is no evidence for a setting) (the weaker claim, the book path's "choose the weaker claim when unsure" rule). A `set_here` stop whose cited evidence the book-path downgrade (`downgrade_ungrounded_match_types`) rejects is demoted the same way. Stops are never upgraded; `filming_scene` is kept. (Since ADR #46 a `filmed_here` stop without a `filming_scene` is dropped, a demoted one included.)
 - Book journeys are untouched; their screen claims are still nulled by `clear_screen_claims_unless_screen_work`.
 
 ### Trade-offs
@@ -1394,7 +1394,7 @@ The site draws a world line on a screen journey ("Westeros is fictional ..."). T
 ADR #31 left `agents/work_prompts.py::for_kind` as a seam that returned the book prompts for every kind. A film or series needs different instructions (story locations vs filming locations, creator sites instead of author sites, a composer that writes `screen_claim` on every stop) but the same graph: the screen path must add no agents and must not move a book journey by a byte (storyland-ai-private#67 Part 2).
 
 ### Decision
-- `agents/prompts/screen_v1.json` is an overlay, not a full prompt version: `replace` swaps five instructions (context researcher + formatter, city, landmark and creator researchers), `append` adds a "Step 6" claim section to the book `trip_composer`. `for_kind("film"|"series")` applies it to `load_prompts(CURRENT_PROMPT_VERSION)`; `for_kind("book")` returns the loaded set itself. An overlay naming an unknown agent raises.
+- `agents/prompts/screen_v1.json` is an overlay, not a full prompt version: `replace` swaps six instructions (context researcher + formatter, city, landmark and creator researchers, and the landmark formatter, pinned to v7's since prompt v8: the v8 book formatter's `in_book`/`model` labels and `mood_only` ordering do not fit the screen researcher's filmed-here / set-here places, ai#337), `append` adds a "Step 6" claim section to the book `trip_composer`. `for_kind("film"|"series")` applies it to `load_prompts(CURRENT_PROMPT_VERSION)`; `for_kind("book")` returns the loaded set itself. An overlay naming an unknown agent raises.
 - The discovery and composition workflows take `work_kind` (the executor passes the journey's kind) and pick `for_kind(work_kind)`. For a screen kind the context formatter's schema is `models/screen.py::ScreenResearch` (ScreenContext without `source_work`, plus `time_period`), still written to `state["book_context"]`, which the composer and the recommender read as a plain dict. The model has no field in which to invent a source book: that comes from the backend (Story 6).
 - The overlay is NOT in `core/cache_version.py::_PROMPT_MODULES`: that fingerprint is global, and hashing a film-only file there would cold-start every cached book. A screen journey's discovery key carries `|screen=<screen_prompt_hash()>` after `|kind=`, so an overlay edit re-keys films only; a book key is unchanged (pinned).
 
@@ -1579,6 +1579,65 @@ Every agent in the discovery graph is told the title and the author. The formatt
 - This PR flips the discovery and compose cache namespaces once (new prompt text), so the first requests after the ship are cold.
 - Fingerprinting the factory modules also flips the namespace on an unrelated edit to them. The orchestrator stays out because it builds the other flows too.
 - Prompt text can't guarantee the model drops a same-title place. The live check (Holan's book returns no Tokyo or Waseda region) is a paid run and waits for Olga.
+
+## 46. A Film or Series Journey Never Stands on Its Creator's Biography (2026-12-06)
+
+### Context
+storyland-ai-private#106. On staging, an original film with no source book (*The Altruist*, Kristoffer Borgli, 2026) got a Day 1 in "Sarpsborg, Norway, the birthplace of Kristoffer Borgli", with a woods stop tagged "Filmed here" and "vibe" and a reason about the director's early life. Nothing in it was a filming location. The cause was the screen overlay itself (ADR #36): the city researcher searched "[creator name] hometown", the creator researcher was a "creator biography specialist" that looked for the birthplace, and the composer's Step 6 told it to label creator sites "filmed_here". With few real filming places, the biography places were all discovery had. The Movies epic's rule is that "filmed here", "story set here" and "book set here" are never conflated.
+
+### Decision
+- **Prompts** (`agents/prompts/screen_v1.json`): no researcher searches the creator's life; the creator researcher now looks only for studios and studio tours where scenes of this work were shot, and says an empty list is normal. The composer must name the scene of every `filmed_here` stop and never builds a stop, city or day from the creator's life. The region analyzer gets an appended rule: only filming or story cities, an empty region list when none qualifies.
+- **Regions** (`core/guardrails/screen_regions.py`, called in `discover()` before the empty-discovery guard and the cache write): a film or series region is kept only if one of its cities, its `primary_locality` or its `admin_area` appears in the context research's `story_locations` or `filming_locations` (whole words, accents and case folded), or a bare-country entry names its country. With no evidence, every region goes and discovery ends as the usual `NoRegions`. The filtered analysis is written to session state with `append_event`, so `compose()` cannot select a dropped region.
+- **Stops** (`core/guardrails/screen_claims.py::drop_filmed_here_without_filming_scene`, in `_finalize` and the expansion path): a `filmed_here` stop with a blank `filming_scene` is dropped, after the ADR #34 demotions, so a demoted `set_here` that cannot name a scene goes too. A city this check empties goes with it.
+- Books are untouched by all three.
+
+### Why evidence checks and not a biography detector
+Biography shows up as free text ("grew up near", "early life", "hometown") in any phrasing, so a keyword list would both miss cases and catch honest ones. The research lists and `filming_scene` are typed fields the model fills only from its sources. A region either touches the work's own places or it does not, and a "Filmed here" stop either names its scene or it does not.
+
+### Trade-offs
+- A film whose context research came back with empty lists now ends as `NoRegions` even if the city researcher found real filming cities. The empty state is honest; a wrong "Filmed here" is not. The live `screen_v1` run will show whether this costs real titles.
+- The research lists are themselves model output. If the context formatter lists the creator's birthplace as a filming location, this check cannot tell; the prompts are the defence there.
+- "Book set here" (a source book author's house on a film journey) has no claim value yet, so such stops are no longer offered: they used to be mislabelled "Filmed here".
+- The overlay edit re-keys film discovery in the cache (ADR #36); books keep their keys.
+
+### Update (2026-12-07, review of #336)
+- **The unclaimed kind is now dropped on screen journeys.** A composed stop whose `screen_claim` is neither `filmed_here` nor `set_here` (the schema default is `None`) is dropped by `drop_unclaimed_screen_stops`, right after the `filmed_here` check, and a city it empties goes with it. Before this, a biography stop that the composer left unclaimed survived both checks. Expansions are exempt: the expansion formatter writes no claim, so every "Add restaurants" place arrives unclaimed, and dropping them would empty every expansion on a film journey. An unclaimed expansion place stays and draws no kind pill; a `filmed_here` expansion place without a scene is still dropped.
+- **Chips follow the dropped cities.** `_finalize` takes its "cities before" snapshot before both screen drops, so a chip that names a city they emptied ("Add restaurants in Sarpsborg") is removed instead of filing its places under `cities[0]` (MYS-660).
+- **An emptied compose ends as `NoRegions`.** When the screen drops leave a film or series compose with no city, `compose()` emits discovery's `NoRegions` error (same reader-facing words, `phase=COMPOSITION`) instead of an `ItineraryReady` with no days whose summary could still narrate the dropped city.
+- **Country-only evidence compares resolved countries.** A bare-country evidence entry and a region city's country are both passed through `models.place_key.resolve_country_name`, so "United Kingdom" keeps a region whose city says "UK".
+
+## 47. Place Discovery Asks for Every Scene-Backed Place, Not 3–5; Mood-Only Places Are Gated (2026-12-07)
+
+### Context
+storyland-ai-private#107. For well-known novels, Google AI Mode listed 8–11 real places, each tied to a scene; we listed 4–5, some of them mood-only filler ("St. Petersburg architectural ensemble", "Alexander Gardens represent the past"). `landmark_researcher` asked for "at least 3-5 landmarks across the cities" (3–5 for all cities together) and allowed "atmospheric locations", and the model treated the floor as the target.
+
+### Decision
+Prompt v8 (`agents/prompts/v8.json`, v7 + the two landmark agents). The researcher asks for every real, visitable place that the book names (IN_BOOK) or that a source documents as the model for a place in it (MODEL), each with an address, the specific scene or character, and the source. It must run several searches, including in the book's original language and for walking-tour and "real places in" pages. A mood-only place is allowed only for a city with fewer than 3 scene-backed places and is labeled `mood_only`; the formatter lists it last, so the composer can rank it last (ai-private#108). `LandmarkInfo` gains an optional `address`. Nothing in code caps the list: `build_composition_prompt` passes the whole landmark payload to the composer.
+
+### Trade-offs
+- Measured on four books (see `evaluation/PROMPT_CHANGELOG.md` v8): scene-backed places went from 2–6 to 4–11 per run, filler from 0–3 to 0, and mean discovery time from 13.1 s to 14.2 s.
+- The labels are the model's own claim. A wrong `in_book` is still possible; the composer's `match_type` grounding guard is unchanged.
+- The prompt bump flips the discovery cache namespace once, so the first requests after the ship are cold.
+
+## 48. The Route Composer Keeps Every Scene-Backed Place and Ranks Mood-Only Stops Last (2026-12-08)
+
+### Context
+storyland-ai-private#108. After prompt v8 (ADR 47), discovery found more scene-backed places, but the composer still dropped some of them: on v7 The Shadow of the Wind's discovery found 8 of 16 gold places and the route kept 5. `trip_composer` capped each city at "3-7 stops", did not use the landmark labels, and invited "general atmospheric locations" when data was thin.
+
+### Decision
+Prompt v9 (`agents/prompts/v9.json`, v8 + `trip_composer` only). The composer ranks stops by the v8 labels: `in_book`/`model` first (every one in a selected city is kept), author sites next, `experience` (and scenic or route stops) after, `mood_only` last, and only for a city with fewer than 3 better stops. A city gets more days at the reader's pace, up to `CityPlan.days_suggested`'s maximum of 7, instead of losing places, so the pace sets stops per day, not the number of places. Each `reason` names the scene or character; mood wording is allowed only on a `mood_only` stop. Nothing in code cuts stops: `composer_truncation.py` only detects a cut-off envelope (the output ceiling is 65,536 tokens), and the post-compose passes in `core/extraction.py` relabel or re-file stops but never drop one for count (pinned by `test_no_code_caps_a_city_at_seven_stops`). Films and series keep v8's composer text through the screen overlay, because their landmark formatter does not write these labels.
+
+### Trade-offs
+- Measured as an A/B on the composer alone over the 17 books of `place_recall_v1` (`evaluation/PROMPT_CHANGELOG.md` v9): route recall (in book) rose 6 points in both runs, and places lost in compose fell from 23–25 to 16. The judged filler rate halved (21% to 11%).
+- Longer trips: a book with many places in one city now gets more stops there. Compose output grows a little (compose cost across the 17 books rose by about 6%, from $0.120 to $0.128).
+- The ranking alone was not enough: flash-lite ignored "keep every place" and stopped at 4–9 stops per city (card #110's breakdown: 25 of 26 lost in-book places were dropped by the composer from cities it was composing). So the rule is also enforced in code; see the addendum below.
+
+### Addendum (2026-12-08): the route backfill
+`core/route_backfill.py` runs first in `extract_itinerary_from_response._finalize`, after compose and before the grounding guard. Each discovery landmark labeled `in_book` or `model` whose city is a route city, and that no stop on the route already names, is appended to that city. The stop is built only from the discovery record: name and address, `reason` = the connection line, `book_hook` = that line when it is 12 words or fewer (or its first clause before a joining word), `match_type` `literal` for `in_book` and `historical` for `model`, and `source` `"backfilled"` (a new `CityStop.source` value; the site shows it like a composed stop). The city's `days_suggested` then grows to fit the reader's pace (3/4/5 stops a day for relaxed/moderate/fast-paced), capped at 7, and never shrinks. Nothing is removed or reordered. Each run logs `route_book_places_backfilled` with per-city counts.
+
+Matching is tolerant, so a place the composer kept under another spelling is not added twice. It compares names and their aliases only, never addresses: bracketed parts and parts around "/", ";", a spaced dash or a comma count as aliases, accents are folded, and near spellings match. Generic place words ("Santa", "Street", "House", "Site", "Maison") and the author's name are ignored, and the shorter name's remaining words must all appear in the other. Ties go to "already there": a missed backfill is the old behavior, while a duplicate stop would be a visible defect. A landmark that is the town itself is skipped. The backfill is skipped for films and series (their landmarks carry no book labels) and when the landmark researcher never searched (an unverified payload).
+
+Measured on the 17 books of `place_recall_v1`, research on `gemini-3.8-flash` (thinking low, PR #341), with one compose per region scored without and with the backfill: route recall (in book) rose from 59% to 74%, equal to discovery recall, and in-book places lost in compose fell from 33 to 11 (the rest are in regions the eval does not compose). The backfill added 44 stops to 9 cities and took under 1 ms per route.
 
 ## Summary: Key Architectural Patterns
 

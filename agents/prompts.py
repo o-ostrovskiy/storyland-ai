@@ -9,7 +9,7 @@ Usage:
     from agents.prompts import load_prompts
 
     prompts = load_prompts("v3")          # explicit version
-    prompts = load_prompts()              # default (v3)
+    prompts = load_prompts()              # default (CURRENT_PROMPT_VERSION)
 """
 
 import hashlib
@@ -42,7 +42,32 @@ from pathlib import Path
 # highlights; all optional on the models). Only trip_composer changed. The bump
 # also moves the place2book cache key to place2book:v1:v7:…, a flush of that
 # cache that this change does not itself need.
-CURRENT_PROMPT_VERSION = "v7"
+# v8 (2026-12-07, storyland-ai-private#107): v7 + scene-level place discovery.
+# landmark_researcher asks for every real, visitable place named in the book or
+# documented as a model for one (address + scene or character), after several
+# searches including the original language and walking-tour pages, and drops
+# the "3-5 landmarks across the cities" goal. Mood-only places only for a city
+# with fewer than 3 scene-backed ones, labeled mood_only. landmark_formatter
+# keeps every sourced place and fills the new LandmarkInfo.address. Only those
+# two agents changed. The discovery cache flips on its own (this source and the
+# v8.json content are both in the fingerprint); the bump also moves the
+# place2book key to place2book:v1:v8:…, a flush this change does not need.
+# v9 (2026-12-08, storyland-ai-private#108): v8 + the trip composer keeps the
+# book's places. Stops rank in_book/model first, author sites next, experience
+# after, mood_only last; a city keeps every in_book and model place and gets
+# more days at the reader's pace (up to CityPlan's 7) instead of the "3-7 stops"
+# cap; each reason names its scene or character, and a "reflects the themes"
+# reason is allowed only for a mood_only stop. Only trip_composer changed.
+# Films and series keep v8's composer text (screen_v1.json pins it). The
+# discovery cache flips on its own (fingerprint); the place2book key moves to
+# place2book:v1:v9:…, a flush this change does not need.
+# v10 (Olga, 2026-12-08; written as v8 in ai PR #343): v9 + trip_composer and
+# local_atmosphere_formatter no longer read or mention budget, pace, mood or
+# travel style (preferences are parked; see preferences_block), and both ban
+# stock brochure phrases. Days come from the stop count (about 3-4 a day), and a
+# city still keeps every in_book and model place (more days, up to 7). Moves
+# place2book:v1:v10:…, another flush that this change does not itself need.
+CURRENT_PROMPT_VERSION = "v10"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -155,15 +180,15 @@ def preferences_block(preferences: dict | None) -> str:
     preferences were supplied — the instruction is byte-identical to the
     no-preferences build. Lives in this cache-fingerprinted module for the
     same reason as book_facts_block.
-    """
-    if not preferences:
-        return ""
-    import json
 
-    return (
-        "\n\nREADER PREFERENCES — honor these when choosing places and "
-        "pacing:\n" + json.dumps(preferences)
-    )
+    Parked (Olga, 2026-12-08): reader preferences (budget, pace, mood, travel
+    style) are NOT sent to the model for now. The model echoed them back as
+    stock lines ("moderate pace", "moderate budget"), and the site does not
+    let readers set them. The API still accepts the field, so no client
+    breaks; this block is always empty until preferences come back.
+    """
+    del preferences  # parked: accepted by the API, never put in a prompt
+    return ""
 
 
 def prompt_content_hash(version: str = CURRENT_PROMPT_VERSION) -> str:

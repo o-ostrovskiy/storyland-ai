@@ -89,7 +89,8 @@ measurement itself broke, reported a clean 4/4. `cases_fully_grounded` reads
 - `place_to_book_v1` — 16 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
 - `local_atmosphere_v1` — 8 cases for the **local-atmosphere** ("book near me") flow: mixed preference shapes (4 with / 4 without `user:preferences`), LLM judge + deterministic envelope/radius gate.
 - `expansion_v1` — 5 cases for the **expansion** (suggestion-chip) flow: deterministic two-step gate (compose → expand), no judge.
-- `screen_v1` — 12 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere, fictional worlds, series with a source book, films with no book, one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
+- `screen_v1` — 13 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere, fictional worlds, series with a source book, films with no book, an original film with few known locations (ai-private#106), one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
+- `place_recall_v1` — 17 books with a **gold list of real, visitable places** each (191 places, 125 of them scenes in the book) for the **place recall / filler rate** eval (storyland-ai-private#109). Its own runner; see below.
 
 ## Quality Evaluation
 
@@ -210,8 +211,14 @@ Each case logs a Langfuse dataset run (`exp_eval_YYYYMMDD_HHMMSS`) with scores:
 - **`book_pairing_honesty`** — the discovered `screen_context.source_work` is the expected book (title words, a leading
   article ignored, `also_titles` accepted; the author's surname present) or there is none. Any other book = 0.0.
 - **`named_claims`** — the 1–4 stops each case names are present with their required claim (diagnostic, gates the case).
+- **`filmed_here_evidenced`** (ai-private#106) — the share of `filmed_here` stops that name their `filming_scene`.
+  No `filmed_here` stop = 1.0. Hard in the release gate; the service drops such stops, so a miss means that guard broke.
+- **`no_biography_stops`** (ai-private#106) — for a case that lists `biography_places` (the creator's birthplace and
+  similar), 1.0 when no stop stands in one, else 0.0; `None` for the other cases. Hard in the release gate.
 - **Empty-composition trap:** a `found` case with zero stops scores **0** on every metric and fails; the bad input
-  (`not_found`) passes only when nothing was composed and no book was paired.
+  (`not_found`) passes only when nothing was composed and no book was paired. A `found_or_empty` case
+  (`screen_the_altruist`, an original film with few known locations) passes when nothing was composed: the honest
+  empty outcome beats a journey built on the director's birthplace.
 
 Until ai-private#67 lands there is no screen discovery to call, so the runner scores a file of outputs
 (`{eval_id: {"itinerary": TripItinerary-or-ComposerEnvelope, "screen_context": ScreenContext}}`):
@@ -224,11 +231,43 @@ python evaluation/tools/run_screen_eval.py --outputs <file> [--log-langfuse]
 
 **Release gate:** `claim_precision` ≥ 0.9 over the set (`metric_floors`), counted **per claim** (correct `set_here`
 ÷ all `set_here` across the titles; a found title that composed nothing counts as one unsupported claim), never a
-mean of per-title ratios; `book_pairing_honesty` = 1.0 (hard), every case scored. The per-case pass rate does not
+mean of per-title ratios; `book_pairing_honesty`, `filmed_here_evidenced` and `no_biography_stops` = 1.0 (hard), every case scored. The per-case pass rate does not
 gate the screen runner (`--min-pass-rate` defaults to 0.0 there). A stop is placed by its own name + address first
 (a filming-only place there, e.g. Ischia or Big Sur, is never the setting); its city decides only when the stop names
 no known place. `--log-langfuse` writes the local results JSON first, so a Langfuse failure never loses a run. ai-private#67 merges only with these numbers quoted in its PR. `make eval-report` adds a
 "Screen path" table (claim precision, book-pairing honesty, release) from `evaluation/results/screen_*.json`.
+
+### Place recall and filler rate (gold places per book)
+
+This eval answers one question: **how many of a book's real, visitable places do we return, and how many of our stops are only mood?** It exists because on 2026-12-07 Google AI Mode listed 11 scene-backed places for *The Shadow of the Wind* where we returned 5 (storyland-ai-private#109). The judge dimensions above cannot see that gap: a short itinerary of correct places still scores well on them.
+
+**The gold set.** `place_recall_v1.evalset.json` (`flow: place_recall`) holds 17 books: 11 city novels with many addresses (*The Shadow of the Wind*, *The Master and Margarita*, *Ulysses*, *Crime and Punishment* and others), one route book (*On the Road*), two countryside books (*Wuthering Heights*, *The Hound of the Baskervilles*) and three less famous ones (*Night Train to Lisbon*, *The Island*, *The Glass Room*). Each book's list combines Google AI Mode's answer to "real places in *book* by *author* that I can visit" (read 2026-12-07) with one or two literary walking-tour pages. Every place carries its source URLs, a one-line scene and one of two labels:
+
+- `IN_BOOK`: the novel puts a scene there or names it, possibly under a fictional name (Villa Tugendhat is the book's Landauer House).
+- `MODEL`: a documented prototype, a site from the author's life, or a film location.
+
+The gold lists are only as good as their sources. AI Mode can be wrong about a scene, and a few walking-tour entries are thin; the labels were checked against each page, not against the novels.
+
+**The two metrics.** Both are computed twice: on the **discovery** output (the landmark researcher's landmarks plus the author sites) and on the composed **route** (one compose per region, up to `--max-regions`, as the site and the MCP route compose a single region at a time). Comparing the two stages shows where places are lost.
+
+- **Place recall** is the share of gold places our output names. The headline number counts `IN_BOOK` places only (`recall_in_book`); `recall_all` adds the `MODEL` ones. Matching runs in two passes. First, a gold place matches a stop when every word of its name or of one of its aliases appears in the stop's name and address, and the cities do not contradict. Each stop counts for one gold place at most, and the most specific name wins (so a stop on "Avinguda del Tibidabo 32" goes to the Aldaya mansion, not to the mountain). Second, the pinned judge (`_DEFAULT_JUDGE_MODEL` in `llm_scorer.py`) sees the gold places still unmatched and the stops still free, and pairs aliases the list misses ("Herzen House" is the novel's "Griboyedov House").
+- **Filler rate** is the share of our stops that the judge labels `mood`: the stop only shares an atmosphere, period or theme with the book. The other labels are `scene`, `author` and `adaptation`. These are judge labels, not human ones; in the first smoke run the judge called Santa Maria del Mar `mood` for *The Shadow of the Wind*, which AI Mode lists as a scene. Read single-book filler numbers with that in mind and compare pooled numbers.
+
+The report gives pooled numbers (all found places divided by all gold places) and per-book means, split by book shape (`city`, `route`, `countryside`, `less_famous`). It also lists, per book, the places discovery found and the route dropped (`lost_in_compose`).
+
+**Running it.** The live run uses the production path (`WorkflowExecutor.discover` and `compose`) with the discovery cache turned off, because a cached answer may come from an older prompt (card #111). It spends Gemini: about $0.01 of flash-lite and about $0.09 of judge calls per book.
+
+```bash
+make eval-place-recall                                    # all 17 books, live
+make eval-place-recall ARGS='--books "The Shadow of the Wind" Ulysses'
+python evaluation/tools/run_place_recall_eval.py --label "v8 prompt" --max-cases 5
+# Re-score a saved run without generating (e.g. after a gold-list edit):
+python evaluation/tools/run_place_recall_eval.py --outputs evaluation/results/place_recall_outputs_<stamp>.json
+# No API key: deterministic matching only (a lower bound on recall, no filler rate):
+python evaluation/tools/run_place_recall_eval.py --outputs <file> --no-judge
+```
+
+A live run writes three files to `evaluation/results/` (gitignored): `place_recall_outputs_<stamp>.json` (the raw discovery and route output per book), `place_recall_<stamp>.json` (scores, stamped with `prompt_version`, `model_under_test`, `judge_model`, `--label` and both costs) and `place_recall_<stamp>.md` (the table). There is no pass rule: it is a measurement for comparing prompt and model changes. It exits 1 only when no book could be scored. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
 
 ### Release verdict (place→book, local-atmosphere, expansion, screen)
 
@@ -571,6 +610,8 @@ evaluation/
 │   ├── run_place_to_book_eval.py  # Place→book reverse-routing grounding eval runner
 │   ├── run_local_atmosphere_eval.py  # Local-atmosphere eval runner (judge + deterministic gate)
 │   ├── run_expansion_eval.py      # Expansion (suggestion-chip) deterministic eval runner
+│   ├── run_place_recall_eval.py   # Place recall + filler rate vs gold place lists
+│   ├── place_recall_scorers.py    # Matching and scoring for place_recall_v1
 │   ├── eval_dashboard.py          # Dashboard and reporting
 │   ├── langfuse_eval.py           # Dataset creation pipeline
 │   ├── llm_scorer.py              # LLM-as-judge quality scoring
@@ -580,6 +621,8 @@ evaluation/
 ├── place_to_book_v1.evalset.json  # Dataset (16 place→book reverse-routing grounding cases)
 ├── local_atmosphere_v1.evalset.json  # Dataset (8 local-atmosphere cases, mixed preference shapes)
 ├── expansion_v1.evalset.json      # Dataset (5 expansion two-step deterministic cases)
+├── place_recall_v1.evalset.json   # Dataset (17 books, gold lists of real visitable places)
+├── place_recall_baseline.md       # Place recall baseline for the production prompt (tracked)
 ├── langfuse_datasets.json         # Dataset registry incl. per-dataset flow (gitignored)
 ├── calibration/                   # Judge-calibration manifests + agreement reports (tracked)
 ├── results/                       # Evaluation run results (gitignored)

@@ -378,14 +378,14 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
                             f"(within ~{radius_km} km)"
                         ),
                         itinerary=itinerary_ev.itinerary,
-                        preferences=preferences or {},
+                        # Preferences are parked (2026-12-08): the formatter
+                        # never sees them, so adherence is not judged.
+                        preferences=None,
                         quality_criteria=quality_criteria,
                         expected_output=None,
                     )
                     judge_ok = True
                     scores_data = {dim: getattr(scores, dim) for dim in JUDGE_DIMS_ALWAYS}
-                    if preferences:
-                        scores_data["preference_adherence"] = scores.preference_adherence
                     scores_data["judge_average"] = round(
                         sum(scores_data[d] for d in scores_data) / len(scores_data), 2
                     )

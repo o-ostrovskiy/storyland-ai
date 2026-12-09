@@ -17,7 +17,7 @@ from agents.orchestrator import (
     create_book_to_place_composition_workflow,
     create_book_to_place_discovery_workflow,
 )
-from agents.prompts import AgentPrompts, load_prompts
+from agents.prompts import AgentPrompts, _inject_clarity_rules, _inject_tone_guardrail, load_prompts
 from agents.work_prompts import _SCREEN_OVERLAY, for_kind, is_screen_kind, screen_prompt_hash
 from models.book import BookContext
 from models.screen import ScreenContext, ScreenResearch
@@ -53,11 +53,20 @@ class TestForKind:
     def test_replaced_agents_carry_the_overlay_text(self, kind):
         prompts = for_kind(kind)
         for name, text in OVERLAY["replace"].items():
-            assert getattr(prompts, name) == text
+            # load_prompts' reader rules are added to a replaced instruction too
+            # (today: the landmark formatter's clarity rules, ai#337).
+            expected = _inject_clarity_rules(_inject_tone_guardrail({name: text}))[name]
+            # An agent both replaced and appended to (the composer since prompt
+            # v9) gets the append after the replaced text.
+            expected += OVERLAY["append"].get(name, "")
+            assert getattr(prompts, name) == expected
 
     @pytest.mark.parametrize("kind", SCREEN)
-    def test_the_composer_keeps_the_book_text_and_adds_the_screen_rules(self, kind):
-        book = load_prompts().trip_composer
+    def test_the_composer_keeps_the_v8_book_text_and_adds_the_screen_rules(self, kind):
+        # Prompt v9 (ai-private#108) changed the book composer to rank the v8
+        # book labels (in_book/model/mood_only), which a film's v7 landmark
+        # formatter never writes, so films keep v8's composer text.
+        book = load_prompts("v8").trip_composer
         screen = for_kind(kind).trip_composer
         assert screen == book + OVERLAY["append"]["trip_composer"]
         for rule in ('"filmed_here"', '"set_here"', "filming_scene", "fictional"):
@@ -182,7 +191,11 @@ class TestWorkflows:
         for name in ("city_researcher", "landmark_researcher", "author_researcher"):
             assert screen[name].instruction.endswith(OVERLAY["replace"][name])
             assert screen[name].instruction != book[name].instruction
-        assert screen["region_analyzer"].instruction == book["region_analyzer"].instruction
+        # ai-private#106: the region analyzer keeps the book text and adds the
+        # rule that a creator's biography city is no region of the work
+        assert screen["region_analyzer"].instruction == (
+            book["region_analyzer"].instruction + OVERLAY["append"]["region_analyzer"]
+        )
         assert screen["book_context_formatter"].output_schema is ScreenResearch
 
     def test_book_composition_is_the_v4_composer(self):
@@ -193,3 +206,22 @@ class TestWorkflows:
     def test_screen_composition_gets_the_claim_rules(self, kind):
         agents = _agents(create_book_to_place_composition_workflow(MODEL, work_kind=kind))
         assert agents["trip_composer"].instruction == for_kind(kind).trip_composer
+
+
+class TestNoCreatorBiography:
+    """ai-private#106: the screen path never asks for, or keeps, the creator's life."""
+
+    @pytest.mark.parametrize("name", ["city_researcher", "author_researcher"])
+    def test_no_researcher_searches_the_creators_hometown(self, name):
+        text = OVERLAY["replace"][name]
+        assert "hometown\"" not in text and "birthplace\"" not in text  # no such search query
+        assert "NEVER use the creator's life" in text
+
+    def test_the_composer_requires_a_scene_and_forbids_biography_stops(self):
+        text = OVERLAY["append"]["trip_composer"]
+        assert 'A "filmed_here" stop MUST name its scene in filming_scene' in text
+        assert "Never build a stop, a city or a day from the creator's life" in text
+        assert "creator sites" not in text.lower()
+
+    def test_the_region_analyzer_may_return_no_region(self):
+        assert "return an empty regions list" in OVERLAY["append"]["region_analyzer"]

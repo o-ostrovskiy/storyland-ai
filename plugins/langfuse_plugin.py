@@ -49,6 +49,12 @@ except ImportError:
 _GEMINI_PRICING: dict[str, tuple[float, float]] = {
     # (input_per_1m, output_per_1m)
     "gemini-3.1-flash-lite": (0.25, 1.50),
+    # Candidates for DISCOVERY_RESEARCH_MODEL_NAME (ai-private#110), read
+    # 2026-12-08. Pro is the <=200k-prompt tier ($4/$18 above it; our
+    # researcher prompts are far below 200k). 3.8 Flash rises to $1.50/$7.50
+    # on 2027-01-01: update this row then.
+    "gemini-3.1-pro": (2.00, 12.00),
+    "gemini-3.8-flash": (0.75, 3.75),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-2.0-flash": (0.10, 0.40),

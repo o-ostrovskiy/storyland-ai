@@ -15,6 +15,8 @@ from pydantic import ValidationError
 
 from common.logging import get_logger
 from core.reading_highlights import apply_reading_highlights, names_from_state
+from core.route_backfill import backfill_book_places
+from core.session_state import SessionStateKeys
 from core.guardrails import (
     sanitize_itinerary_explanations,
     sanitize_expansion_explanations,
@@ -24,6 +26,8 @@ from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     demote_set_here_that_lost_grounding,
     downgrade_unsupported_set_here_claims,
+    drop_filmed_here_without_filming_scene,
+    drop_unclaimed_screen_stops,
     strong_set_here_stops,
 )
 from models.book import BookRecommendationsResult
@@ -619,7 +623,7 @@ def _matches_city_as_standalone_word(
     action_prompt: str,
     other_city_names: Sequence[str] = (),
 ) -> bool:
-    """True if ``city_name`` appears in ``action_prompt`` as its own place
+    r"""True if ``city_name`` appears in ``action_prompt`` as its own place
     mention, not as the tail of a different, longer proper noun (MYS-401 —
     a plain substring check let a trip city named "York" match an
     action_prompt mentioning "New York", merging into the wrong city).
@@ -869,7 +873,7 @@ def clear_screen_claims_unless_screen_work(
 
 
 def extract_itinerary_from_response(
-    final_response, state_accessor
+    final_response, state_accessor, *, flow: str = "compose"
 ) -> Optional[Tuple[dict, list]]:
     """Two-phase extraction: session state first, then text fallback.
 
@@ -879,6 +883,11 @@ def extract_itinerary_from_response(
     Args:
         final_response: The final ADK event from runner.run_async()
         state_accessor: SessionStateAccessor wrapping session.state
+        flow: ``"compose"`` (default) or ``"local_atmosphere"``. A local outing
+            is exempt from ``drop_unclaimed_screen_stops``, as expansions are:
+            its formatter writes no ``screen_claim``, so on a film or series
+            every stop would arrive unclaimed and the outing would come back
+            empty (Eng Lead + Codex on ai#336).
 
     Returns:
         (itinerary_dict, suggestions_list) tuple or None
@@ -889,6 +898,23 @@ def extract_itinerary_from_response(
     evidence_disqualified = state_accessor.all_discovery_unverified
 
     def _finalize(itinerary_dict, suggestions):
+        # ai-private#108: put back the book's in_book/model places the composer
+        # left out of a route city. Before the grounding guard, so a backfilled
+        # stop is checked like any other; skipped for films and series (their
+        # landmarks carry no book labels) and for an unsearched landmark payload.
+        landmark_discovery = getattr(state_accessor, "landmark_discovery", None)
+        if (
+            landmark_discovery
+            and state_accessor.work_kind not in _SCREEN_WORK_KINDS
+            and SessionStateKeys.LANDMARK_DISCOVERY
+            not in (getattr(state_accessor, "unverified_discovery", None) or ())
+        ):
+            itinerary_dict, _ = backfill_book_places(
+                itinerary_dict,
+                landmark_discovery,
+                preferences=getattr(state_accessor, "user_preferences", None),
+                author=getattr(state_accessor, "author", "") or "",
+            )
         # ai-private#67: a screen journey's "set here" must carry its evidence.
         # Source-less strong set_here stops go first; those that cite evidence the
         # book-path downgrade then rejects follow it (see core/guardrails/screen_claims.py).
@@ -900,9 +926,21 @@ def extract_itinerary_from_response(
             itinerary_dict, grounding_text, evidence_disqualified
         )
         demote_set_here_that_lost_grounding(strong_set_here)
+        # Taken before the screen drops below, which can empty a city too
+        # (Codex P2 on #336): its chips must go with it.
         identities_before = _city_names(itinerary_dict)
+        # ai-private#106: "filmed here" needs its scene; a stop without one is
+        # dropped, and so is a stop with neither screen claim (ADR #46). A
+        # city they empty goes with them.
+        itinerary_dict = drop_filmed_here_without_filming_scene(
+            itinerary_dict, state_accessor.work_kind
+        )
+        if flow != "local_atmosphere":
+            itinerary_dict = drop_unclaimed_screen_stops(
+                itinerary_dict, state_accessor.work_kind
+            )
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
-        # MYS-660 r6/r7: a city the guard above just removed can orphan a
+        # MYS-660 r6/r7: a city the guards above just removed can orphan a
         # suggestion chip that named it -- see _drop_suggestions_naming_
         # removed_cities's own doc comment for why that matters, and why it
         # needs BOTH the removed and surviving identity sets (r7).
@@ -966,16 +1004,18 @@ def extract_itinerary_from_response(
 
 def extract_expansion_from_state(state_accessor) -> Optional[dict]:
     """Extract and validate the last expansion result from session state."""
-    return clear_screen_claims_unless_screen_work(
-        downgrade_unsupported_set_here_claims(
-            sanitize_expansion_explanations(
-                validate_expansion_result(state_accessor.last_expansion)
-            ),
-            state_accessor.work_kind,
-            stops_path="expansion",
+    expansion = downgrade_unsupported_set_here_claims(
+        sanitize_expansion_explanations(
+            validate_expansion_result(state_accessor.last_expansion)
         ),
         state_accessor.work_kind,
         stops_path="expansion",
+    )
+    expansion = drop_filmed_here_without_filming_scene(
+        expansion, state_accessor.work_kind, stops_path="expansion"
+    )
+    return clear_screen_claims_unless_screen_work(
+        expansion, state_accessor.work_kind, stops_path="expansion"
     )
 
 

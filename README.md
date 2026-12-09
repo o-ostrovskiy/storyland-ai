@@ -16,7 +16,7 @@ The eval harness in [`evaluation/`](evaluation/README.md) runs the pipeline on f
 
 | Flow | Dataset | What is scored |
 |---|---|---|
-| Book → trip | `storyland_eval`, `books_v1` (10 books each) | An LLM judge scores six dimensions from 1 to 5: book relevance, preferences, completeness, actionability, geography, engagement. The runner also records which researchers called Google Search. |
+| Book → trip | `storyland_eval`, `books_v1` (10 books each) | An LLM judge scores six dimensions from 1 to 5: book relevance, preferences (not scored since preferences were parked in v8), completeness, actionability, geography, engagement. The runner also records which researchers called Google Search. |
 | Place → books | `place_to_book_v1` (16 places) | Pass or fail: a minimum number of `literal` books per place, an empty answer for invented places (Macondo, Wakanda), no book listed twice, the expected author for each named book. |
 | Near me, suggestion chips, film and series claims | `local_atmosphere_v1` (8), `expansion_v1` (5), `screen_v1` (12) | Pass-or-fail checks; "near me" is also scored by the judge. |
 
@@ -85,10 +85,10 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 ### Key Components
 
 - **Book Context Agent** - Researches setting, themes, and time period
-- **Discovery Agents** - Parallel search for cities, landmarks, and author sites
+- **Discovery Agents** - Parallel search for cities, landmarks, and author sites. Since prompt v8 the landmark researcher looks for every real place the book names or that a source documents as a model for one, each with its address and scene, and allows a mood-only place only for a city with fewer than 3 scene-backed places (labeled `mood_only`)
 - **Region Analyzer** - Groups cities by geographic proximity using LLM world knowledge
-- **Trip Composer** - Creates personalized itinerary based on user preferences
-- **Reader preferences** - `user:preferences` from session state go straight into the composer prompt (`core/prompts.py`); the separate reader-profile agent was removed in MYS-436
+- **Trip Composer** - Creates the itinerary for the selected region(s). Since prompt v9 it keeps every `in_book` and `model` place in a selected city (adding days instead of capping a city at 3–7 stops), ranks author sites next, experiences after and `mood_only` places last, and each stop's reason names its scene or character. A code step (`core/route_backfill.py`) then puts back any `in_book`/`model` place of a route city that the composer still left out (`source: "backfilled"`), built from the discovery record
+- **Reader preferences** - parked since 2026-12-08 (prompt v10): the API still accepts `preferences` and keeps them in `user:preferences`, but no prompt receives them, because the model echoed them back as "moderate pace" / "moderate budget" and the site does not let readers set them. The separate reader-profile agent was removed in MYS-436
 - **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30). Wikidata (`core/wikidata.py`, P840 "narrative location") is a second source behind a `variant` switch: `search` (production), `wikidata`, `both`; Wikidata candidates carry their work and place QIDs (ADR #42); an eval run can reach Wikidata over HTTP (default) or the Wikidata MCP server (`run_place_to_book_eval.py --transport http|mcp`, ADR #43)
 - **Local Atmosphere Pipeline** - Single-phase researcher → formatter that finds nearby places (within ~80 km of the user) whose mood and aesthetic evoke the book, for readers who can't travel to the actual setting
 - **Expansion Pipeline** - On-demand researcher → formatter that adds 3-5 new places to an existing city when the user clicks a suggestion chip
@@ -127,7 +127,8 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 
 | Role | Model | Where it's set |
 |------|-------|----------------|
-| All agent workflows — discovery, composition, local-atmosphere, expansion, book recommendations, place→book | `gemini-3.1-flash-lite` (default) | `MODEL_NAME` env var; code default `DEFAULT_MODEL_NAME` in `common/config.py`. One shared model — every workflow runs on the executor's single `Gemini` instance. |
+| All agent workflows — discovery, composition, local-atmosphere, expansion, book recommendations, place→book | `gemini-3.1-flash-lite` (default) | `MODEL_NAME` env var; code default `DEFAULT_MODEL_NAME` in `common/config.py`. One shared model — every workflow runs on the executor's single `Gemini` instance, except the two place researchers in the next row when their override is set. |
+| Discovery place researchers — `city_researcher`, `landmark_researcher` only (their formatters, `book_context_*`, `author_*` and `region_analyzer` stay on `MODEL_NAME`) | Same as `MODEL_NAME` (default) | `DISCOVERY_RESEARCH_MODEL_NAME` env var (ai-private#110). Unset or equal to `MODEL_NAME`: the same shared instance and the same cache keys as before. Set: a second `Gemini` instance for those two agents, and the Discovery and compose cache keys gain the research model so answers from the two setups never mix. `DISCOVERY_RESEARCH_THINKING_LEVEL` (`minimal`/`low`/`medium`/`high`) sets the thinking level for the same two agents; unset sends no thinking config (the model's default), and set it joins the cache key the same way. |
 | Eval system-under-test (CI eval runs) | `gemini-3.1-flash-lite` | `.github/workflows/scheduled-eval.yml` `.env` step; the runners stamp the effective value as `model_under_test` in run metadata and results JSON. |
 | Eval LLM-as-judge | `_DEFAULT_JUDGE_MODEL` in `evaluation/tools/llm_scorer.py` (pinned, currently `gemini-3.1-pro-preview`) | Read the constant, never this table — it was `gemini-2.5-flash-lite` until 2026-08-09, when the whole 2.5 line began 404ing (MYS-825). Intentionally decoupled from `MODEL_NAME`: a fixed judge keeps scores comparable across system-model lifts, and it is deliberately a *different family* from the generator so the model does not grade its own work. |
 
@@ -274,6 +275,8 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 |----------|-------------|---------|
 | `GOOGLE_API_KEY` | **Required.** Google AI API key from [AI Studio](https://aistudio.google.com/app/apikey) | — |
 | `MODEL_NAME` | Gemini model to use | `gemini-3.1-flash-lite` (code default — a deploy without MODEL_NAME no longer crashes at boot) |
+| `DISCOVERY_RESEARCH_MODEL_NAME` | Model for the two Discovery place researchers (`city_researcher`, `landmark_researcher`) only; every other agent keeps `MODEL_NAME` | Same as `MODEL_NAME` |
+| `DISCOVERY_RESEARCH_THINKING_LEVEL` | Thinking level for the same two researchers only: `minimal`, `low`, `medium` or `high` (any other value stops the boot; whether a model accepts a level is the API's call, e.g. `gemini-3.8-flash` rejects `minimal`) | Unset: no thinking config, the model's default |
 | `USE_DATABASE` | Enable SQLite persistence | `false` |
 | `DATABASE_URL` | SQLite database path | `sqlite+aiosqlite:///storyland_sessions_v2.db` |
 | `SESSION_MAX_EVENTS` | Max events in session | `20` |
@@ -329,13 +332,18 @@ storyland-ai/
 │       ├── v3.json               # + region geo identity fields (MYS-460)
 │       ├── v4.json               # + place→book revision (ai-private#71)
 │       ├── v5.json               # + place→book small-town revision (Luga)
-│       └── v6.json               # Current prompts (CURRENT_PROMPT_VERSION): + book-identity check
+│       ├── v6.json               # + book-identity check
+│       ├── v7.json               # + reading highlights (trip_composer)
+│       ├── v8.json               # + scene-level place discovery (ai-private#107)
+│       └── v9.json               # Current prompts (CURRENT_PROMPT_VERSION): + composer keeps the book's places (ai-private#108)
 │
 ├── core/                # Transport-agnostic orchestration & SDK
 │   ├── executor.py      # WorkflowExecutor (discover/compose/expand/recommend)
 │   ├── run_harness.py   # Shared ADK runner scaffold (event pump, timeout/error policy)
 │   ├── place_to_book.py # PlaceToBookResolver (place→book reverse routing)
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, place→book stores)
+│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46)
+│   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   └── session_state.py # Typed session-state accessor
 │
 ├── api/                 # FastAPI SSE streaming API
@@ -391,7 +399,7 @@ Agent prompts include reliability improvements:
 - **Error handling:** `"If the tool returns an error, report it clearly and explain what went wrong"`
 - **Disambiguation:** Book title and author injected into search queries to avoid confusion with similarly-named books
 
-**Versioned prompts** — all agent instructions live in `agents/prompts/v6.json` (`v1.json`–`v5.json` kept for history). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v6`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
+**Versioned prompts** — all agent instructions live in `agents/prompts/v9.json` (`v1.json`–`v8.json` kept for history). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v9`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
 
 ## Deployment
 
@@ -435,6 +443,7 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 |------|---------|
 | Models & agents | `test_models.py`, `test_agents.py` |
 | Core workflow | `test_core.py`, `test_discovery_errors.py`, `test_empty_discovery_guard.py`, `test_book_identity.py`, `test_retry_backoff.py` |
+| Film & series | `test_work_kind.py`, `test_screen_prompts.py`, `test_screen_claims.py`, `test_screen_world.py`, `test_screen_no_biography.py`, `test_screen_eval.py` |
 | API layer | `test_api.py`, `test_gateway_auth.py`, `test_ratelimit.py`, `test_request_input_limits.py`, `test_dependencies.py` |
 | Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py` |
 | Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_to_book_eval.py` |

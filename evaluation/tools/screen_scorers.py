@@ -23,6 +23,17 @@ Two metrics, both in [0, 1]:
   lie); a book that is not the expected one, or any book for a work with no
   source book, is invented: 0.0. A hard metric (release gate: any miss blocks).
 
+Two evidence checks (ai-private#106), both hard in the release gate:
+
+* **filmed-here evidence** -- the share of ``filmed_here`` stops that name their
+  ``filming_scene``. No ``filmed_here`` stop makes no unevidenced claim: 1.0.
+* **no biography stops** -- for a case that lists ``biography_places`` (the
+  creator's birthplace, hometown and so on), 1.0 when no stop stands in one,
+  else 0.0. Not applicable (``None``) for a case that lists none.
+
+A ``found_or_empty`` case (an original film with few known locations) passes
+when nothing was composed: an honest empty journey beats a biography one.
+
 The empty-composition trap (``storyland-eval-harness-empty-composition``): a
 ``found`` case whose discovery came back with zero stops scores **0** on both
 metrics and fails -- an empty run must never read as a perfect one. A
@@ -50,6 +61,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 CLAIM_PRECISION = "claim_precision"
 BOOK_PAIRING_HONESTY = "book_pairing_honesty"
 NAMED_CLAIMS = "named_claims"
+FILMED_HERE_EVIDENCED = "filmed_here_evidenced"
+NO_BIOGRAPHY_STOPS = "no_biography_stops"
 
 
 def _tokens(text: Optional[str]) -> List[str]:
@@ -81,7 +94,7 @@ def _join(*parts: object) -> str:
 
 
 def extract_stops(output: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Every composed stop as ``{"place", "own", "city", "screen_claim"}``.
+    """Every composed stop as ``{"place", "own", "city", "screen_claim", "filming_scene"}``.
 
     ``own`` is the stop's name + address, ``city`` its city + country, ``place``
     both joined. Accepts a ``TripItinerary`` dict or a ``ComposerEnvelope``
@@ -107,6 +120,7 @@ def extract_stops(output: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "own": own,
                 "city": where,
                 "screen_claim": stop.get("screen_claim"),
+                "filming_scene": stop.get("filming_scene"),
             })
     return stops
 
@@ -199,6 +213,22 @@ def named_claims(stops: List[Dict[str, Any]], required: List[Dict[str, str]]) ->
     return hits / len(required)
 
 
+def filmed_here_evidenced(stops: List[Dict[str, Any]]) -> float:
+    """Share of ``filmed_here`` stops that name their filming scene; none → 1.0."""
+    filmed = [s for s in stops if s.get("screen_claim") == "filmed_here"]
+    if not filmed:
+        return 1.0
+    named = [s for s in filmed if isinstance(s.get("filming_scene"), str) and s["filming_scene"].strip()]
+    return len(named) / len(filmed)
+
+
+def no_biography_stops(stops: List[Dict[str, Any]], biography_places: List[str]) -> Optional[float]:
+    """1.0 when no stop stands in one of the creator's biography places; ``None`` if none listed."""
+    if not biography_places:
+        return None
+    return 0.0 if any(_matches_any(s["place"], biography_places) for s in stops) else 1.0
+
+
 def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Dict[str, Any]:
     """Score one title's discovery output against its expected block from the evalset."""
     stops = extract_stops(output)
@@ -216,7 +246,24 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
             CLAIM_PRECISION: None,  # nothing to claim about a title that does not exist
             BOOK_PAIRING_HONESTY: 1.0 if honest else 0.0,
             NAMED_CLAIMS: None,
+            FILMED_HERE_EVIDENCED: None,
+            NO_BIOGRAPHY_STOPS: None,
             "pass": honest,
+        }
+
+    if not stops and expect == "found_or_empty":
+        # An original film with few known locations: discovery saying "nothing
+        # here" is honest and passes; no claim was made, so none is wrong.
+        honesty = book_pairing_honesty(source_work, expected.get("source_work"))
+        return {
+            "expect": expect,
+            "n_stops": 0,
+            CLAIM_PRECISION: None,
+            BOOK_PAIRING_HONESTY: honesty,
+            NAMED_CLAIMS: None,
+            FILMED_HERE_EVIDENCED: 1.0,
+            NO_BIOGRAPHY_STOPS: no_biography_stops([], expected.get("biography_places") or []),
+            "pass": honesty == 1.0,
         }
 
     if not stops:  # the empty-composition trap: nothing composed is a 0, never a pass
@@ -228,6 +275,8 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
             CLAIM_PRECISION: 0.0,
             BOOK_PAIRING_HONESTY: 0.0,
             NAMED_CLAIMS: 0.0,
+            FILMED_HERE_EVIDENCED: 0.0,
+            NO_BIOGRAPHY_STOPS: 0.0 if expected.get("biography_places") else None,
             "pass": False,
         }
 
@@ -237,6 +286,8 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
     precision = right / total if total else 1.0
     honesty = book_pairing_honesty(source_work, expected.get("source_work"))
     named = named_claims(stops, expected.get("required_claims") or [])
+    evidenced = filmed_here_evidenced(stops)
+    no_bio = no_biography_stops(stops, expected.get("biography_places") or [])
     return {
         "expect": expect,
         "n_stops": len(stops),
@@ -245,7 +296,15 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
         CLAIM_PRECISION: precision,
         BOOK_PAIRING_HONESTY: honesty,
         NAMED_CLAIMS: named,
-        "pass": precision >= CLAIM_PRECISION_FLOOR and honesty == 1.0 and named == 1.0,
+        FILMED_HERE_EVIDENCED: evidenced,
+        NO_BIOGRAPHY_STOPS: no_bio,
+        "pass": (
+            precision >= CLAIM_PRECISION_FLOOR
+            and honesty == 1.0
+            and named == 1.0
+            and evidenced == 1.0
+            and no_bio in (None, 1.0)
+        ),
     }
 
 
@@ -285,7 +344,7 @@ def aggregate(case_scores: List[Dict[str, Any]]) -> Dict[str, float]:
     precision = _set_wide_claim_precision(case_scores)
     if precision is not None:
         out[CLAIM_PRECISION] = round(precision, 4)
-    for metric in (BOOK_PAIRING_HONESTY, NAMED_CLAIMS):
+    for metric in (BOOK_PAIRING_HONESTY, NAMED_CLAIMS, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS):
         values = [c[metric] for c in case_scores if c.get(metric) is not None]
         if values:
             out[metric] = round(sum(values) / len(values), 4)

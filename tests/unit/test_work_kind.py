@@ -257,9 +257,21 @@ class TestDiscoverThreadsKind:
         assert SessionStateAccessor(session.state).work_kind == "film"
 
 
+# ai-private#106: a film region must touch a filming or story location from
+# the research, so a film's discovery state names one (Persuasion, 2022, was
+# filmed in Bath).
+_FILMED_REGIONS = [{**_REGIONS[0], "cities": [{"name": "Bath", "country": "England"}]}]
+
+
 def _envelope_with_claim(claim):
     envelope = json.loads(json.dumps(_ENVELOPE))
     envelope["itinerary"]["cities"][0]["stops"][0]["screen_claim"] = claim
+    return envelope
+
+
+def _envelope_with_filmed_scene():
+    envelope = _envelope_with_claim("filmed_here")
+    envelope["itinerary"]["cities"][0]["stops"][0]["filming_scene"] = "The concert scene"
     return envelope
 
 
@@ -343,9 +355,10 @@ class TestScreenClaim:
             _state_writing_runner(
                 lambda: {
                     SessionStateKeys.REGION_ANALYSIS: {
-                        "regions": _REGIONS,
+                        "regions": _FILMED_REGIONS,
                         "analysis_note": "note",
-                    }
+                    },
+                    SessionStateKeys.BOOK_CONTEXT: {"filming_locations": ["Bath"]},
                 }
             ),
         )
@@ -372,7 +385,9 @@ class TestScreenClaim:
             ex,
             "Runner",
             _state_writing_runner(
-                lambda: {SessionStateKeys.COMPOSER_ENVELOPE: _envelope_with_claim(None)}
+                # ai-private#106: a film stop needs a claim and, for filmed_here,
+                # its scene, or compose ends as NoRegions.
+                lambda: {SessionStateKeys.COMPOSER_ENVELOPE: _envelope_with_filmed_scene()}
             ),
         )
         events = [ev async for ev in executor.compose(job_id=job_id, region_ids=[1])]
@@ -401,9 +416,10 @@ class TestTraceWorkKindWiring:
             _state_writing_runner(
                 lambda: {
                     SessionStateKeys.REGION_ANALYSIS: {
-                        "regions": _REGIONS,
+                        "regions": _FILMED_REGIONS,
                         "analysis_note": "note",
-                    }
+                    },
+                    SessionStateKeys.BOOK_CONTEXT: {"filming_locations": ["Bath"]},
                 }
             ),
         )

@@ -37,10 +37,21 @@ class LandmarkInfo(BaseModel):
         default=None,
         description="Region or area for non-urban stops (e.g., 'Sierra Nevada, California', 'Pacific Crest Trail, Section C')."
     )
+    # Prompt v8 (storyland-ai-private#107): the researcher now returns the
+    # street address it found. Optional so v7-era cached payloads still load.
+    address: Optional[str] = Field(
+        default=None,
+        description="Street address from the research, or the neighbourhood if no street address was found. Null if unknown; never guessed."
+    )
     connection: str = Field(description="How this landmark relates to the book")
     landmark_type: Optional[str] = Field(
         default=None,
-        description="Type of stop: 'mentioned in book', 'related to setting', 'suggested for atmosphere', 'scenic_stop', 'route_point'."
+        description=(
+            "Type of stop. Prompt v8: 'in_book' (named in the book or a scene happens there), "
+            "'model' (documented real model for a place in the book), 'experience', "
+            "'scenic_stop', 'route_point', 'mood_only' (mood link only; ranks last). "
+            "Before v8: 'mentioned in book', 'related to setting', 'suggested for atmosphere'."
+        )
     )
 
 

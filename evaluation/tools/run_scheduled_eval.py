@@ -60,6 +60,7 @@ DEDICATED_RUNNERS = {
     "local_atmosphere": "evaluation/tools/run_local_atmosphere_eval.py",
     "expansion": "evaluation/tools/run_expansion_eval.py",
     "screen": "evaluation/tools/run_screen_eval.py",
+    "place_recall": "evaluation/tools/run_place_recall_eval.py",
 }
 
 
@@ -1283,7 +1284,9 @@ Find cities, landmarks, and author-related sites, then group them into practical
             logger.info("eval_phase_4_start", phase="llm_scoring")
 
             try:
-                preferences = session.state.get("user:preferences", {})
+                # Preferences are parked (2026-12-08): the composer never sees
+                # them, so the judge must not grade adherence to them either.
+                preferences = None
 
                 # quality_criteria deliberately NOT passed to the quality
                 # judge (MYS-586 ablation: the injection made books_v1 grade

@@ -67,6 +67,15 @@ def _itinerary(kind, book_context):
     return itinerary
 
 
+def _filmed_envelope():
+    """The golden envelope with its stop claimed and evidenced: a film stop
+    without both is dropped (ai-private#106). A book journey clears the claim."""
+    envelope = json.loads(json.dumps(_ENVELOPE))
+    stop = envelope["itinerary"]["cities"][0]["stops"][0]
+    stop.update(screen_claim="filmed_here", filming_scene="The opening walk")
+    return envelope
+
+
 class TestTheItineraryCarriesTheWorld:
     def test_a_fantasy_series_says_its_world_is_invented_and_names_it(self):
         itinerary = _itinerary("series", FANTASY_SERIES)
@@ -159,7 +168,11 @@ class TestTheSiteReceivesIt:
             "Runner",
             _state_writing_runner(
                 lambda: {
-                    SessionStateKeys.REGION_ANALYSIS: {"regions": _REGIONS, "analysis_note": "note"},
+                    # ai-private#106: a screen region must touch a filming location
+                    SessionStateKeys.REGION_ANALYSIS: {
+                        "regions": [{**_REGIONS[0], "cities": [{"name": "Dubrovnik", "country": "Croatia"}]}],
+                        "analysis_note": "note",
+                    },
                     SessionStateKeys.BOOK_CONTEXT: {**FANTASY_SERIES},
                 }
             ),
@@ -173,7 +186,7 @@ class TestTheSiteReceivesIt:
         monkeypatch.setattr(
             ex,
             "Runner",
-            _state_writing_runner(lambda: {SessionStateKeys.COMPOSER_ENVELOPE: json.loads(json.dumps(_ENVELOPE))}),
+            _state_writing_runner(lambda: {SessionStateKeys.COMPOSER_ENVELOPE: _filmed_envelope()}),
         )
         itineraries = [
             ev.itinerary

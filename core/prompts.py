@@ -112,15 +112,11 @@ def build_composition_prompt(
         "author_sites": author_sites,
     }
     grounded = {k: v for k, v in grounded.items() if v}
-    if preferences:
-        # user:preferences reach the composer explicitly (MYS-436 removed the
-        # reader_profile agent that used to surface them as a conversation
-        # turn; the API — and the eval harness — still supply them).
-        sections.append(
-            "READER PREFERENCES — honor these when choosing stops, pacing, "
-            "and trip length:\n"
-            f"{json.dumps(preferences)}\n"
-        )
+    # Parked (Olga, 2026-12-08): `preferences` (budget, pace, mood, travel
+    # style) is accepted but NOT put in the prompt. The model echoed it back
+    # as stock lines ("moderate pace", "moderate budget"), and the site does
+    # not let readers set it. Bring it back here when that changes.
+    del preferences
     if grounded:
         sections.append(
             "Grounded discovery research — prefer these real, researched "
@@ -129,8 +125,7 @@ def build_composition_prompt(
             f"{json.dumps(grounded)}\n"
         )
     sections.append(
-        "Create a personalized itinerary based on user preferences "
-        "and the selected region(s).\n"
+        "Create an itinerary for the selected region(s).\n"
         "Include ALL cities from the selected regions in your itinerary."
     )
     return "\n".join(sections)
@@ -149,7 +144,11 @@ def build_local_atmosphere_prompt(
     ``local_atmosphere_researcher`` / ``local_atmosphere_formatter`` in
     ``agents/prompts/v2.json``); this prompt just frames the task and pins
     the user's location and radius into the conversation history.
+
+    ``preferences`` is parked (Olga, 2026-12-08): accepted, never put in the
+    prompt. See ``build_composition_prompt``.
     """
+    del preferences
     return (
         f'The reader cannot travel to the actual setting of "{book_title}" by '
         f'{author}. Build an atmospheric local outing instead.\n\n'
@@ -157,11 +156,5 @@ def build_local_atmosphere_prompt(
         f"Search radius: ~{radius_km} km from that location (≈ 1 hour drive).\n\n"
         f"Find real places near the user whose mood, era, and sensory feel "
         f"evoke the book. Group them into 1-3 nearby towns and return a "
-        f"TripItinerary that respects the user's preferences."
-        + (
-            "\n\nREADER PREFERENCES — honor these when choosing stops and "
-            "pacing:\n" + json.dumps(preferences)
-            if preferences
-            else ""
-        )
+        f"TripItinerary."
     )

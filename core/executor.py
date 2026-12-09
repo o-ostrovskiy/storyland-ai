@@ -100,6 +100,8 @@ from .prompts import (
 )
 from .cache import TTLCache, build_compose_cache, build_discovery_cache
 from .cache_version import compute_cache_version, compute_compose_cache_version
+from .guardrails.screen_claims import SCREEN_WORK_KINDS
+from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .regions import (
     enrich_region_analysis,
     get_valid_region_ids,
@@ -117,6 +119,24 @@ from .session_state import SessionStateAccessor, SessionStateKeys
 from .types import ExecutorConfig
 
 logger = get_logger("storyland.core.executor")
+
+
+def _discovery_model_key(
+    model_name: str,
+    research_override: Optional[str],
+    research_thinking_level: Optional[str] = None,
+) -> str:
+    """The model part of the Discovery/compose cache namespace.
+
+    Exactly ``model_name`` when neither research setting is set, so the default
+    cache keys (and the entries already on the prod disk) stay valid.
+    """
+    key = model_name
+    if research_override:
+        key += f"|research={research_override}"
+    if research_thinking_level:
+        key += f"|research_thinking={research_thinking_level}"
+    return key
 
 
 def _map_phase_exception(
@@ -246,6 +266,14 @@ def _metadata_payload(
 
 APP_NAME = "storyland"
 
+# The reader-facing words of the NoRegions outcome: discovery mapped no place,
+# or (a film or series) compose was left with no city once every stop without
+# evidence was dropped (ai-private#106). The site shows its empty state.
+NO_REGIONS_MESSAGE = (
+    "We couldn't map locations for this book. "
+    "Try another title or check the spelling."
+)
+
 
 
 def _key_part(value: str) -> str:
@@ -274,6 +302,16 @@ class WorkflowExecutor:
             use_database=config.use_database,
         )
         self._model = model or self._create_model()
+        # ai-private#110: the place-search researchers may run on a stronger
+        # model. Unset (or equal to model_name) means the same shared instance,
+        # so prod is byte-for-byte unchanged until DISCOVERY_RESEARCH_MODEL_NAME
+        # is set.
+        research_override = config.research_model_override
+        self._research_model = (
+            self._create_model(research_override)
+            if research_override
+            else self._model
+        )
         # In-process result cache for the Discovery chain. Replays prior
         # validated discovery results verbatim, so it cannot introduce new
         # hallucinations. Gated by cache_enabled (default True): when disabled
@@ -287,14 +325,21 @@ class WorkflowExecutor:
         # change auto-invalidates all prior entries (essential now that the disk
         # backend persists them across deploys — no stale grounded recs, and no
         # post-deploy warmup needed).
-        self._cache_version = compute_cache_version(config.model_name)
+        # The research model shapes the discovered places, so a run with an
+        # override must never be served a cached answer built without it (or
+        # the reverse). Unset, the key input is exactly model_name as before.
+        self._research_thinking_level = config.discovery_research_thinking_level
+        research_key = _discovery_model_key(
+            config.model_name, research_override, self._research_thinking_level
+        )
+        self._cache_version = compute_cache_version(research_key)
         # Compose cache (ADR #40): the reader's FIRST compose of a discovered
         # book (Home composes regions[0]). Same backend/TTL/budget as the
         # Discovery cache, its own store, its own namespace (the Discovery
         # inputs + the composer's modules), so a prompt change flips both.
         self._compose_cache = build_compose_cache(config)
         self._compose_cache_version = compute_compose_cache_version(
-            config.model_name, COMPOSER_MAX_OUTPUT_TOKENS
+            research_key, COMPOSER_MAX_OUTPUT_TOKENS
         )
         # Per-session locks serializing the check-then-set concurrency guards
         # in expand()/recommend_books() (MYS-401): without this, two
@@ -329,7 +374,12 @@ class WorkflowExecutor:
         """Expose the shared LLM model (e.g. for the place→book resolver)."""
         return self._model
 
-    def _create_model(self) -> Gemini:
+    @property
+    def research_model(self):
+        """The model the city and landmark researchers run on (ai-private#110)."""
+        return self._research_model
+
+    def _create_model(self, model_name: Optional[str] = None) -> Gemini:
         retry_config = build_retry_options(
             attempts=self._config.retry_attempts,
             exp_base=self._config.retry_exp_base,
@@ -340,7 +390,7 @@ class WorkflowExecutor:
         # silently DROPPED by pydantic, falling back to env auth) — the key
         # must go through client_kwargs, which Gemini passes to genai.Client.
         return Gemini(
-            model=self._config.model_name,
+            model=model_name or self._config.model_name,
             client_kwargs={"api_key": self._config.google_api_key},
             retry_options=retry_config,
         )
@@ -818,6 +868,8 @@ class WorkflowExecutor:
             # prompt that used to carry them).
             discovery_workflow = create_book_to_place_discovery_workflow(
                 self._model,
+                research_model=self._research_model,
+                research_thinking_level=self._research_thinking_level,
                 book_title=exact_title,
                 author=exact_author,
                 vibe=vibe,
@@ -955,6 +1007,31 @@ class WorkflowExecutor:
                     yield ev
                 return
 
+            # ai-private#106: a film or series region must touch a place the
+            # research ties to the work itself (a filming or story location).
+            # Dropped here, before the empty guard below, so a work whose only
+            # "regions" were its creator's biography ends as NoRegions. Written
+            # with append_event: compose() must not select a dropped region,
+            # and typed setters are no-ops on persisted state (MYS-172).
+            screen_regions, dropped_regions = keep_evidenced_screen_regions(
+                run_state.region_analysis, _work_kind(work), run_state.book_context
+            )
+            if dropped_regions:
+                await self._session_service.append_event(
+                    session,
+                    Event(
+                        invocation_id="system",
+                        author="system",
+                        actions=EventActions(
+                            state_delta={SessionStateKeys.REGION_ANALYSIS: screen_regions}
+                        ),
+                    ),
+                )
+                session = await self._session_service.get_session(
+                    app_name=APP_NAME, user_id=user_id, session_id=job_id
+                )
+                run_state = SessionStateAccessor(session.state)
+
             # Empty-discovery guard: when discovery yields zero regions
             # (obscure book, failed/empty google_search, extraction miss),
             # emit a clean NoRegions error instead of a silent, empty-but-
@@ -966,10 +1043,7 @@ class WorkflowExecutor:
                 await self._mark_session_failed(job_id, user_id)
                 for ev in error_events(
                     job_id,
-                    (
-                        "We couldn't map locations for this book. "
-                        "Try another title or check the spelling."
-                    ),
+                    NO_REGIONS_MESSAGE,
                     "NoRegions",
                     phase=Phase.DISCOVERY,
                 ):
@@ -1203,6 +1277,22 @@ class WorkflowExecutor:
                 return
 
             itinerary_data, suggestions = result
+            # ai-private#106: on a film or series, the screen checks can drop
+            # every stop (no filming scene, no claim). The composer's
+            # summary may still narrate the dropped city, so an empty
+            # journey ends as discovery's honest NoRegions, not as an
+            # itinerary with no days.
+            if state.work_kind in SCREEN_WORK_KINDS and not itinerary_data.get("cities"):
+                logger.info("compose_screen_journey_empty", job_id=job_id[:8])
+                await self._mark_session_failed(job_id, user_id)
+                for ev in error_events(
+                    job_id,
+                    NO_REGIONS_MESSAGE,
+                    "NoRegions",
+                    phase=Phase.COMPOSITION,
+                ):
+                    yield ev
+                return
             suggestions = self._stamp_suggestion_ids(suggestions)
             book_recommendation_chip = self._build_book_recommendation_chip()
             # MYS-494 r1: use the RETURNED (clamped) list for the emitted
@@ -1571,7 +1661,7 @@ class WorkflowExecutor:
 
             run_state = SessionStateAccessor(active_session.state)
             result = extract_itinerary_from_response(
-                capture.final_response, run_state
+                capture.final_response, run_state, flow="local_atmosphere"
             )
 
             if result is None:

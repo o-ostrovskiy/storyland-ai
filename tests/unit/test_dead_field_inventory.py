@@ -25,6 +25,7 @@ Every prompt-assembly module (`agents/*.py`, `core/prompts.py`) currently
 treats `preferences` as an OPAQUE dict, passed through whole via
 `json.dumps(preferences)` — `core/prompts.py::build_composition_prompt`,
 `agents/prompts.py::preferences_block`. Neither ever reads a field by name.
+(Since 2026-12-08 both drop the dict entirely: preferences are parked.)
 An offense is a NEW literal-key read off a variable/parameter named exactly
 `preferences`: `preferences["field"]` (`ast.Load` context), `preferences["field"]
 += x` (`ast.AugAssign` -- reads the prior value even though its target

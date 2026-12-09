@@ -4,6 +4,87 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v10 — 2026-12-08
+
+**Numbering:** written as v8 in storyland-ai PR #343, renumbered v10 when it was merged after #337 (v8, scene places) and #340 (v9, the composer keeps the book's places). v10 = v9 + the changes below; the v9 rule that every `in_book` and `model` place stays (adding days, up to 7) is kept, now at about 3-4 stops a day instead of the reader's pace.
+
+**Why:** journeys kept saying "moderate pace" and "moderate budget", and a design review of an Ouray journey also found "breathtaking geography" and "Experience the rugged mountain refuge". The cause was in the prompt: when no preferences came in, v7 told the composer to use "moderate budget, balanced pace" defaults, and it told the summary to "explicitly mention one preference that shaped the trip". Olga decided (2026-12-08) to stop sending budget, pace and mood to the model for now; the site does not let readers set them. Two agents changed; every other agent is byte-identical to v7 (pinned by `test_v8_is_v7_plus_the_two_itinerary_writers_only`).
+
+### Changes
+| Agent | Change |
+|---|---|
+| trip_composer | Removed "Check User Preferences" (budget/pace/museums/kids, the "moderate" defaults, the budget self-check), the budget and pace tables and the pace-to-days mapping, and "mention one preference" in `summary_text`. `days_suggested` now comes from the stop count (about 3-4 stops per day; 4 or fewer stops = 1 day). New block "Plain words, no brochure phrases" bans stock phrases ("breathtaking", "nestled", "vibrant hub", "Experience the…") and any mention of the reader's pace, budget, mood or travel style. |
+| local_atmosphere_formatter | Same: removed "Read User Preferences", "Apply Preferences", the budget rule in `notes` and "mention one preference"; added the same brochure-phrase block. |
+
+Code: `build_composition_prompt`, `build_local_atmosphere_prompt` and `preferences_block` accept `preferences` but no longer put them in any prompt (comment: parked). The API fields are unchanged. The eval runners no longer ask the judge to score `preference_adherence`.
+
+Cache: the discovery and compose caches flip on their own (the prompt modules and the vN.json content are fingerprinted). The version bump also moves the place2book key to `place2book:v1:v10:…`, so that cache is flushed although place-to-book prompts did not change.
+
+### Eval
+Not run live for this change (no paid calls); unit tests pin the prompt text.
+
+---
+
+## v9 — 2026-12-08
+
+**Why:** v8 fixed discovery, but the route composer still dropped places that discovery found. The place-recall eval (storyland-ai-private#109) measured The Shadow of the Wind on v7: discovery found 8 of 16 gold places, and the route kept 5. The composer capped each city at "3-7 stops", did not prefer scene-backed places, and invited "general atmospheric locations", so a stop such as "Montjuïc Cemetery reflects the darker themes" could survive while a scene place was dropped (storyland-ai-private#108). Only `trip_composer` changed; every other agent is byte-identical to v8 (pinned by `test_v9_is_v8_plus_the_composer_only`). Films and series keep v8's composer text (`screen_v1.json` pins it), because their landmark formatter does not write the v8 book labels.
+
+### Changes
+| Agent | Change |
+|---|---|
+| trip_composer | New Step 3b ranks the stops: `in_book` and `model` places first (keep every one in a selected city), author sites next, then `experience`, `scenic_stop` and `route_point`, and `mood_only` last (only for a city with fewer than 3 better stops). When the pace leaves too few slots, `mood_only` stops go first and `experience` stops next. The "3-7 stops" cap is gone: a city gets more days at the reader's pace (up to `CityPlan`'s 7) instead of losing places, and the budget/pace self-check may not remove an `in_book` or `model` place. Each stop's `reason` names its scene, character or event; wording like "reflects the themes" is allowed only for a `mood_only` stop, whose `match_type` is `vibe`. The ERROR HANDLING line that invited "general atmospheric locations" now allows mood places only for a city with fewer than 3 researched places. A final check makes the model go through the `in_book`/`model` landmarks city by city before it returns the envelope. |
+
+### Before/after (live, 2026-12-08)
+A/B on the composer alone. For each of the 17 books in `place_recall_v1`, one discovery run (v8 and v9 landmark agents are identical), then the same regions (up to 3) were composed once with the v8 composer and once with the v9 composer. Model `gemini-3.1-flash-lite`, discovery cache off. Scored with the place-recall eval from storyland-ai-private#109 (PR #339). Each number comes from one run per version, so per-book numbers are noisy; compare the pooled lines.
+
+| Run | Scoring | Route recall, in book (v8 → v9) | Route filler rate (v8 → v9) | Places lost in compose (v8 → v9) | Route stops (v8 → v9) |
+|---|---|---|---|---|---|
+| 1 (v9 without the final check) | judge (`gemini-3.1-pro-preview`) | 48.5% → 53.0% | 21.1% → 10.9% | 23 → 16 | 161 → 156 |
+| 2 (v9 as merged) | name match only (judge quota ran out) | 43.2% → 49.2% | not measured; `vibe` stops 35.3% → 24.0% | 25 → 16 | 170 → 171 |
+
+The name-match recall is a lower bound on the judged one. Run 2 also shows the cap is gone: the largest city had 6 stops on v8 and 9 on v9 (The Shadow of the Wind, Barcelona), with 145 suggested days over 77 cities on v9 against 142 over 76 on v8.
+
+Routes from run 2, same discovery for both versions:
+- **The Shadow of the Wind** (discovery: 8 `in_book`/`model` places). v8: Barcelona, 4 days, 6 stops, Santa Maria del Mar and Montjuïc Cemetery left out. v9: Barcelona, 4 days, 9 stops, all 8 places plus the literary walking tour.
+- **The Master and Margarita** (discovery: 7 `in_book`/`model` places). v8: Moscow kept 4 of them (5 stops), and Jerusalem added two mood stops (the Old City walls, the Austrian Hospice rooftop). v9: Moscow kept 6 (7 stops, adding Dramlit House and Spaso House), and Jerusalem kept only the Tower of David.
+
+Known gaps:
+- The St. Petersburg region of The Master and Margarita is still three mood stops on both versions: the book has no places there, so the region itself is the filler (storyland-ai-private#85).
+- Some `in_book` reasons still end with a mood clause ("the melancholic and quiet atmosphere here reflects the tragedy…"). The place is right and the scene is named, but the extra clause remains.
+- Places lost in compose did not reach zero (16). The largest remaining losses are Ulysses (4) and The Hound of the Baskervilles (3).
+
+---
+
+## v8 — 2026-12-07
+
+**Why:** On 2026-12-07 Olga compared our answers with Google AI Mode. For well-known novels, Google lists 8–11 real places, each tied to a scene; we listed 4–5, some of them mood-only filler (storyland-ai-private#107). The landmark prompt asked for "at least 3-5 landmarks across the cities" and allowed "atmospheric locations". Two agents changed; every other agent is byte-identical to v7 (pinned by `test_v8_is_v7_plus_the_landmark_agents_only`).
+
+### Changes
+| Agent | Change |
+|---|---|
+| landmark_researcher | Asks for EVERY real, visitable place that the book names or that a source documents as the model for a place in it, each with its street address, the specific scene or character, and the source. Several searches are required, including in the book's original language and for literary walking tours and "real places in" pages. The "3-5 across the cities" goal is gone. Labels: IN_BOOK, MODEL, EXPERIENCE, SCENIC_STOP, ROUTE_POINT, MOOD_ONLY. A mood-only place is allowed only for a city with fewer than 3 IN_BOOK or MODEL places (at most 2 there). |
+| landmark_formatter | Keeps every sourced place (no maximum), fills the new optional `LandmarkInfo.address`, writes `landmark_type` as `in_book` / `model` / `experience` / `scenic_stop` / `route_point` / `mood_only`, and lists `mood_only` places last. |
+
+**Films and series:** unchanged. The screen overlay (`screen_v1.json`) already replaced the landmark researcher; it now also replaces the landmark formatter with v7's, so a film or series never gets the v8 book labels or the `mood_only` ordering (pinned by `test_films_and_series_keep_the_v7_landmark_formatter`). The overlay edit re-keys film and series cache entries only.
+
+### Before/after (live, 2026-12-07)
+Discovery graph only (no compose), `gemini-3.1-flash-lite`, two runs per book per version. "Scene-backed" = a place the book names or a documented model for a place in it, checked by hand. "Filler" = a stop presented only by mood, a whole city, or an invented place no one can visit. Tours, museums and filming sites are counted apart as "experiences".
+
+| Book | v7 scene-backed | v8 scene-backed | v7 filler | v8 filler | v7 experiences | v8 experiences | v7 discovery time | v8 discovery time |
+|---|---|---|---|---|---|---|---|---|
+| The Shadow of the Wind | 6, 5 | 11, 10 | 1, 2 | 0, 0 | 0, 0 | 1, 1 | 12.8 s, 12.2 s | 14.3 s, 15.5 s |
+| The Master and Margarita | 4, 5 | 8, 7 | 0, 1 | 0, 0 | 1, 1 | 2, 1 | 13.7 s, 13.9 s | 16.4 s, 15.9 s |
+| A Gentleman in Moscow | 5, 3 | 4, 5 | 3, 2 | 0, 0 | 0, 0 | 1, 1 | 12.3 s, 12.6 s | 12.7 s, 10.8 s |
+| The Name of the Rose | 2, 2 | 4, 4 | 1, 0 | 0, 0 | 1, 3 | 2, 2 | 13.8 s, 13.4 s | 13.4 s, 14.3 s |
+
+Mean discovery time: v7 13.1 s, v8 14.2 s (+1.1 s; the largest gap was +2.7 s on The Master and Margarita). No v8 run returned a `mood_only` place: every city in these books had 3 or more scene-backed places.
+
+Search cost: not measured. "Run SEVERAL searches" can add `google_search` queries per discovery, and the raw 12-07 runs were not kept, so queries per discovery are reported from the place-recall eval run (ai-private#109; live Gemini, needs Olga's spend ✅).
+
+Known gap: in The Shadow of the Wind runs, 3–4 of the v8 `in_book` places carried a vague connection line ("a backdrop to the characters as they move through the city") instead of the scene. The place is right; the line does not name the scene. The place-recall eval (ai-private#109) should measure this.
+
+---
+
 ## v7 — 2026-11-25
 
 **Why:** Olga found the itinerary page hard to read (2026-11-25) and approved a design where the page bolds the key details and leads each stop with how it appears in the book (canvas https://claude.ai/artifact/RjAqBvV5vd5ughn3wpKGtu). Three agents changed; every other agent is byte-identical to v6 (pinned by `test_v7_is_v6_plus_the_composer_and_book_context_changes_only`).

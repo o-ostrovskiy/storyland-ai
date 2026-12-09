@@ -247,6 +247,8 @@ class TestDiscoverGuard:
             "matches_requested_book": False,
             "identified_title": "Persuasion",
             "identified_author": "Jane Austen",
+            # ai-private#106: a film region must touch a filming location
+            "filming_locations": ["Bath"],
         }
         bath = [dict(TOKYO[0], name="Bath, England", country_code="GB",
                      primary_locality="Bath", cities=[{"name": "Bath", "country": "England"}])]
