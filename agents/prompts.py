@@ -9,7 +9,7 @@ Usage:
     from agents.prompts import load_prompts
 
     prompts = load_prompts("v3")          # explicit version
-    prompts = load_prompts()              # default (v3)
+    prompts = load_prompts()              # default (CURRENT_PROMPT_VERSION)
 """
 
 import hashlib
@@ -42,7 +42,17 @@ from pathlib import Path
 # highlights; all optional on the models). Only trip_composer changed. The bump
 # also moves the place2book cache key to place2book:v1:v7:…, a flush of that
 # cache that this change does not itself need.
-CURRENT_PROMPT_VERSION = "v7"
+# v8 (2026-12-07, storyland-ai-private#107): v7 + scene-level place discovery.
+# landmark_researcher asks for every real, visitable place named in the book or
+# documented as a model for one (address + scene or character), after several
+# searches including the original language and walking-tour pages, and drops
+# the "3-5 landmarks across the cities" goal. Mood-only places only for a city
+# with fewer than 3 scene-backed ones, labeled mood_only. landmark_formatter
+# keeps every sourced place and fills the new LandmarkInfo.address. Only those
+# two agents changed. The discovery cache flips on its own (this source and the
+# v8.json content are both in the fingerprint); the bump also moves the
+# place2book key to place2book:v1:v8:…, a flush this change does not need.
+CURRENT_PROMPT_VERSION = "v8"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}

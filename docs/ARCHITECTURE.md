@@ -1394,7 +1394,7 @@ The site draws a world line on a screen journey ("Westeros is fictional ..."). T
 ADR #31 left `agents/work_prompts.py::for_kind` as a seam that returned the book prompts for every kind. A film or series needs different instructions (story locations vs filming locations, creator sites instead of author sites, a composer that writes `screen_claim` on every stop) but the same graph: the screen path must add no agents and must not move a book journey by a byte (storyland-ai-private#67 Part 2).
 
 ### Decision
-- `agents/prompts/screen_v1.json` is an overlay, not a full prompt version: `replace` swaps five instructions (context researcher + formatter, city, landmark and creator researchers), `append` adds a "Step 6" claim section to the book `trip_composer`. `for_kind("film"|"series")` applies it to `load_prompts(CURRENT_PROMPT_VERSION)`; `for_kind("book")` returns the loaded set itself. An overlay naming an unknown agent raises.
+- `agents/prompts/screen_v1.json` is an overlay, not a full prompt version: `replace` swaps six instructions (context researcher + formatter, city, landmark and creator researchers, and the landmark formatter, pinned to v7's since prompt v8: the v8 book formatter's `in_book`/`model` labels and `mood_only` ordering do not fit the screen researcher's filmed-here / set-here places, ai#337), `append` adds a "Step 6" claim section to the book `trip_composer`. `for_kind("film"|"series")` applies it to `load_prompts(CURRENT_PROMPT_VERSION)`; `for_kind("book")` returns the loaded set itself. An overlay naming an unknown agent raises.
 - The discovery and composition workflows take `work_kind` (the executor passes the journey's kind) and pick `for_kind(work_kind)`. For a screen kind the context formatter's schema is `models/screen.py::ScreenResearch` (ScreenContext without `source_work`, plus `time_period`), still written to `state["book_context"]`, which the composer and the recommender read as a plain dict. The model has no field in which to invent a source book: that comes from the backend (Story 6).
 - The overlay is NOT in `core/cache_version.py::_PROMPT_MODULES`: that fingerprint is global, and hashing a film-only file there would cold-start every cached book. A screen journey's discovery key carries `|screen=<screen_prompt_hash()>` after `|kind=`, so an overlay edit re-keys films only; a book key is unchanged (pinned).
 
@@ -1605,6 +1605,19 @@ Biography shows up as free text ("grew up near", "early life", "hometown") in an
 - **Chips follow the dropped cities.** `_finalize` takes its "cities before" snapshot before both screen drops, so a chip that names a city they emptied ("Add restaurants in Sarpsborg") is removed instead of filing its places under `cities[0]` (MYS-660).
 - **An emptied compose ends as `NoRegions`.** When the screen drops leave a film or series compose with no city, `compose()` emits discovery's `NoRegions` error (same reader-facing words, `phase=COMPOSITION`) instead of an `ItineraryReady` with no days whose summary could still narrate the dropped city.
 - **Country-only evidence compares resolved countries.** A bare-country evidence entry and a region city's country are both passed through `models.place_key.resolve_country_name`, so "United Kingdom" keeps a region whose city says "UK".
+
+## 47. Place Discovery Asks for Every Scene-Backed Place, Not 3–5; Mood-Only Places Are Gated (2026-12-07)
+
+### Context
+storyland-ai-private#107. For well-known novels, Google AI Mode listed 8–11 real places, each tied to a scene; we listed 4–5, some of them mood-only filler ("St. Petersburg architectural ensemble", "Alexander Gardens represent the past"). `landmark_researcher` asked for "at least 3-5 landmarks across the cities" (3–5 for all cities together) and allowed "atmospheric locations", and the model treated the floor as the target.
+
+### Decision
+Prompt v8 (`agents/prompts/v8.json`, v7 + the two landmark agents). The researcher asks for every real, visitable place that the book names (IN_BOOK) or that a source documents as the model for a place in it (MODEL), each with an address, the specific scene or character, and the source. It must run several searches, including in the book's original language and for walking-tour and "real places in" pages. A mood-only place is allowed only for a city with fewer than 3 scene-backed places and is labeled `mood_only`; the formatter lists it last, so the composer can rank it last (ai-private#108). `LandmarkInfo` gains an optional `address`. Nothing in code caps the list: `build_composition_prompt` passes the whole landmark payload to the composer.
+
+### Trade-offs
+- Measured on four books (see `evaluation/PROMPT_CHANGELOG.md` v8): scene-backed places went from 2–6 to 4–11 per run, filler from 0–3 to 0, and mean discovery time from 13.1 s to 14.2 s.
+- The labels are the model's own claim. A wrong `in_book` is still possible; the composer's `match_type` grounding guard is unchanged.
+- The prompt bump flips the discovery cache namespace once, so the first requests after the ship are cold.
 
 ## Summary: Key Architectural Patterns
 
