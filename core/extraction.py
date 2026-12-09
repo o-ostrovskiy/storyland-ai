@@ -584,6 +584,129 @@ def refile_expansion_places(
     return kept, moved
 
 
+def _as_mapping(value: object) -> dict:
+    """A discovery payload as a dict: a dict as is, a JSON object string parsed,
+    anything else (None, a list, a malformed string) as {} -- no signal."""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def job_known_cities(region_analysis: object, city_discovery: object) -> list:
+    """ai-private#103: every city this job's own discovery named, as
+    ``{"name", "country"}`` -- the cities of every region the region analyzer
+    offered (the reader picked one of them) and the city researcher's list.
+
+    These are the only off-trip cities the expansion guard may act on: a place
+    whose address names one of them is positively somewhere else this book
+    goes. A missing or unreadable payload contributes nothing (fail open)."""
+    known: list = []
+
+    def add(city: object) -> None:
+        if not isinstance(city, dict):
+            return
+        name = city.get("name")
+        if not isinstance(name, str) or not name.strip():
+            return
+        country = city.get("country")
+        known.append({"name": name.strip(), "country": country if isinstance(country, str) else None})
+
+    for region in _as_mapping(region_analysis).get("regions") or []:
+        if isinstance(region, dict):
+            for city in region.get("cities") or []:
+                add(city)
+    for city in _as_mapping(city_discovery).get("cities") or []:
+        add(city)
+    return known
+
+
+def _named_off_trip_city(address: object, off_trip: dict, home: dict) -> Optional[str]:
+    """The name of a known off-trip city this address names as a whole comma
+    segment, or None (no signal). Same reading as
+    ``_find_reconciliation_target``: own-city evidence anywhere in the address
+    wins, a trailing country segment is the country (not a locality) unless it
+    is itself a known city, US state names never count, and a candidate whose
+    country actively disagrees with the address's country is not a match (an
+    unresolvable country on either side is tolerated)."""
+    parts = _address_city_candidates(address)
+    if parts is None:
+        return None
+    address_country = resolve_country_name(parts[-1])
+    home_slug = slug(home.get("name")) if isinstance(home.get("name"), str) else ""
+    home_country = resolve_country_name(home.get("country"))
+    for segment in parts:
+        if home_slug and slug(segment) == home_slug and (
+            address_country is None or home_country is None or home_country == address_country
+        ):
+            return None
+    segments = parts if address_country is None or slug(parts[-1]) in off_trip else parts[:-1]
+    for segment in segments:
+        segment_slug = slug(segment)
+        if not segment_slug or segment_slug in _US_STATE_AND_TERRITORY_SLUGS:
+            continue
+        for city in off_trip.get(segment_slug, ()):
+            city_country = resolve_country_name(city.get("country"))
+            if address_country is None or city_country is None or city_country == address_country:
+                return city["name"]
+    return None
+
+
+def drop_off_trip_expansion_places(
+    cities: list, home_index: int, places: list, known_cities: Sequence[dict]
+) -> Tuple[list, list]:
+    """ai-private#103: an expansion place in a city that is NOT on this trip.
+
+    ``refile_expansion_places`` moves a place whose address names another city
+    ON the trip. A place whose address names a city that is off the trip used to
+    stay under the expansion's city, because an off-trip name is "no signal"
+    there (prod 2026-12-03: two Bogotá places and the town of Ciénaga filed
+    under Aracataca). This step acts only on positive evidence: the address
+    names, as a whole comma segment, a city this job's own discovery knows
+    (``job_known_cities``) that is not on the trip. Such a place is dropped:
+    it has no city on this journey to go to. An address with no such city is
+    kept, as before. Expansion path only; composition does not change.
+
+    Returns ``(kept, dropped)`` in order. Pure. Each drop is logged as
+    ``stop_city_mismatch_dropped`` with ``path="expansion"``.
+    """
+    kept: list = []
+    dropped: list = []
+    if not isinstance(cities, list) or not (0 <= home_index < len(cities)):
+        return list(places or []), dropped
+    home = cities[home_index] if isinstance(cities[home_index], dict) else {}
+    trip_slugs = set(_city_indices_by_slug(cities))
+    off_trip: dict = {}
+    for city in known_cities or ():
+        name = city.get("name") if isinstance(city, dict) else None
+        city_slug = slug(name) if isinstance(name, str) else ""
+        if city_slug and city_slug not in trip_slugs:
+            off_trip.setdefault(city_slug, []).append(city)
+    for place in places or []:
+        named = (
+            _named_off_trip_city(place.get("address"), off_trip, home)
+            if off_trip and isinstance(place, dict)
+            else None
+        )
+        if named is None:
+            kept.append(place)
+            continue
+        dropped.append(place)
+        logger.warning(
+            "stop_city_mismatch_dropped",
+            stop=place.get("name"),
+            filed_under=home.get("name"),
+            named_city=named,
+            path="expansion",
+        )
+    return kept, dropped
+
+
 def _city_names(itinerary_dict: Optional[dict]) -> set:
     """The (lowercased name, resolved-country-or-None) identity of every
     CityPlan currently on this itinerary.

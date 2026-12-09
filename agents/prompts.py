@@ -67,16 +67,25 @@ from pathlib import Path
 # stock brochure phrases. Days come from the stop count (about 3-4 a day), and a
 # city still keeps every in_book and model place (more days, up to 7). Moves
 # place2book:v1:v10:…, another flush that this change does not itself need.
-# v11 (Olga, 2026-12-09): v10 + JOURNEY_CLARITY_BLOCK below, her "write for
+# v11 (2026-12-09, storyland-ai-private#103): v10 + expansions stay in the parent
+# city. expansion_researcher and expansion_formatter ask only for places in the
+# parent city or within about 30 km, and leave out a place in another city even
+# when it fits the request (prod 2026-12-03: Bogotá and Ciénaga places filed
+# under Aracataca). Only those two agents changed; films and series use them too
+# (screen_v1.json does not replace them). core/extraction.py's
+# drop_off_trip_expansion_places is the code backstop. The bump moves the
+# place2book key to place2book:v1:v11:…, a flush this change does not need.
+# v12 (Olga, 2026-12-09; written as v11, renumbered after #346 took v11): v11 + JOURNEY_CLARITY_BLOCK below, her "write for
 # human understanding" rules as ONE block for every agent that writes
 # reader-facing text (plain short words, main point first, no noun stacks, no
-# stock travel phrases, no markdown), replacing READER_CLARITY_RULES from v11
+# stock travel phrases, no markdown), replacing READER_CLARITY_RULES from v12
 # on. A headline came back as "Trace the lavish world of Jay Gatsby…", and a
-# summary showed literal **bold** stars on the page. v11.json itself changes
-# only trip_composer (one no-markdown line under "Reading highlights"). The
-# discovery cache flips on its own (this source and v11.json are fingerprinted);
-# the place2book key moves to place2book:v2:v11:….
-CURRENT_PROMPT_VERSION = "v11"
+# summary showed literal **bold** stars on the page. v12.json itself changes
+# only trip_composer (a no-markdown line under "Reading highlights" and a
+# plain-verb rule on the headline and summary_text). The
+# discovery cache flips on its own (this source and v12.json are fingerprinted);
+# the place2book key moves to place2book:v2:v12:….
+CURRENT_PROMPT_VERSION = "v12"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -318,9 +327,9 @@ READER_CLARITY_RULES = (
 # Olga's "write for human understanding" rules (2026-11-22; her file
 # storyland_marketing/_common/voice/WRITE-FOR-UNDERSTANDING.md, "Codex block"),
 # adapted for a model that writes journey text, as the ONE block every
-# reader-facing writer gets from prompt v11 on (Olga, 2026-12-09). It supersedes
-# READER_CLARITY_RULES for v11+: older versions keep their old block, so a
-# pinned v10 eval run is byte-identical to before. Defined once here and
+# reader-facing writer gets from prompt v12 on (Olga, 2026-12-09). It supersedes
+# READER_CLARITY_RULES for v12+: older versions keep their old block, so a
+# pinned v11 eval run is byte-identical to before. Defined once here and
 # appended at load time, never copied into a JSON prompt by hand. Same module
 # and same no-braces rule as READER_CLARITY_RULES (cache fingerprint; several
 # instructions are str.format templates).
@@ -379,11 +388,11 @@ JOURNEY_CLARITY_BLOCK = (
     "themselves, and is there no star or other markdown in it?"
 )
 
-# Agents that get the v11 block but had no clarity rules before: the region
+# Agents that get the v12 block but had no clarity rules before: the region
 # analyzer writes the region picker's "highlights" and "travel_note" lines.
-_V11_EXTRA_WRITERS = ("region_analyzer",)
+_V12_EXTRA_WRITERS = ("region_analyzer",)
 
-_JOURNEY_CLARITY_FROM = 11
+_JOURNEY_CLARITY_FROM = 12
 
 
 def _version_number(version: str) -> int:
@@ -405,7 +414,7 @@ def clarity_writers(version: str = CURRENT_PROMPT_VERSION) -> tuple[str, ...]:
     """Every agent that gets the clarity block under ``version``."""
     writers = _EXPLANATION_AGENTS + _CONNECTION_AGENTS
     if _version_number(version) >= _JOURNEY_CLARITY_FROM:
-        writers += _V11_EXTRA_WRITERS
+        writers += _V12_EXTRA_WRITERS
     return writers
 
 
@@ -415,7 +424,7 @@ def _inject_clarity_rules(
     """Append the version's clarity block to every agent that writes reader-facing text.
 
     Covers the explanation agents (which also get the tone guardrail), the
-    city/landmark formatters that write the "connection" line and, from v11,
+    city/landmark formatters that write the "connection" line and, from v12,
     the region analyzer. Idempotent, and returns a shallow copy like
     _inject_tone_guardrail.
     """

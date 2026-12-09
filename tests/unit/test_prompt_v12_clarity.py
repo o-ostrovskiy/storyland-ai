@@ -1,9 +1,9 @@
-"""Prompt v11: one shared clarity block for every reader-facing writer (Olga, 2026-12-09).
+"""Prompt v12 (written as v11, renumbered after ai#346 took v11): one shared clarity block for every reader-facing writer (Olga, 2026-12-09).
 
 Two problems on 2026-12-09: a journey headline read "Trace the lavish world of
 Jay Gatsby from Manhattan to the Gold Coast estates." (hard, brochure words),
 and a summary showed literal ``**F. Scott Fitzgerald**`` stars on the page.
-v11 = v10 + JOURNEY_CLARITY_BLOCK (defined once in agents/prompts.py, appended
+v12 = v11 + JOURNEY_CLARITY_BLOCK (defined once in agents/prompts.py, appended
 at load time) + a no-markdown line in trip_composer's reading highlights.
 """
 
@@ -26,17 +26,18 @@ from core.reading_highlights import (
 )
 
 
-def test_v11_is_current():
-    assert CURRENT_PROMPT_VERSION == "v11"
+def test_v12_is_current():
+    assert CURRENT_PROMPT_VERSION == "v12"
 
 
-def test_v11_json_is_v10_plus_the_composer_line_only():
-    v10 = json.loads(Path("agents/prompts/v10.json").read_text(encoding="utf-8"))["agents"]
+def test_v12_json_is_v11_plus_the_composer_lines_only():
     v11 = json.loads(Path("agents/prompts/v11.json").read_text(encoding="utf-8"))["agents"]
-    assert v10.keys() == v11.keys()
-    assert [a for a in v10 if v10[a] != v11[a]] == ["trip_composer"]
-    assert "Never mark bold yourself" in v11["trip_composer"]
-    assert "**" in v11["trip_composer"]  # it names the stars it forbids
+    v12 = json.loads(Path("agents/prompts/v12.json").read_text(encoding="utf-8"))["agents"]
+    assert v11.keys() == v12.keys()
+    assert [a for a in v11 if v11[a] != v12[a]] == ["trip_composer"]
+    assert "Never mark bold yourself" in v12["trip_composer"]
+    assert "never with Trace" in v12["trip_composer"]
+    assert "**" in v12["trip_composer"]  # it names the stars it forbids
 
 
 def test_block_carries_her_rules_and_no_braces():
@@ -85,11 +86,11 @@ def test_researchers_do_not_carry_the_block():
 
 
 def test_older_versions_keep_their_old_block():
-    assert clarity_block("v10") == READER_CLARITY_RULES
-    assert clarity_block("v11") == JOURNEY_CLARITY_BLOCK
-    v10 = load_prompts("v10")
-    assert JOURNEY_CLARITY_BLOCK not in v10.trip_composer
-    assert "region_analyzer" not in clarity_writers("v10")
+    assert clarity_block("v11") == READER_CLARITY_RULES
+    assert clarity_block("v12") == JOURNEY_CLARITY_BLOCK
+    v11 = load_prompts("v11")
+    assert JOURNEY_CLARITY_BLOCK not in v11.trip_composer
+    assert "region_analyzer" not in clarity_writers("v11")
 
 
 def test_film_and_series_writers_carry_the_block_too():

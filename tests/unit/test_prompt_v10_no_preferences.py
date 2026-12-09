@@ -14,9 +14,10 @@ from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts, preferences_blo
 WRITERS = ("trip_composer", "local_atmosphere_formatter")
 
 
-def test_v10_rules_are_still_current():
-    # v11 (2026-12-09) adds the clarity block on top; v10's rules carry over.
-    assert CURRENT_PROMPT_VERSION == "v11"
+def test_v10_is_current_or_later():
+    # v11 (ai-private#103) changes only the expansion agents and v12 (2026-12-09)
+    # adds the clarity block on top; v10's writer rules stand.
+    assert CURRENT_PROMPT_VERSION in ("v10", "v11", "v12")
 
 
 def test_v10_is_v9_plus_the_two_itinerary_writers_only():

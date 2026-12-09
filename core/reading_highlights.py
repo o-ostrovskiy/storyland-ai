@@ -128,7 +128,7 @@ def strip_markdown_emphasis(text: Any) -> Any:
 
     The page bolds on its own (``*_highlights``), so every star in model text
     is printed literally ("the narrative of **Jay Gatsby*", 2026-12-09).
-    Prompt v11 forbids markdown; this is the server-side net for when the model
+    Prompt v12 forbids markdown; this is the server-side net for when the model
     ignores that. Non-strings are returned unchanged.
     """
     if not isinstance(text, str) or ("*" not in text and "__" not in text):

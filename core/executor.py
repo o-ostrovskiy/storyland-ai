@@ -87,6 +87,8 @@ from .extraction import (
     extract_itinerary_from_response,
     extract_expansion_from_state,
     refile_expansion_places,
+    drop_off_trip_expansion_places,
+    job_known_cities,
     extract_book_recommendations_from_state,
     filter_grounded_recommendations,
     validate_composer_envelope,
@@ -2123,6 +2125,16 @@ class WorkflowExecutor:
                 matched_city = source_cities[home_index].get("name", parent_city)
                 new_places, refiled = refile_expansion_places(
                     source_cities, home_index, new_places
+                )
+                # ai-private#103: a place whose address names a city this job's
+                # discovery knows but the trip doesn't (Bogotá under Aracataca)
+                # has no city here to go to, so it is dropped. With every place
+                # dropped, the chip answers like any expansion that found nothing.
+                new_places, _dropped = drop_off_trip_expansion_places(
+                    source_cities,
+                    home_index,
+                    new_places,
+                    job_known_cities(run_state.region_analysis, run_state.city_discovery),
                 )
             updated_cities = []
             for i, city in enumerate(source_cities):
