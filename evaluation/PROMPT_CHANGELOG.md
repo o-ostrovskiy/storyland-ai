@@ -4,6 +4,36 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v12 — 2026-12-09
+
+**Numbering:** written as v11 in storyland-ai PR #347, renumbered v12 when #346 (v11, expansions stay in the parent city) merged first. v12 = v11 + the changes below.
+
+**Why:** two problems Olga found in journey text on 2026-12-09. (1) A summary showed literal markdown on the page: "…to experience the world of \*\*F. Scott Fitzgerald\*\*. Explore the models for West Egg in \*\*Great Neck\*\* … the narrative of \*\*Jay Gatsby\*". The model wrote `**bold**`, and the page prints model text as it is (the page bolds on its own, from `summary_highlights` and `overview_highlights`). (2) Hard, brochure wording: the headline "Trace the lavish world of Jay Gatsby from Manhattan to the Gold Coast estates." is hard to say aloud, and words like "trace", "lavish" and "leverage" should be plain. She asked for her "write for human understanding" rules (`storyland_marketing/_common/voice/WRITE-FOR-UNDERSTANDING.md`, the Codex block) as ONE prompt block on every agent that writes reader-facing text.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts.py` | New `JOURNEY_CLARITY_BLOCK`, defined once and appended at load time to every reader-facing writer: `trip_composer`, `local_atmosphere_formatter`, `expansion_formatter`, `book_recommendation_formatter`, `place_to_book_formatter`, `city_formatter`, `landmark_formatter` and, new in v12, `region_analyzer` (the region picker's highlights and travel note). Films and series get it too (`agents/work_prompts.py`). It says: plain text only, no markdown; main point first; short familiar words, with swaps ("follow" or "see", not "trace"; "rich" or "grand", not "lavish"; "use", not "leverage"); at most one adjective and no tongue-twisters in a headline; no stock travel phrases; clear actors; no noun stacks, invented verbs or strained personification; keep every fact, name and hedge and add nothing; American spelling. From v12 on it replaces `READER_CLARITY_RULES`; v11 and older keep the old block (`clarity_block(version)`), so a pinned v11 eval run is unchanged. |
+| `agents/prompts/v12.json` | v11 + three lines in `trip_composer` only: "Never mark bold yourself" under Reading highlights; the headline starts with a plain verb (Follow, See, Walk, Visit), never Trace, Explore, Discover, Experience or Uncover; `summary_text` uses plain verbs and adjectives. The first live run with the block alone still wrote "Trace…" and "opulent" in two of four books: flash-lite follows the field spec more than an appended block, so the verb rule sits on the two fields too. |
+| `core/reading_highlights.py` | `strip_itinerary_markdown` removes `**`, `*` and `__` from `headline`, `summary_text`, each `overview`, `reason`, `book_hook`, `notes` and `filming_scene` (and from the model's highlight picks) before highlights are matched. This runs on every itinerary path, as the net for when the model ignores the prompt. |
+
+Cache: the discovery cache flips on its own (`agents/prompts.py` source and the v12.json content are fingerprinted); the place2book key moves to `place2book:v2:v12:…`.
+
+### Before/after (live, 2026-12-09)
+Run before the renumbering, so "v11" below means this change (now v12). The composer text is the same in v10 and the new v11 (#346 changed only the expansion agents), so the comparison is the composer before and after this change. One discovery per book, then the first region composed once with the v10 composer and once with this change's. Model `gemini-3.1-flash-lite`, cache off. One run per version, so this is a spot check, not a measurement. "Stock words" counts these in headline, summary, overviews, reasons and book hooks: trace, explore, uncover, navigate, opulent, lavish, rugged, sun-drenched, transformative, pivotal, iconic, breathtaking, stunning, nestled, vibrant, "the world of", immerse, embark, tapestry, evocative, storied, quintessential.
+
+| Book | v10 headline | v11 headline | Stock words v10 → v11 |
+|---|---|---|---|
+| The Great Gatsby | Trace the Jazz Age geography of F. Scott Fitzgerald from Long Island to Manhattan. | Follow the lives of Jay Gatsby and Nick Carraway through New York City. | 6 → 2 |
+| The Talented Mr. Ripley | Trace the coastal inspirations that birthed Patricia Highsmith's iconic Tom Ripley. | Visit the Italian coastal towns that inspired the fictional village of Mongibello. | 8 → 1 |
+| Rebecca | Visit the real-life inspirations behind the haunting Manderley estate in Daphne du Maurier's Cornwall. | Follow the inspiration of Daphne du Maurier from Fowey to the house of Menabilly. | 2 → 0 |
+| A Room with a View | Follow Lucy Honeychurch's path from Florence's boarding houses to the romantic hills of Fiesole. | Follow Lucy Honeychurch from the streets of Florence to the quiet hills of Fiesole. | 2 → 1 |
+| **Total** | | | **18 → 4** |
+
+No run wrote markdown stars (raw composer output counted before the strip), so the strip was not exercised live; unit tests cover it. The v11 summaries kept every place and character from the research, and checking them by hand found no invented fact. Left over: "traces", "opulent", "the world of" and "iconic" once each, and v11 summaries often open with "Follow" too.
+
+---
+
 ## v10 — 2026-12-08
 
 **Numbering:** written as v8 in storyland-ai PR #343, renumbered v10 when it was merged after #337 (v8, scene places) and #340 (v9, the composer keeps the book's places). v10 = v9 + the changes below; the v9 rule that every `in_book` and `model` place stays (adding days, up to 7) is kept, now at about 3-4 stops a day instead of the reader's pace.

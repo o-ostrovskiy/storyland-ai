@@ -17,12 +17,20 @@ def _agents(version: str) -> dict:
     return json.loads(Path(f"agents/prompts/{version}.json").read_text(encoding="utf-8"))["agents"]
 
 
+def _current_block(instruction: str) -> str:
+    """An older version's instruction with the current version's clarity block (v11)."""
+    from agents.prompts import READER_CLARITY_RULES, clarity_block
+
+    return instruction.replace(READER_CLARITY_RULES, clarity_block())
+
+
 def test_v8_landmark_agents_are_still_current():
     # v9 (ai-private#108) and v10 (ai#343) changed only the itinerary writers, so
     # the current landmark agents are v8's (pinned in test_prompt_v9_composer_keeps_book_places).
-    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10", "v11")
+    # v12 (2026-12-09) swaps only the appended clarity block on the formatter.
+    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10", "v11", "v12")
     assert load_prompts().landmark_researcher == load_prompts("v8").landmark_researcher
-    assert load_prompts().landmark_formatter == load_prompts("v8").landmark_formatter
+    assert load_prompts().landmark_formatter == _current_block(load_prompts("v8").landmark_formatter)
 
 
 def test_v8_is_v7_plus_the_landmark_agents_only():
@@ -108,10 +116,10 @@ def test_films_and_series_keep_the_v7_landmark_formatter():
 
     work_prompts._cache.clear()
     try:
-        assert work_prompts.for_kind("book").landmark_formatter == load_prompts("v8").landmark_formatter
+        assert work_prompts.for_kind("book").landmark_formatter == _current_block(load_prompts("v8").landmark_formatter)
         for kind in ("film", "series"):
             formatter = work_prompts.for_kind(kind).landmark_formatter
-            assert formatter == load_prompts("v7").landmark_formatter, kind
+            assert formatter == _current_block(load_prompts("v7").landmark_formatter), kind
             assert '"mood_only"' not in formatter, kind
     finally:
         work_prompts._cache.clear()

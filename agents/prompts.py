@@ -75,7 +75,17 @@ from pathlib import Path
 # (screen_v1.json does not replace them). core/extraction.py's
 # drop_off_trip_expansion_places is the code backstop. The bump moves the
 # place2book key to place2book:v1:v11:…, a flush this change does not need.
-CURRENT_PROMPT_VERSION = "v11"
+# v12 (Olga, 2026-12-09; written as v11, renumbered after #346 took v11): v11 + JOURNEY_CLARITY_BLOCK below, her "write for
+# human understanding" rules as ONE block for every agent that writes
+# reader-facing text (plain short words, main point first, no noun stacks, no
+# stock travel phrases, no markdown), replacing READER_CLARITY_RULES from v12
+# on. A headline came back as "Trace the lavish world of Jay Gatsby…", and a
+# summary showed literal **bold** stars on the page. v12.json itself changes
+# only trip_composer (a no-markdown line under "Reading highlights" and a
+# plain-verb rule on the headline and summary_text). The
+# discovery cache flips on its own (this source and v12.json are fingerprinted);
+# the place2book key moves to place2book:v2:v12:….
+CURRENT_PROMPT_VERSION = "v12"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -240,7 +250,9 @@ def load_prompts(version: str = CURRENT_PROMPT_VERSION) -> AgentPrompts:
             )
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        agents_data = _inject_clarity_rules(_inject_tone_guardrail(data["agents"]))
+        agents_data = _inject_clarity_rules(
+            _inject_tone_guardrail(data["agents"]), version=version
+        )
         _cache[version] = AgentPrompts(**agents_data)
     return _cache[version]
 
@@ -312,18 +324,116 @@ READER_CLARITY_RULES = (
 )
 
 
-def _inject_clarity_rules(agents_data: dict) -> dict:
-    """Append READER_CLARITY_RULES to every agent that writes reader-facing text.
+# Olga's "write for human understanding" rules (2026-11-22; her file
+# storyland_marketing/_common/voice/WRITE-FOR-UNDERSTANDING.md, "Codex block"),
+# adapted for a model that writes journey text, as the ONE block every
+# reader-facing writer gets from prompt v12 on (Olga, 2026-12-09). It supersedes
+# READER_CLARITY_RULES for v12+: older versions keep their old block, so a
+# pinned v11 eval run is byte-identical to before. Defined once here and
+# appended at load time, never copied into a JSON prompt by hand. Same module
+# and same no-braces rule as READER_CLARITY_RULES (cache fingerprint; several
+# instructions are str.format templates).
+JOURNEY_CLARITY_BLOCK = (
+    "\n\n## WRITE FOR HUMAN UNDERSTANDING (every text a reader sees)\n"
+    "These rules cover every reader-facing text you write: headline, title, "
+    "summary, overview, reason, book hook, tip, note, connection, relevance, "
+    "why it fits, highlights and travel notes. The reader is a curious traveler "
+    "who may not know the book well. They must follow each sentence on one "
+    "read, and a few extra words are worth it when they make the meaning "
+    "clearer.\n"
+    "- Plain text only. No markdown anywhere: no asterisks (* or **), no "
+    "underscores for emphasis, no # headings, no bullet characters inside a "
+    "text field. The app bolds names and highlight phrases itself, and any "
+    "star you write is printed on the page as a star.\n"
+    "- Put the main point first: what happens in the book at this place, who "
+    "is there, or why the author wrote about it. Then, if there is room, why it "
+    "is worth seeing today.\n"
+    "- Use short, familiar words that a reader could say aloud without "
+    "stumbling. Write \"follow\" or \"see\", not \"trace\"; \"rich\" or "
+    "\"grand\", not \"lavish\" or \"opulent\"; \"use\", not \"leverage\"; "
+    "\"start\", not \"embark\"; \"look at\", not \"delve into\"; \"famous\", "
+    "not \"iconic\"; \"neat\", not \"manicured\". At most one adjective "
+    "before a noun, and no alliteration or tongue-twisters in a headline.\n"
+    "- No stock travel phrases: never \"breathtaking\", \"stunning\", "
+    "\"nestled\", \"vibrant\", \"hidden gem\", \"iconic\", \"quintessential\", "
+    "\"tapestry\", \"storied\", \"evocative\", \"opulent\", \"lavish\", "
+    "\"rugged\", \"sun-drenched\", \"transformative\", \"pivotal\", \"a "
+    "must-see\", \"step back in time\", \"the world of\", \"immerse yourself\", "
+    "\"embark on\". Never use \"trace\", \"explore\", \"uncover\" or \"navigate\" "
+    "for what a traveler or a character does, and do not open a sentence with "
+    "\"Experience\", \"Discover\", \"Explore\" or \"Trace\". Say the specific "
+    "thing instead.\n"
+    "- Name the actors. Use the character's, author's or book's name instead of "
+    "an unclear \"it\", \"this\" or \"they\", and say who does what.\n"
+    "- Keep the subject next to its verb. Split a sentence that carries more "
+    "than one idea instead of nesting clauses inside it.\n"
+    "- Unpack noun stacks (\"Victorian dockside smuggling-scene backdrop\") "
+    "into a phrase that shows the relationship (\"the docks where the smugglers "
+    "meet in chapter 3\"). Keep small connecting words such as \"that\", "
+    "\"where\" and \"because\".\n"
+    "- No invented verbs and no strained personification: a place does not "
+    "\"whisper\", \"breathe\" or \"beckon\". A metaphor is fine only when it "
+    "makes the point clearer.\n"
+    "- Explain a needed literary or historical term in a few words the first "
+    "time it appears.\n"
+    "- Keep every fact, name, qualification and hedge from the research "
+    "(\"inspired by\", \"likely\", \"the author never named it\"). Add nothing "
+    "the research does not support. If the link is loose, say so honestly "
+    "rather than dressing it up.\n"
+    "- Respect every length limit in these instructions, but never compress so "
+    "far that the meaning becomes unclear.\n"
+    "- American spelling (neighborhood, traveler, color).\n"
+    "Before returning, read each text as that traveler: could they follow it "
+    "without rereading or guessing, is every word one they would use "
+    "themselves, and is there no star or other markdown in it?"
+)
 
-    Covers the explanation agents (which also get the tone guardrail) and the
-    city/landmark formatters that write the "connection" line. Idempotent, and
-    returns a shallow copy like _inject_tone_guardrail.
+# Agents that get the v12 block but had no clarity rules before: the region
+# analyzer writes the region picker's "highlights" and "travel_note" lines.
+_V12_EXTRA_WRITERS = ("region_analyzer",)
+
+_JOURNEY_CLARITY_FROM = 12
+
+
+def _version_number(version: str) -> int:
+    """``"v11"`` -> 11; anything unparseable (a test label) counts as current."""
+    try:
+        return int(version.lstrip("v"))
+    except ValueError:
+        return _version_number(CURRENT_PROMPT_VERSION)
+
+
+def clarity_block(version: str = CURRENT_PROMPT_VERSION) -> str:
+    """The reader-clarity block a prompt version appends to its writers."""
+    if _version_number(version) >= _JOURNEY_CLARITY_FROM:
+        return JOURNEY_CLARITY_BLOCK
+    return READER_CLARITY_RULES
+
+
+def clarity_writers(version: str = CURRENT_PROMPT_VERSION) -> tuple[str, ...]:
+    """Every agent that gets the clarity block under ``version``."""
+    writers = _EXPLANATION_AGENTS + _CONNECTION_AGENTS
+    if _version_number(version) >= _JOURNEY_CLARITY_FROM:
+        writers += _V12_EXTRA_WRITERS
+    return writers
+
+
+def _inject_clarity_rules(
+    agents_data: dict, version: str = CURRENT_PROMPT_VERSION
+) -> dict:
+    """Append the version's clarity block to every agent that writes reader-facing text.
+
+    Covers the explanation agents (which also get the tone guardrail), the
+    city/landmark formatters that write the "connection" line and, from v12,
+    the region analyzer. Idempotent, and returns a shallow copy like
+    _inject_tone_guardrail.
     """
+    block = clarity_block(version)
     out = dict(agents_data)
-    for name in _EXPLANATION_AGENTS + _CONNECTION_AGENTS:
+    for name in clarity_writers(version):
         instruction = out.get(name)
-        if isinstance(instruction, str) and READER_CLARITY_RULES not in instruction:
-            out[name] = instruction + READER_CLARITY_RULES
+        if isinstance(instruction, str) and block not in instruction:
+            out[name] = instruction + block
     return out
 
 

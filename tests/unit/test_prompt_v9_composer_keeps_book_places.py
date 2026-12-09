@@ -23,7 +23,7 @@ def _agents(version: str) -> dict:
 
 def test_v9_rules_are_still_current():
     # v10 (ai#343) rewrote the composer's preference parts; v9's book-places rules stay.
-    assert CURRENT_PROMPT_VERSION == "v11"
+    assert CURRENT_PROMPT_VERSION == "v12"
     current = load_prompts().trip_composer
     assert "Keep EVERY \"in_book\" and \"model\" place that lies in a selected city" in current
     assert "There is no maximum for the book's own places." in current

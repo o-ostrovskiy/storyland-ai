@@ -20,8 +20,9 @@ def _agents(version: str) -> dict:
     return json.loads(Path(f"agents/prompts/{version}.json").read_text(encoding="utf-8"))["agents"]
 
 
-def test_v11_is_current():
-    assert CURRENT_PROMPT_VERSION == "v11"
+def test_v11_rules_are_still_current():
+    # v12 (2026-12-09) adds the clarity block on top; v11's expansion rules carry over.
+    assert CURRENT_PROMPT_VERSION in ("v11", "v12")
 
 
 def test_v11_is_v10_plus_the_two_expansion_agents_only():

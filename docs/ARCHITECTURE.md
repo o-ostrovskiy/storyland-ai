@@ -1640,6 +1640,22 @@ Matching is tolerant, so a place the composer kept under another spelling is not
 
 Measured on the 17 books of `place_recall_v1`, research on `gemini-3.8-flash` (thinking low, PR #341), with one compose per region scored without and with the backfill: route recall (in book) rose from 59% to 74%, equal to discovery recall, and in-book places lost in compose fell from 33 to 11 (the rest are in regions the eval does not compose). The backfill added 44 stops to 9 cities and took under 1 ms per route.
 
+## 49. One Clarity Block for Every Reader-Facing Writer, and No Markdown in Generated Text (2026-12-09)
+
+### Context
+Olga found two problems in journey text on 2026-12-09: a summary with literal `**bold**` stars on the page (one cut to `**Jay Gatsby*`), and a headline in hard brochure words ("Trace the lavish world of Jay Gatsby…"). Clarity rules existed since 2026-11-22 (`READER_CLARITY_RULES`), but they covered the "why this place" link, not word choice or headlines, and the region analyzer had none.
+
+### Decision
+Prompt v12 (written as v11, renumbered after #346). Olga's "write for human understanding" rules become one block, `JOURNEY_CLARITY_BLOCK` in `agents/prompts.py`, defined once and appended at load time to every agent that writes text a reader sees (`clarity_writers(version)`), book and screen kinds alike. The block is version-gated (`clarity_block(version)`): v12+ get it, older versions keep `READER_CLARITY_RULES`, so a prompt version stays immutable. Field-level rules that the model must not miss (no markdown under Reading highlights, a plain verb at the start of the headline) also sit in `v12.json`'s composer text, because a live run showed flash-lite follows a field spec more than an appended section.
+
+No markdown is enforced three times: the prompt forbids it; `core/reading_highlights.py` strips `**`/`*`/`__` from every itinerary text field before highlights are matched; and the web page strips it where each generated field is rendered (storyland-web `utils/plainText.ts`), which also covers journeys saved before v12.
+
+### Trade-offs
+- The block makes every writer's instruction about 700 tokens longer.
+- Word bans are a list; the model can still find a new stock phrase. The live spot check (`evaluation/PROMPT_CHANGELOG.md` v12) cut listed stock words from 18 to 4 across four books, not to zero.
+- The server strip removes every `*` from those fields, including a legitimate one; journey text has no use for one.
+- The web strip is at render, not in `sanitizeItinerary`: a journey edit is checked against the stored row stop for stop (storyland-services `check_edit`), so the stored copy must keep its text byte for byte.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |

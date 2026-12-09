@@ -20,13 +20,15 @@ def test_rules_cover_the_link_and_the_honesty_limits():
 
 
 def test_explanation_and_connection_agents_carry_the_rules():
-    prompts = load_prompts()
+    # v11 replaced this block with JOURNEY_CLARITY_BLOCK (test_prompt_v11_clarity.py);
+    # v10 and older keep it.
+    prompts = load_prompts("v10")
     for name in _EXPLANATION_AGENTS + _CONNECTION_AGENTS:
         assert getattr(prompts, name).count(READER_CLARITY_RULES) == 1, name
 
 
 def test_researchers_do_not_carry_the_rules():
-    prompts = load_prompts()
+    prompts = load_prompts("v10")
     assert READER_CLARITY_RULES not in prompts.city_researcher
     assert READER_CLARITY_RULES not in prompts.place_to_book_researcher
 
@@ -39,7 +41,7 @@ def test_template_agents_still_format():
 
 def test_injection_is_idempotent_and_leaves_others_alone():
     base = {"city_formatter": "Format.", "city_researcher": "Search."}
-    once = _inject_clarity_rules(base)
-    twice = _inject_clarity_rules(once)
+    once = _inject_clarity_rules(base, version="v10")
+    twice = _inject_clarity_rules(once, version="v10")
     assert once == twice
     assert twice["city_researcher"] == "Search."
