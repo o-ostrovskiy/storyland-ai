@@ -62,18 +62,20 @@ class TestForKind:
             assert getattr(prompts, name) == expected
 
     @pytest.mark.parametrize("kind", SCREEN)
-    def test_the_composer_keeps_the_v8_book_text_and_adds_the_screen_rules(self, kind):
-        # Prompt v9 (ai-private#108) changed the book composer to rank the v8
-        # book labels (in_book/model/mood_only), which a film's v7 landmark
-        # formatter never writes, so films keep v8's composer text.
-        # The appended clarity block is the current version's (v11, 2026-12-09).
-        from agents.prompts import READER_CLARITY_RULES, clarity_block
-
-        book = load_prompts("v8").trip_composer.replace(READER_CLARITY_RULES, clarity_block())
+    def test_the_composer_is_the_current_book_text_plus_the_screen_rules(self, kind):
+        # screen_v3 (QA 2026-12-09, Notting Hill: "For the moderate budget
+        # traveller"): the overlay no longer replaces the composer with v8's
+        # text, so v10's "no reader preferences" and v12's plain words and
+        # no-markdown rules reach films. Step 6 is appended to the book text.
+        assert "trip_composer" not in OVERLAY["replace"]
         screen = for_kind(kind).trip_composer
-        assert screen == book + OVERLAY["append"]["trip_composer"]
-        for rule in ('"filmed_here"', '"set_here"', "filming_scene", "fictional"):
+        assert screen == load_prompts().trip_composer + OVERLAY["append"]["trip_composer"]
+        for rule in ('"filmed_here"', '"set_here"', "filming_scene", "fictional", "Read the steps above for this work"):
             assert rule in screen
+        # The v8 preference defaults are gone; only the bans that name them remain.
+        assert "use defaults: moderate budget" not in screen
+        assert "budget-conscious traveller…" not in screen
+        assert "Never mark bold yourself" in screen
 
     @pytest.mark.parametrize("kind", SCREEN)
     def test_every_other_agent_is_the_book_text(self, kind):

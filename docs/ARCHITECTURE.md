@@ -1664,6 +1664,10 @@ No markdown is enforced three times: the prompt forbids it; `core/reading_highli
 - The server strip removes every `*` from those fields, including a legitimate one; journey text has no use for one.
 - The web strip is at render, not in `sanitizeItinerary`: a journey edit is checked against the stored row stop for stop (storyland-services `check_edit`), so the stored copy must keep its text byte for byte.
 
+### Addendum (2026-12-09, QA on "Notting Hill"): films get the same composer, and possessives keep their apostrophe
+- **The screen overlay no longer replaces the composer** (`screen_v3`). Until `screen_v2` a film's `trip_composer` was v8's text, so v10's "no reader preferences" and the v12 composer rules never reached films ("For the moderate budget traveller"). Now the overlay only appends Step 6, which tells the model how to read the book terms for a film. The current composer already reads a film's v7 labels, and the code guards (`drop_filmed_here_without_filming_scene`, `drop_unclaimed_screen_stops`, no route backfill for screen kinds) are unchanged.
+- **Missing possessive apostrophes are repaired in code.** The composer sometimes writes "William Thackers home" (Langfuse trace `93613ee6…`; the research had no possessive to copy). The clarity block now asks for the apostrophe, and `restore_itinerary_possessives` (`core/reading_highlights.py`) repairs one only when the bare name is known from the same journey or the book names, the next word is a listed home, place or family noun, and no "the" comes before it. A real name that ends in s is never touched.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |

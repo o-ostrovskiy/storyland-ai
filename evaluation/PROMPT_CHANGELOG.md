@@ -4,6 +4,32 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## screen_v3, and the v12 clarity block amended — 2026-12-09 (QA on "Notting Hill")
+
+**Why:** QA on a fresh "Notting Hill" (1999) film journey on main found two text problems.
+- (#51) The summary said "This itinerary follows…" and "For the moderate budget traveller". Films and series ran the composer through the screen overlay, which REPLACED `trip_composer` with v8's text (pinned in v9 so films would not read the book labels). v8 still had the "use defaults: moderate budget" block and "explicitly mention one preference", and none of v10's or v12's composer rules reached films. The shared clarity block did reach them; it is appended to replaced text too.
+- (#48) "William Thackers home", "William Thackers apartment", "Tonys restaurant". Langfuse trace `93613ee6…` shows that the `trip_composer` output itself had no apostrophe. The research it read had no possessive at all ("the flat for William Thacker"), and nothing after the model changes the text: not the tone guardrail, the markdown strip, the gateway or the web. Other runs the same day wrote "Thacker's" correctly, so this is an occasional flash-lite slip.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/screen_v3.json` | `screen_v2` without the `trip_composer` replace. Films and series now get the current book composer (v12: no preferences, no brochure phrases, plain-verb headline, no markdown) plus Step 6, appended as before. Step 6 gains one line that says how to read the book terms for a film: "the book" is the film or series, "in_book" (older label "mentioned in book") is a filmed or set place, author sites are not used, and Step 6 wins where they differ. The v12 composer already maps a film's v7 landmark labels ("mentioned in book" as `in_book`). Everything else is unchanged from `screen_v2`. `SCREEN_PROMPT_VERSION = "screen_v3"`; the film discovery cache re-keys on its own (`screen_prompt_hash`). |
+| `agents/prompts.py` `JOURNEY_CLARITY_BLOCK` | Two lines added: "a possessive keeps its apostrophe ("William Thacker's house", "Tony's restaurant", "the residents' gardens")", and "Call the trip a "journey", never an "itinerary"". Amended in place, without a new vN: v12 merged today and is not deployed. |
+| `core/reading_highlights.py` | `restore_itinerary_possessives` puts back a missing possessive apostrophe in every itinerary text field, run inside `apply_reading_highlights`. It is narrow on purpose. The bare name must be known: a book name, or a word the same journey writes elsewhere without the s. After a first name, the whole name must appear elsewhere ("William Thacker"). The next word must be one of a short list of home, place and family nouns. No "the" may come before it. So "Dickens house", "Tennessee Williams house" and "the Buchanans house" are left as written. |
+
+### Live check (2026-12-09, `gemini-3.1-flash-lite`, cache off, one run each, the same book)
+| | before (main, screen_v2) | after (screen_v3) |
+|---|---|---|
+| Headline | Visit the iconic locations from the 1999 film Notting Hill across London. | Follow William Thacker and Anna Scott through the streets of Notting Hill to Shepperton. |
+| Summary, preference line | "With a moderate pace in mind, this trip allows plenty of time…" | none |
+| "itinerary" in the text | 1 | 0 |
+| Possessives | all with an apostrophe | all with an apostrophe ("William Thacker's house") |
+| Screen claims | 5 filmed_here | 3 filmed_here, 2 set_here (all filled) |
+
+The model wrote every apostrophe correctly in both runs, so the repair was not exercised live; unit tests cover it with the QA strings. Left over: "Explore the locations…" once in the new summary, although the block lists it.
+
+---
+
 ## Composition user prompt — 2026-12-09 (no version bump)
 
 **Why:** QA on main. Stop sources read "Source: Discovery research notes that…", which is our own pipeline stage shown to readers, and they repeated the stop's reason. A Rebecca stop, the "Daphne du Maurier Literary Centre", was labeled `literal` ("In the book"), although the book never names it.

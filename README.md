@@ -341,7 +341,8 @@ storyland-ai/
 │       ├── v11.json              # + expansions stay in the parent city (ai-private#103)
 │       ├── v12.json              # Current prompts (CURRENT_PROMPT_VERSION): + shared clarity block, no markdown
 │       ├── screen_v1.json        # Film and series overlay, kept for history
-│       └── screen_v2.json        # Film and series overlay in use (agents/work_prompts.py)
+│       ├── screen_v2.json        # Film and series overlay (history)
+│       └── screen_v3.json        # Film and series overlay in use (agents/work_prompts.py): Step 6 appended to the current composer
 │
 ├── core/                # Transport-agnostic orchestration & SDK
 │   ├── executor.py      # WorkflowExecutor (discover/compose/expand/recommend)

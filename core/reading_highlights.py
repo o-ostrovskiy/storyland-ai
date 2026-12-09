@@ -158,6 +158,90 @@ def strip_itinerary_markdown(itinerary: Any) -> Any:
     return itinerary
 
 
+# A possessive the model wrote without its apostrophe: "William Thackers home",
+# "Tonys restaurant" (QA, Notting Hill, 2026-12-09; the trip_composer output
+# itself, Langfuse trace 93613ee6). Repaired only when all three hold, so a
+# real name ending in s ("Dickens house", "Tennessee Williams house") is never
+# touched:
+# 1. the bare name is known: a book name, or a capitalized word that appears
+#    elsewhere in this journey WITHOUT the s ("Tony"); after a first name the
+#    whole name must be known that way ("William Thacker"), so "Tennessee
+#    Williams house" stays even when a "William" appears elsewhere;
+# 2. the next word is one of these nouns (a home, a place or a relation);
+# 3. no "the" before it ("the Tonys", "the Buchanans house" stay as written).
+_POSSESSED_NOUNS = (
+    "home|house|flat|apartment|room|bedroom|door|garden|gardens|estate|mansion|"
+    "cottage|farm|villa|castle|restaurant|cafe|café|bar|pub|shop|bookshop|"
+    "bookstore|store|office|studio|workshop|school|church|grave|birthplace|"
+    "hotel|boat|car|wedding|party|family|friend|friends|wife|husband|sister|"
+    "brother|mother|father|daughter|son|favorite|first|last|own"
+)
+_MISSING_POSSESSIVE = re.compile(
+    r"(?<![\w'’])(?P<the>(?:[Tt]he)\s+)?(?:(?P<first>[A-Z][a-z]+)\s+)?(?P<name>[A-Z][a-z]{2,})s\s+(?=(?:"
+    + _POSSESSED_NOUNS
+    + r")\b)"
+)
+_CAPITALIZED_WORD = re.compile(r"(?<![\w'’])([A-Z][a-z]{2,})(?![\w'’])")
+
+
+def _itinerary_text_fields(itinerary: dict):
+    """(container, key) for every reader-facing text field of a TripItinerary dict."""
+    for key in _ITINERARY_TEXT_FIELDS:
+        yield itinerary, key
+    for city in itinerary.get("cities") or []:
+        if not isinstance(city, dict):
+            continue
+        for key in _CITY_TEXT_FIELDS:
+            yield city, key
+        for stop in city.get("stops") or []:
+            if isinstance(stop, dict):
+                for key in _STOP_TEXT_FIELDS:
+                    yield stop, key
+
+
+def restore_possessive_apostrophes(text: Any, bare_names: Iterable[str], evidence: str = "") -> Any:
+    """``"William Thackers home"`` -> ``"William Thacker's home"`` for a known bare name.
+
+    See the rules above ``_POSSESSED_NOUNS``. ``evidence`` is the journey's
+    other text, searched for the whole name after a first name. Non-strings are
+    returned unchanged.
+    """
+    if not isinstance(text, str):
+        return text
+    known = set(bare_names)
+
+    def fix(match: "re.Match[str]") -> str:
+        name, first = match.group("name"), match.group("first")
+        if match.group("the") or name not in known:
+            return match.group(0)
+        if first and not re.search(
+            r"(?<![\w'’])" + re.escape(f"{first} {name}") + r"(?![\w'’])", evidence
+        ):
+            return match.group(0)
+        return match.group(0).replace(match.group("name") + "s", match.group("name") + "'s", 1)
+
+    return _MISSING_POSSESSIVE.sub(fix, text)
+
+
+def restore_itinerary_possessives(itinerary: Any, names: Iterable[str] = ()) -> Any:
+    """Apply ``restore_possessive_apostrophes`` to every text field, in place.
+
+    The bare names are the known names' words plus every capitalized word the
+    journey itself writes without a trailing s.
+    """
+    if not isinstance(itinerary, dict):
+        return itinerary
+    fields = [(c, k) for c, k in _itinerary_text_fields(itinerary) if isinstance(c.get(k), str)]
+    full_names = [name for name in names if isinstance(name, str)]
+    bare = {word for name in full_names for word in name.split()}
+    for container, key in fields:
+        bare.update(_CAPITALIZED_WORD.findall(container[key]))
+    evidence = "\n".join(full_names + [container[key] for container, key in fields])
+    for container, key in fields:
+        container[key] = restore_possessive_apostrophes(container[key], bare, evidence)
+    return itinerary
+
+
 def apply_reading_highlights(itinerary: Any, names: List[str]) -> Any:
     """Rewrite every highlights list in a TripItinerary dict in place; returns it.
 
@@ -170,6 +254,7 @@ def apply_reading_highlights(itinerary: Any, names: List[str]) -> Any:
     if not isinstance(itinerary, dict):
         return itinerary
     strip_itinerary_markdown(itinerary)
+    restore_itinerary_possessives(itinerary, names)
     itinerary["summary_highlights"] = pick_highlights(
         itinerary.get("summary_text"), itinerary.get("summary_highlights"), names
     )
