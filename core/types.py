@@ -41,8 +41,10 @@ class ExecutorConfig:
     # cache_enabled defaults True so an absent value never silently disables
     # caching (matches common.config.Config's CACHE_ENABLED default).
     cache_enabled: bool = True
-    cache_ttl_seconds: int = 86400
-    cache_max_entries: int = 500
+    # Journeys (discover + compose) are kept 30 days (Olga, 2026-12-10); a
+    # prompt change still empties the cache through the version hash in the key.
+    cache_ttl_seconds: int = 2592000
+    cache_max_entries: int = 5000
     # Cache backend: "memory" (in-process, default for direct/library use and
     # tests) or "disk" (persistent SQLite on a docker volume, survives
     # restart/redeploy). The deployed app sets this to "disk" via CACHE_BACKEND;
