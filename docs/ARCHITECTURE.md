@@ -863,7 +863,7 @@ After generating a travel itinerary based on a book, readers often want to know 
 Cache Discovery results in a **persistent, SQLite-backed `diskcache`** store that survives restart/redeploy, keyed with a **content fingerprint** so code changes self-invalidate the cache.
 
 ### Implementation
-- `core/cache.py` + `core/disk_cache.py`; config `CACHE_ENABLED` (default **true** — a missing env var degrades to caching on, never a correctness bug), `CACHE_BACKEND` (`disk` = persistent SQLite on a docker volume, or in-memory), `CACHE_DIR`, `CACHE_TTL_SECONDS`, `CACHE_MAX_ENTRIES`. Effective config logged at boot.
+- `core/cache.py` + `core/disk_cache.py`; config `CACHE_ENABLED` (default **true** — a missing env var degrades to caching on, never a correctness bug), `CACHE_BACKEND` (`disk` = persistent SQLite on a docker volume, or in-memory), `CACHE_DIR`, `CACHE_TTL_SECONDS` (default **2592000 = 30 days** for journeys, Olga 2026-12-10; a prompt change still empties the cache through the version hash in the key), `CACHE_MAX_ENTRIES` (default **5000**). Place-to-book has its own TTLs: 30 days found, 1 h not-found. Effective config logged at boot.
 - `core/cache_version.py` — `compute_cache_version()` hashes the model name plus the **source of the prompt/schema modules** (`_PROMPT_MODULES`, which includes `models.discovery`, `models.place_key`, `core.regions`). A model/prompt/schema change mints a new namespace; stale entries can never be served after a deploy that changed what a cached result means. **Prompt data (MYS-462):** the prompt JSON is data, not source, so `inspect.getsource()` can't see it; the fingerprint therefore also mixes in `agents.prompts.prompt_content_hash()` — a hash of the *active* `vN.json` file's content. A `CURRENT_PROMPT_VERSION` bump and an in-place JSON edit both flush the cache; editing an inactive version (e.g. `v1.json`) does not.
 
 ### Rationale
@@ -1271,13 +1271,13 @@ Place→book results sat in an in-process `TTLCache`, so every deploy or restart
 
 - The resolver's cache follows `CACHE_BACKEND`. On disk it is its own store at `<CACHE_DIR>/place2book`, on the same volume as Discovery but with its own LRU budget (`build_place_to_book_cache`).
 - Keys are `place2book:v1:<CURRENT_PROMPT_VERSION>:<place>`, so a prompt bump invalidates them.
-- `found` is kept 6h and `not_found` 1h (matching the gateway), through a per-entry `ttl_seconds` on both cache backends.
+- `found` is kept 30 days (Olga, 2026-12-10; was 6h) and `not_found` 1h (matching the gateway), through a per-entry `ttl_seconds` on both cache backends.
 - A model error raises before any write. No formatter output, a malformed one, or no researcher text with nothing to show is "couldn't check": the caller gets the same not-found envelope, unwritten.
 - Entries are plain dicts validated on read. An unreadable entry or a failed read is a miss; a failed write still answers.
 
 ### Trade-offs
 
-- An in-place edit to a prompt's JSON doesn't change the key (storyland-ai-private#40); the stale window is bounded by the 6h TTL.
+- An in-place edit to a prompt's JSON doesn't change the key (storyland-ai-private#40); the stale window is bounded by the 30-day TTL, so bump the prompt version or the key prefix after such an edit.
 - The gateway can't tell a "couldn't check" from a real `found: false`, so it still remembers that answer for its own 1h. The envelope is unchanged here on purpose.
 
 ### Addendum (2026-11-10, ai-private#71): v4 place→book prompts and a one-entry-per-book guard
@@ -1702,7 +1702,7 @@ No markdown is enforced three times: the prompt forbids it; `core/reading_highli
 | **Search-grounding receipts + fail-closed discovery (ADR #26)** | A claim the product cannot support is demoted rather than shipped at full confidence; skip rate measurable per researcher; enforcement and the metric give one answer on an unobserved receipt | User-visible downgrade at today's 46% skip rate; a wholesale instrumentation fault demotes everything (loud, by design); one cold-cache window at the `v3` bump |
 | **Union eval reads + `eval_id` case key (ADR #27)** | Read side migrates alone and stays total at every step of the Nov 16 cutoff; a run-scoped id can never silently disable the per-case cap; an incomplete read refuses rather than answering short | Calibration depends on a metadata key, not an API field; a missing `eval_id` or a truncated run stops the build rather than degrading it |
 | **Composer truncation at the model boundary (ADR #29)** | A cut-off envelope is retried once, then a clean transient error; never half-recovered; counted as an eval defect | Local-atmosphere composer not yet covered; a retry costs one more composer call on that rare path |
-| **Persistent place→book cache (ADR #30)** | A restart costs no repeat AI runs; a failed check is never remembered as "no books here" | In-place prompt edits wait out the 6h TTL; the gateway still holds a failed check for 1h |
+| **Persistent place→book cache (ADR #30)** | A restart costs no repeat AI runs; a failed check is never remembered as "no books here" | In-place prompt edits wait out the 30-day TTL unless the version or key prefix is bumped; the gateway still holds a failed check for 1h |
 | **Work kind on the AI contract (ADR #31)** | Films and series ride the same pipeline; a book request, its metadata event and its cache key are byte-identical | Book fields and `work` coexist on the wire; film prompts are a later story |
 | **Screen claims need evidence (ADR #34)** | A film/series stop is "set here" only with a cited, research-traced source | Unsupported "set here" ships as "filmed here" + vibe: under-claims, never over-claims |
 | **Work kind on every trace (ADR #37)** | Screen journeys filter apart from books in Langfuse (`work_kind:<kind>` tag + metadata, overlay hash on films) | Only discovery and composition carry a screen kind; other runs say `book` |

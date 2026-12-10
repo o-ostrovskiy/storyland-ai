@@ -194,8 +194,8 @@ jobs:
                 - AGENT_TIMEOUT=120
                 - ENABLE_ADK_DEBUG=false
                 - CACHE_ENABLED=true
-                - CACHE_TTL_SECONDS=86400
-                - CACHE_MAX_ENTRIES=500
+                - CACHE_TTL_SECONDS=2592000
+                - CACHE_MAX_ENTRIES=5000
                 - CACHE_BACKEND=memory
                 - CORS_ORIGINS=http://localhost:18080
                 - INTERNAL_API_SECRET=stage-dummy

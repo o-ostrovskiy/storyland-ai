@@ -7,7 +7,7 @@ filter and label invariants. Results are cached under the key
 ``place2book:v1:<prompt version>:<normalized place>``, on disk in the deployed
 app (see ``build_place_to_book_cache``), so they survive a restart.
 
-What gets cached (engineering-standards §2): a ``found`` answer for 6h, a
+What gets cached (engineering-standards §2): a ``found`` answer for 30 days, a
 ``not_found`` answer for 1h, and never a "couldn't check". A model error raises
 before any write; an empty or malformed pipeline answer returns the not-found
 envelope unwritten, because it says nothing about the place. So does an empty
@@ -78,11 +78,15 @@ APP_NAME = "storyland"
 _CACHE_KEY_PREFIX = "place2book:v2:"
 
 # Cache sizing: place→book lookups are cheap to keep and repeat often for the
-# seeded/landing destinations. 6h TTL mirrors the BE place→book hit TTL.
-PLACE_TO_BOOK_TTL_SECONDS = 6 * 60 * 60
-# Mirrors the BE not-found TTL: a miss is worth re-checking sooner.
+# seeded/landing destinations. A found answer is kept 30 days (Olga, 2026-12-10,
+# same as journeys) and mirrors the BE place→book hit TTL; a prompt-version bump
+# still empties it through the key.
+PLACE_TO_BOOK_TTL_SECONDS = 30 * 24 * 60 * 60
+# Mirrors the BE not-found TTL: a miss is worth re-checking sooner, so a place
+# with no books can get results later.
 _NOT_FOUND_TTL_SECONDS = 60 * 60
-PLACE_TO_BOOK_MAX_ENTRIES = 500
+# Room for 30 days of places, so entries are not evicted before they expire.
+PLACE_TO_BOOK_MAX_ENTRIES = 5000
 
 _COUNTRY_SUFFIXES = (
     "usa",

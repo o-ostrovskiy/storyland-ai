@@ -183,8 +183,9 @@ class TestExecutorConfigCacheDefaults:
         config = ExecutorConfig(
             model_name="gemini-2.0-flash", google_api_key="test-key"
         )
-        assert config.cache_ttl_seconds == 86400
-        assert config.cache_max_entries == 500
+        # Journeys are kept 30 days (Olga, 2026-12-10).
+        assert config.cache_ttl_seconds == 2592000
+        assert config.cache_max_entries == 5000
 
 
 class TestExecutorCacheHit:
@@ -328,6 +329,26 @@ class TestCacheEnabledFallback:
         """A dropped CACHE_ENABLED must degrade to ON, never silently off."""
         _base_env(monkeypatch)
         assert load_config().cache_enabled is True
+
+    def test_load_config_journey_cache_defaults_30_days(self, monkeypatch):
+        """Unset CACHE_TTL_SECONDS / CACHE_MAX_ENTRIES keep journeys 30 days
+        with room for 5000 entries (Olga, 2026-12-10)."""
+        _base_env(monkeypatch)
+        monkeypatch.delenv("CACHE_TTL_SECONDS", raising=False)
+        monkeypatch.delenv("CACHE_MAX_ENTRIES", raising=False)
+        config = load_config()
+        assert config.cache_ttl_seconds == 30 * 24 * 60 * 60
+        assert config.cache_max_entries == 5000
+
+    def test_place_to_book_ttls(self):
+        """Place pages keep a found answer 30 days (Olga, 2026-12-10) and a
+        not-found answer only 1 h, so a place with no books can get results
+        later."""
+        from core import place_to_book
+
+        assert place_to_book.PLACE_TO_BOOK_TTL_SECONDS == 30 * 24 * 60 * 60
+        assert place_to_book._NOT_FOUND_TTL_SECONDS == 60 * 60
+        assert place_to_book.PLACE_TO_BOOK_MAX_ENTRIES == 5000
 
     def test_load_config_explicit_false_disables(self, monkeypatch):
         _base_env(monkeypatch)
