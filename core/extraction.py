@@ -36,6 +36,7 @@ from core.guardrails.screen_claims import (
     demote_set_here_that_lost_grounding,
     downgrade_unsupported_set_here_claims,
     drop_filmed_here_without_filming_scene,
+    drop_town_only_screen_stops,
     drop_unclaimed_screen_stops,
     strong_set_here_stops,
 )
@@ -1089,6 +1090,8 @@ def extract_itinerary_from_response(
         itinerary_dict = drop_filmed_here_without_filming_scene(
             itinerary_dict, state_accessor.work_kind
         )
+        # QA 2026-12-10 (item 90): a stop that is only its town's name is no stop.
+        itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind)
         if flow != "local_atmosphere":
             # 2026-12-09: an unclaimed stop that already carries "set here"
             # evidence in a story-location city keeps its place (Gatsby 2013,

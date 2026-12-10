@@ -293,6 +293,41 @@ def demote_set_here_described_as_filming(holder: Optional[dict], work_kind: obje
     return holder
 
 
+def _fold_name(text: object) -> str:
+    from core.route_backfill import _fold
+
+    return _fold(text.split(",")[0]) if isinstance(text, str) else ""
+
+
+def drop_town_only_screen_stops(holder: Optional[dict], work_kind: object) -> Optional[dict]:
+    """Drop a stop that is only its own town's name (QA 2026-12-10, item 90).
+
+    The Great Gatsby (2013) got "Goulburn · Full day · Used for various
+    exterior location shots in the film": a whole day for a town with no named
+    spot. A stop is a place a visitor can go to; a town is the city heading
+    above it. A city this empties goes with it. No-op unless ``work_kind`` is
+    film or series. Mutates and returns ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict):
+        return holder
+    dropped = 0
+    for city in holder.get("cities") or []:
+        if not isinstance(city, dict) or not isinstance(city.get("stops"), list):
+            continue
+        town = _fold_name(city.get("name"))
+        if not town:
+            continue
+        kept = [s for s in city["stops"] if not (isinstance(s, dict) and _fold_name(s.get("name")) == town)]
+        dropped += len(city["stops"]) - len(kept)
+        if city["stops"] and not kept:
+            city["_emptied"] = True
+        city["stops"] = kept
+    if dropped:
+        holder["cities"] = [c for c in holder["cities"] if not (isinstance(c, dict) and c.pop("_emptied", False))]
+        logger.info("screen_town_only_stops_dropped", dropped=dropped, reason="no_named_spot")
+    return holder
+
+
 def drop_unclaimed_screen_stops(holder: Optional[dict], work_kind: object) -> Optional[dict]:
     """Drop every composed stop whose claim is neither ``filmed_here`` nor ``set_here``.
 

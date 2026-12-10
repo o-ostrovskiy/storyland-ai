@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.extraction import extract_itinerary_from_response
-from core.guardrails.city_days import days_needed, fit_days_to_stops
+from core.guardrails.city_days import days_most, days_needed, fit_days_to_stops
 from core.guardrails.screen_claims import demote_set_here_described_as_filming
 
 
@@ -113,10 +113,25 @@ class TestDaysNeeded:
     def test_rules(self, times, expected):
         assert days_needed([_stop(str(i), time=t) for i, t in enumerate(times)]) == expected
 
-    def test_days_only_grow_and_stop_at_seven(self):
+    def test_days_fit_between_needed_and_most_and_stop_at_seven(self):
+        # QA retest 2026-12-10: more days than the stops fill come down
+        # (one day per two stops, one per full-day stop).
         it = _journey(_stop("a", time="morning"), days=4)
         fit_days_to_stops(it)
-        assert it["cities"][0]["days_suggested"] == 4
+        assert it["cities"][0]["days_suggested"] == 1
+        # The Master and Margarita: six stops over five days in Moscow -> 3.
+        times = ["morning", "afternoon", "evening", "morning", "afternoon", "evening"]
+        it = _journey(*[_stop(str(i), time=t) for i, t in enumerate(times)], days=5)
+        fit_days_to_stops(it)
+        assert it["cities"][0]["days_suggested"] == 3
+        # A full-day stop is a day of its own: 2 full + 2 others -> at most 3.
+        it = _journey(*[_stop(str(i), time=t) for i, t in enumerate(["full_day", "full_day", "morning", "afternoon"])], days=6)
+        fit_days_to_stops(it)
+        assert it["cities"][0]["days_suggested"] == 3
+        # Inside the range, the composer's days stand.
+        it = _journey(*[_stop(str(i), time=t) for i, t in enumerate(times)], days=3)
+        fit_days_to_stops(it)
+        assert it["cities"][0]["days_suggested"] == 3
         it = _journey(*[_stop(str(i), time="full_day") for i in range(9)], days=1)
         fit_days_to_stops(it)
         assert it["cities"][0]["days_suggested"] == 7
@@ -155,3 +170,32 @@ class TestExtractionPath:
         assert claims["Kenwood House"] == "filmed_here"
         assert claims["Portobello Road"] == "set_here"
         assert itinerary["cities"][0]["days_suggested"] == 3
+
+
+class TestTownOnlyStops:
+    def test_goulburn_the_town_is_no_stop(self):
+        from core.guardrails.screen_claims import drop_town_only_screen_stops
+
+        it = {
+            "cities": [
+                {"name": "Goulburn", "country": "Australia", "days_suggested": 1, "stops": [
+                    _stop("Goulburn", claim="filmed_here", reason="Used for various exterior location shots in the film.", time="full_day"),
+                ]},
+                {"name": "Sydney", "country": "Australia", "days_suggested": 1, "stops": [
+                    _stop("Sydney, Australia", claim="filmed_here", scene="x"),
+                    _stop("Centennial Park", claim="filmed_here", scene="Nick's bungalow"),
+                ]},
+            ]
+        }
+        drop_town_only_screen_stops(it, "film")
+        assert [(c["name"], [s["name"] for s in c["stops"]]) for c in it["cities"]] == [("Sydney", ["Centennial Park"])]
+        assert days_most(it["cities"][0]["stops"]) == 1
+
+    def test_books_and_odd_shapes(self):
+        from core.guardrails.screen_claims import drop_town_only_screen_stops
+
+        it = {"cities": [{"name": "Aracataca", "stops": [_stop("Aracataca")]}]}
+        drop_town_only_screen_stops(it, "book")
+        assert it["cities"][0]["stops"]
+        for holder in (None, {}, {"cities": ["x", {"name": None, "stops": ["y"]}]}):
+            assert drop_town_only_screen_stops(holder, "film") is holder
