@@ -28,6 +28,7 @@ from core.guardrails import (
 )
 from core.guardrails.author_site_labels import cap_literal_on_author_sites
 from core.guardrails.city_days import fit_days_to_stops
+from core.guardrails.journey_text import drop_removed_city_mentions, merge_same_address_stops
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
@@ -1084,6 +1085,9 @@ def extract_itinerary_from_response(
         # Taken before the screen drops below, which can empty a city too
         # (Codex P2 on #336): its chips must go with it.
         identities_before = _city_names(itinerary_dict)
+        envelope_cities_before = [
+            {"name": c.get("name")} for c in (itinerary_dict or {}).get("cities") or [] if isinstance(c, dict)
+        ]
         # ai-private#106: "filmed here" needs its scene; a stop without one is
         # dropped, and so is a stop with neither screen claim (ADR #46). A
         # city they empty goes with them.
@@ -1105,6 +1109,8 @@ def extract_itinerary_from_response(
                 itinerary_dict, state_accessor.work_kind
             )
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
+        # QA 2026-12-10 (item 99): one building is one stop.
+        itinerary_dict = merge_same_address_stops(itinerary_dict)
         # QA 2026-12-09: a city's days cover its stops (a full_day stop is a
         # day; Notting Hill had 5 stops, one of them full_day, in "2 days").
         itinerary_dict = fit_days_to_stops(itinerary_dict)
@@ -1117,6 +1123,19 @@ def extract_itinerary_from_response(
         if removed_identities:
             suggestions = _drop_suggestions_naming_removed_cities(
                 suggestions, removed_identities, identities_after
+            )
+            # QA 2026-12-10 (item 97): a town the guards dropped leaves the
+            # headline and summary too ("across Sydney and Goulburn").
+            surviving = {name for name, _country in identities_after}
+            itinerary_dict = drop_removed_city_mentions(
+                itinerary_dict,
+                [
+                    city.get("name")
+                    for city in (envelope_cities_before or [])
+                    if isinstance(city, dict)
+                    and isinstance(city.get("name"), str)
+                    and city["name"].strip().lower() not in surviving
+                ],
             )
         itinerary_dict = sanitize_itinerary_explanations(itinerary_dict)
         itinerary_dict = clear_screen_claims_unless_screen_work(
