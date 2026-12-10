@@ -282,13 +282,67 @@ A live run writes three files to `evaluation/results/` (gitignored): `place_reca
 
 **Release gate (2026-12-10).** A book has no pass/fail, so the run ends with a `RELEASE:` line on the pooled route numbers and exits 1 when blocked: route recall of in-book places must reach `--min-route-recall` (default 0.65), and on a judged run the route filler rate must stay at or under `--max-filler-rate` (default 0.15). Every book must be scored. The defaults come from the 17-book run behind ai-private#108 (prompt v9 + route backfill, research on `gemini-3.8-flash` thinking low): 76.5% judged recall, 74.2% name-match recall, 9.7% filler. `--judge-model` swaps the judge when the pinned one's daily quota is spent (`gemini-3.1-pro` allows 250 requests a day on our tier); a different judge's filler labels are not comparable 1:1, so say which judge a number came from. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
 
-### Release verdict (place→book, local-atmosphere, expansion, screen, place recall)
+### Book recommendation eval ("Find books like this")
 
-These four runners end with one line, `RELEASE: ALLOWED` or `RELEASE: BLOCKED — <reasons>`, write it into the
+`book_recommendation_v1` (`flow: book_recommendation`) checks the "Find books like this" agent
+(`agents/book_recommendation_agent.py`). It holds 10 trips: famous city novels (*The Shadow of the Wind* → Barcelona,
+*Mrs Dalloway* → London, *The Sun Also Rises* → Paris, Pamplona, Madrid), non-English originals (*The Master and
+Margarita* → Moscow, *My Brilliant Friend* → Naples and Ischia, *The Museum of Innocence*, *Night Train to Lisbon*),
+two contemporary books (*Normal People*, *Convenience Store Woman*) and one niche book (*Ali and Nino* → Baku, Tbilisi).
+Each case gives the source book, its author, 1 to 3 destination cities and a few themes: the state the agent reads
+after compose. The runner seeds a session with that state and calls `WorkflowExecutor.recommend_books`, the
+production path, so the grounding filter and the tone guardrail run as they do for a reader.
+
+Deterministic checks per case (`run_book_recommendation_eval.py`):
+
+- 3 to 5 recommendations;
+- none is the source book, under its own title or an original-language title in `source_aliases`;
+- no book appears twice;
+- **every book exists**: Open Library's search API (`openlibrary.org/search.json`) finds the title as a phrase
+  (`q=title:"..."`, without the subtitle, punctuation or a leading article). The phrase query searches every
+  edition's title, so a translation counts: *My Name Is Red* is found as the work *Benim Adım Kırmızı*. The plain
+  `title=` parameter matches only the work's original title: in the first live run it flagged 12 of 50 real books as invented or misattributed. Google
+  Books is not used: its `volumes.list` is degraded. Known limit: a one-word title (*Red*) matches any longer title
+  that contains it, so a short invented title by a prolific author can pass;
+- **the author is right**: Open Library lists the title under that author. Its author index knows alternate names
+  (Sayaka Murata is listed as 村田沙耶香), and a title-only fallback accepts transliterations (Erofeev, Yerofeyev).
+
+A title Open Library cannot find counts as **invented**. A title it lists only under other authors counts as a
+**wrong author**. When Open Library cannot be reached, the case is left unscored, which blocks the release: an
+unchecked book never counts as a real one.
+
+The judge (pinned `_DEFAULT_JUDGE_MODEL` in `llm_scorer.py`; `--judge-model` overrides it, `--no-judge` skips it)
+reads every reason. A reason is OK when it ties the book to a destination or to the source book's themes
+(`ties_to`), names a concrete link (`specific`), and states no plot, setting or character fact the judge knows to be
+false (`invents_facts`). It also scores each reason from 1 to 5. A case passes when every deterministic check holds
+and every reason is OK.
+
+Metrics: `case_pass`, **`no_invented_book`** (share of cases with no invented book; hard, must be 1.0),
+`authors_correct`, `count_in_range`, `no_source_book`, `no_duplicates`, and with the judge `reasons_ok` and
+`judge_score`.
+
+```bash
+make eval-book-recommendation                         # all 10 cases + judge (live, paid Gemini)
+make eval-book-recommendation ARGS='--max-cases 3 --no-judge'
+# Also write a Langfuse experiment on the book_recommendation_v1 dataset (experiment attributes, v2 path):
+python evaluation/tools/run_book_recommendation_eval.py --log-langfuse [--judge-model <id>]
+# Re-score saved agent outputs without running the agent:
+python evaluation/tools/run_book_recommendation_eval.py --outputs evaluation/results/book_recommendation_outputs_<stamp>.json
+```
+
+A live run writes `book_recommendation_outputs_<stamp>.json` (the agent's answers), `book_recommendation_<stamp>.json`
+(scores, `prompt_version`, `model_under_test`, `judge_model`, the agent cost and the judge cost estimate) and
+`book_recommendation_<stamp>.md` (the table) to `--output-dir`. The manual "Evaluation" workflow runs it with
+`runner: book_recommendation` and always logs to Langfuse.
+
+### Release verdict (place→book, local-atmosphere, expansion, screen, book recommendation, place recall)
+
+These five runners end with one line, `RELEASE: ALLOWED` or `RELEASE: BLOCKED — <reasons>`, write it into the
 results JSON as `release_gate`, and **exit 1 when blocked** (`evaluation/tools/release_gate.py`, 2026-11-19). Blocked =
 no case evaluated, any case skipped or errored, pass rate below `--min-pass-rate` (default 0.85; the screen runner's
 is 0.0), a hard metric below 1.0 (place→book: `grounding_clean`, a fabricated grounding is never allowed; screen:
-`book_pairing_honesty`, an invented book), or a floored metric under its floor (`metric_floors`; screen:
+`book_pairing_honesty`, an invented book; book recommendation: `no_invented_book`, a recommended book Open Library
+cannot find), or a floored metric under its floor (`metric_floors`; screen:
 `claim_precision` < 0.9). They stay manual (they spend Gemini); a ship that
 depends on an AI change quotes the `RELEASE:` line. The itinerary runner (`run_scheduled_eval.py`) is not gated yet.
 
@@ -610,7 +664,7 @@ runner = Runner(
 3. Enable **"Fast (Preview)"** toggle (top-right) for real-time ingestion — requires Langfuse SDK v4 ✓
 4. **Traces** — One trace per eval case; contains the full span tree above
 5. **Observations** — Filterable list of all spans and generations across all traces
-6. **Datasets** — Open `storyland_eval`, `books_v1`, `place_to_book_v1`, `local_atmosphere_v1`, or `expansion_v1`, select a Run to see per-item scores and trace links
+6. **Datasets** — Open `storyland_eval`, `books_v1`, `place_to_book_v1`, `local_atmosphere_v1`, `expansion_v1`, or `book_recommendation_v1`, select a Run to see per-item scores and trace links
 7. **Scores** — Quality scores (book_relevance, completeness, etc.) attached to each trace
 
 ## Directory Structure
@@ -624,6 +678,7 @@ evaluation/
 │   ├── run_local_atmosphere_eval.py  # Local-atmosphere eval runner (judge + deterministic gate)
 │   ├── run_expansion_eval.py      # Expansion (suggestion-chip) deterministic eval runner
 │   ├── run_place_recall_eval.py   # Place recall + filler rate vs gold place lists
+│   ├── run_book_recommendation_eval.py  # "Find books like this" eval (Open Library + judged reasons)
 │   ├── place_recall_scorers.py    # Matching and scoring for place_recall_v1
 │   ├── eval_dashboard.py          # Dashboard and reporting
 │   ├── langfuse_eval.py           # Dataset creation pipeline
@@ -635,8 +690,9 @@ evaluation/
 ├── local_atmosphere_v1.evalset.json  # Dataset (8 local-atmosphere cases, mixed preference shapes)
 ├── expansion_v1.evalset.json      # Dataset (5 expansion two-step deterministic cases)
 ├── place_recall_v1.evalset.json   # Dataset (17 books, gold lists of real visitable places)
+├── book_recommendation_v1.evalset.json  # Dataset (10 trips for "Find books like this")
 ├── place_recall_baseline.md       # Place recall baseline for the production prompt (tracked)
-├── langfuse_datasets.json         # Dataset registry incl. per-dataset flow (gitignored)
+├── langfuse_datasets.json         # Dataset registry: every evalset with its flow (tracked)
 ├── calibration/                   # Judge-calibration manifests + agreement reports (tracked)
 ├── results/                       # Evaluation run results (gitignored)
 ├── trend_report.md                # Generated trend report (tracked)

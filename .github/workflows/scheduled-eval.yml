@@ -17,6 +17,7 @@ on:
           - expansion
           - place_to_book
           - place_recall
+          - book_recommendation
       datasets:
         description: 'Itinerary runner only: datasets to evaluate (space-separated). Leave empty to auto-discover itinerary-flow datasets from evaluation/langfuse_datasets.json'
         required: false
@@ -114,16 +115,21 @@ jobs:
             MAX_CASES_ARG="--max-cases ${{ github.event.inputs.max_cases }}"
           fi
 
+          # The book-recommendation runner writes Langfuse only on request
+          # (it can also re-score saved outputs offline); here it always does.
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.runner }}" = "book_recommendation" ]; then
+            EXTRA_ARGS="--log-langfuse"
+          fi
           # The screen runner scores a file unless told to generate one (--live).
-          LIVE_ARG=""
           if [ "${{ github.event.inputs.runner }}" = "screen" ]; then
-            LIVE_ARG="--live"
+            EXTRA_ARGS="--live --log-langfuse"
             MAX_CASES_ARG=""  # screen_v1 has no --max-cases; it is 13 titles
           fi
 
           python "evaluation/tools/run_${{ github.event.inputs.runner }}_eval.py" \
             --output-dir evaluation/results \
-            $LIVE_ARG $MAX_CASES_ARG
+            $MAX_CASES_ARG $EXTRA_ARGS
 
       - name: Generate evaluation report
         # Trend report covers the itinerary eval only; dedicated runners ship

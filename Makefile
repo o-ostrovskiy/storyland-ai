@@ -1,7 +1,7 @@
 # StoryLand AI - Makefile
 # Common commands for development and demo
 
-.PHONY: help install install-dev lock audit test test-ci test-cov test-agents test-models test-services test-api test-integration test-integration-live test-integration-vcr-record test-all eval eval-setup eval-setup-one eval-run eval-place-to-book eval-local-atmosphere eval-expansion eval-screen eval-place-recall eval-summary eval-report eval-export prompts-sync prompts-sync-dry run-api db-reset db-show db-users clean check-env
+.PHONY: help install install-dev lock audit test test-ci test-cov test-agents test-models test-services test-api test-integration test-integration-live test-integration-vcr-record test-all eval eval-setup eval-setup-one eval-run eval-place-to-book eval-local-atmosphere eval-expansion eval-screen eval-place-recall eval-book-recommendation eval-summary eval-report eval-export prompts-sync prompts-sync-dry run-api db-reset db-show db-users clean check-env
 
 # Default target
 help:
@@ -32,6 +32,7 @@ help:
 	@echo "  make eval-expansion          Run the expansion (suggestion-chip) eval"
 	@echo "  make eval-screen OUTPUTS=<f> Score film/series discovery outputs against screen_v1"
 	@echo "  make eval-place-recall      Place recall + filler rate vs gold lists (live, paid Gemini)"
+	@echo "  make eval-book-recommendation  'Find books like this' eval: real books (Open Library) + judged reasons"
 	@echo "  make eval-report   Generate evaluation trend report"
 	@echo "  make prompts-sync  Mirror current agent prompts to Langfuse (git stays source of truth)"
 	@echo "  make prompts-sync-dry  Show which prompts a sync would create, without writing"
@@ -153,6 +154,10 @@ eval-screen:
 
 eval-place-recall:
 	PYTHONIOENCODING=utf-8 .venv/bin/python evaluation/tools/run_place_recall_eval.py --output-dir evaluation/results $(ARGS)
+
+# "Find books like this": every book must exist (Open Library), reasons judged. ARGS e.g. '--no-judge --max-cases 3'.
+eval-book-recommendation:
+	PYTHONIOENCODING=utf-8 .venv/bin/python evaluation/tools/run_book_recommendation_eval.py --output-dir evaluation/results $(ARGS)
 
 eval-summary:
 	.venv/bin/python evaluation/tools/eval_dashboard.py --action summary --days 7

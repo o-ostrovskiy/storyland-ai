@@ -225,6 +225,11 @@ def load_config() -> Config:
         - CACHE_ENABLED: master switch for the Discovery result cache;
           a missing var falls back to true (on), never silently off.
           Set "false" to deliberately disable caching. (default: true)
+        - CACHE_TTL_SECONDS: how long a journey (discover + compose) stays
+          cached; a prompt change still empties it through the version hash
+          in the key. (default: 2592000 = 30 days, Olga 2026-12-10)
+        - CACHE_MAX_ENTRIES: entry cap per journey cache, oldest evicted
+          first. (default: 5000)
         - CACHE_BACKEND: "disk" (persistent SQLite on a docker volume, survives
           restart/redeploy) or "memory" (legacy in-process). (default: disk)
         - CACHE_DIR: directory for the disk backend's store, mounted on a
@@ -273,8 +278,8 @@ def load_config() -> Config:
         require_gateway_secret=_env_bool("REQUIRE_GATEWAY_SECRET", True),
         allow_dev_user=_env_bool("ALLOW_DEV_USER", False),
         cache_enabled=_env_bool("CACHE_ENABLED", True),
-        cache_ttl_seconds=_env_int("CACHE_TTL_SECONDS", 86400),
-        cache_max_entries=_env_int("CACHE_MAX_ENTRIES", 500),
+        cache_ttl_seconds=_env_int("CACHE_TTL_SECONDS", 2592000),
+        cache_max_entries=_env_int("CACHE_MAX_ENTRIES", 5000),
         cache_backend=os.getenv("CACHE_BACKEND", "disk"),
         cache_dir=os.getenv("CACHE_DIR", "/app/.cache/discovery"),
         retry_exp_base=_env_float("RETRY_EXP_BASE", 2.0),

@@ -61,6 +61,7 @@ DEDICATED_RUNNERS = {
     "expansion": "evaluation/tools/run_expansion_eval.py",
     "screen": "evaluation/tools/run_screen_eval.py",
     "place_recall": "evaluation/tools/run_place_recall_eval.py",
+    "book_recommendation": "evaluation/tools/run_book_recommendation_eval.py",
 }
 
 
