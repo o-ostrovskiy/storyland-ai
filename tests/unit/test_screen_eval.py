@@ -487,3 +487,16 @@ def test_a_biography_stop_blocks_the_release():
     allowed, reasons = verdict(summary, MIN_PASS_RATE, HARD_METRICS, metric_floors=METRIC_FLOORS)
     assert not allowed
     assert any("no_biography_stops" in r for r in reasons)
+
+
+def test_named_claim_needs_one_stop_with_the_claim_not_all():
+    """QA 49: a set-and-filmed city holds set_here and filmed_here stops side by side."""
+    from evaluation.tools.screen_scorers import named_claims
+
+    stops = [
+        {"place": "Belfry, Bruges, Belgium", "screen_claim": "filmed_here"},
+        {"place": "Groeningemuseum, Bruges, Belgium", "screen_claim": "set_here"},
+    ]
+    assert named_claims(stops, [{"place": "Bruges", "screen_claim": "set_here"}]) == 1.0
+    only_filmed = [{"place": "Belfry, Bruges, Belgium", "screen_claim": "filmed_here"}]
+    assert named_claims(only_filmed, [{"place": "Bruges", "screen_claim": "set_here"}]) == 0.0

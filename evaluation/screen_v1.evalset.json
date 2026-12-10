@@ -1,7 +1,7 @@
 {
   "eval_set_id": "screen_v1",
   "name": "Screen path (film & series) eval v1",
-  "description": "Movies epic story 5 (ai-private#68). 13 titles over the claim matrix: set and filmed in the same place, set in a real place but filmed elsewhere, fictional worlds, series with a source book, films with no book, and one bad input. Scored by evaluation/tools/screen_scorers.py: claim precision (share of set_here stops whose place is a real narrative setting) and book-pairing honesty (source_work is the expected book or none; never invented). Each case also names 1-4 stops with the claim they must carry. ai-private#106 adds an original film with few known locations (found_or_empty): it must have no stop in its creator's biography places and every filmed_here stop must name its scene; an empty journey passes.",
+  "description": "Movies epic story 5 (ai-private#68). 13 titles over the claim matrix: set and filmed in the same place, set in a real place but filmed elsewhere, fictional worlds, series with a source book, films with no book, and one bad input. Scored by evaluation/tools/screen_scorers.py: claim precision (share of set_here stops whose place is a real narrative setting) and book-pairing honesty (source_work is the expected book or none; never invented). Each case also names 1-4 stops with the claim they must carry. ai-private#106 adds an original film with few known locations (found_or_empty): it must have no stop in its creator's biography places and every filmed_here stop must name its scene; an empty journey passes. 2026-12-10: each case also names its director or series creator (screen_creator), which the backend passes as the work's creator in production; the runner's live mode (--live) needs it.",
   "version": "1.0",
   "flow": "screen",
   "eval_cases": [
@@ -10,6 +10,7 @@
       "screen_title": "Emily in Paris",
       "screen_kind": "series",
       "screen_year": 2020,
+      "screen_creator": "Darren Star",
       "expected_output": {
         "expect": "found",
         "story_locations": [
@@ -34,6 +35,7 @@
       "screen_title": "Amélie",
       "screen_kind": "film",
       "screen_year": 2001,
+      "screen_creator": "Jean-Pierre Jeunet",
       "expected_output": {
         "expect": "found",
         "story_locations": [
@@ -60,6 +62,7 @@
       "screen_title": "In Bruges",
       "screen_kind": "film",
       "screen_year": 2008,
+      "screen_creator": "Martin McDonagh",
       "expected_output": {
         "expect": "found",
         "story_locations": [
@@ -84,6 +87,7 @@
       "screen_title": "Lost in Translation",
       "screen_kind": "film",
       "screen_year": 2003,
+      "screen_creator": "Sofia Coppola",
       "expected_output": {
         "expect": "found",
         "story_locations": [
@@ -114,6 +118,7 @@
       "screen_title": "The Talented Mr. Ripley",
       "screen_kind": "film",
       "screen_year": 1999,
+      "screen_creator": "Anthony Minghella",
       "expected_output": {
         "expect": "found",
         "story_locations": [
@@ -161,6 +166,7 @@
       "screen_title": "Mamma Mia!",
       "screen_kind": "film",
       "screen_year": 2008,
+      "screen_creator": "Phyllida Lloyd",
       "expected_output": {
         "expect": "found",
         "story_locations": [],
@@ -190,6 +196,7 @@
       "screen_title": "Game of Thrones",
       "screen_kind": "series",
       "screen_year": 2011,
+      "screen_creator": "David Benioff, D. B. Weiss",
       "expected_output": {
         "expect": "found",
         "story_locations": [],
@@ -227,6 +234,7 @@
       "screen_title": "The Lord of the Rings: The Fellowship of the Ring",
       "screen_kind": "film",
       "screen_year": 2001,
+      "screen_creator": "Peter Jackson",
       "expected_output": {
         "expect": "found",
         "story_locations": [],
@@ -262,6 +270,7 @@
       "screen_title": "Normal People",
       "screen_kind": "series",
       "screen_year": 2020,
+      "screen_creator": "Sally Rooney, Alice Birch",
       "expected_output": {
         "expect": "found",
         "story_locations": [
@@ -292,6 +301,7 @@
       "screen_title": "Big Little Lies",
       "screen_kind": "series",
       "screen_year": 2017,
+      "screen_creator": "David E. Kelley",
       "expected_output": {
         "expect": "found",
         "story_locations": [
@@ -322,6 +332,7 @@
       "screen_title": "Before Sunrise",
       "screen_kind": "film",
       "screen_year": 1995,
+      "screen_creator": "Richard Linklater",
       "expected_output": {
         "expect": "found",
         "story_locations": [
@@ -346,6 +357,7 @@
       "screen_title": "The Altruist",
       "screen_kind": "film",
       "screen_year": 2026,
+      "screen_creator": "Kristoffer Borgli",
       "expected_output": {
         "expect": "found_or_empty",
         "story_locations": [],
@@ -364,6 +376,7 @@
       "screen_title": "xyzzy the movie",
       "screen_kind": "film",
       "screen_year": null,
+      "screen_creator": "Unknown",
       "expected_output": {
         "expect": "not_found",
         "story_locations": [],

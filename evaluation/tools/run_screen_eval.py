@@ -16,8 +16,16 @@ Release gate: claim precision ≥ 0.9 over the set, book-pairing honesty = 1.0
 (any invented book blocks), every ``filmed_here`` stop names its scene and no
 stop stands in a creator-biography place (ai-private#106), every case scored.
 
+Live mode (2026-12-10): ``--live`` produces that file itself through the
+production path (``WorkflowExecutor.discover`` with a film or series
+``WorkRef``, then one compose per region, up to ``--max-regions``), with the
+discovery cache off. The source book stays ``null``: the backend pairs it
+(Story 6), so live runs measure the AI's claims, and a pairing test needs the
+backend's output. Spends Gemini (about $0.02 per title).
+
 Usage:
     python evaluation/tools/run_screen_eval.py --outputs path/to/outputs.json [--log-langfuse]
+    python evaluation/tools/run_screen_eval.py --live [--max-regions 2] [--log-langfuse]
 """
 
 import json
@@ -120,19 +128,101 @@ def log_to_langfuse(summary: Dict[str, Any], outputs: Dict[str, Any]) -> None:  
     langfuse.flush()
 
 
+async def generate_outputs(
+    cases: List[Dict[str, Any]], max_regions: int = 2
+) -> Dict[str, Any]:  # pragma: no cover - live only
+    """Run screen discovery + compose for each case; return ``{eval_id: output}``."""
+    import time
+
+    from common.config import load_config
+    from common.logging import configure_logging
+    from core.events import ItineraryReady, RegionsReady, WorkflowComplete, WorkflowError
+    from core.executor import APP_NAME, WorkflowExecutor
+    from core.session_state import SessionStateAccessor
+    from core.types import ExecutorConfig
+    from models.work import WorkRef
+
+    config = load_config()
+    configure_logging(level=config.log_level, enable_adk_debug=config.enable_adk_debug)
+    exec_config = ExecutorConfig.from_config(config)
+    exec_config.cache_enabled = False  # a cached answer may be from an older prompt
+    exec_config.use_database = False
+    executor = WorkflowExecutor(exec_config)
+
+    outputs: Dict[str, Any] = {}
+    for case in cases:
+        started = time.monotonic()
+        work = WorkRef(kind=case.get("screen_kind", "film"), title=case["screen_title"],
+                       creator=case.get("screen_creator") or "Unknown", year=case.get("screen_year"))
+        record: Dict[str, Any] = {"itinerary": {"cities": []}, "screen_context": None, "errors": []}
+        regions_ev = None
+        cost = 0.0
+        async for ev in executor.discover(book_title=work.title, author=work.creator, work=work,
+                                          user_id="eval_user"):
+            if isinstance(ev, RegionsReady):
+                regions_ev = ev
+            elif isinstance(ev, WorkflowError):
+                record["errors"].append(f"discover: {getattr(ev, 'message', type(ev).__name__)}")
+            elif isinstance(ev, WorkflowComplete) and ev.token_usage:
+                cost += float(ev.token_usage.get("cost_usd") or 0)
+        if regions_ev is not None:
+            session = await executor._session_service.get_session(
+                app_name=APP_NAME, user_id="eval_user", session_id=regions_ev.job_id
+            )
+            context = SessionStateAccessor(session.state).book_context
+            if hasattr(context, "model_dump"):
+                context = context.model_dump()
+            record["screen_context"] = {**(context or {}), "source_work": None}
+            for region in regions_ev.regions[:max_regions]:
+                async for ev in executor.compose(
+                    job_id=regions_ev.job_id, region_ids=[region.get("region_id")], user_id="eval_user"
+                ):
+                    if isinstance(ev, ItineraryReady):
+                        itinerary = ev.itinerary
+                        if hasattr(itinerary, "model_dump"):
+                            itinerary = itinerary.model_dump()
+                        record["itinerary"]["cities"].extend((itinerary or {}).get("cities", []))
+                    elif isinstance(ev, WorkflowError):
+                        record["errors"].append(f"compose: {ev.message}")
+                    elif isinstance(ev, WorkflowComplete) and ev.token_usage:
+                        cost += float(ev.token_usage.get("cost_usd") or 0)
+        record["generation_cost_usd"] = round(cost, 4)
+        record["seconds"] = round(time.monotonic() - started, 1)
+        outputs[case["eval_id"]] = record
+        stops = sum(len(c.get("stops", [])) for c in record["itinerary"]["cities"])
+        print(f"  [gen] {case['screen_title']}: {stops} stops, {record['seconds']}s, ${record['generation_cost_usd']}")
+    return outputs
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Score screen-path discovery outputs against screen_v1")
-    parser.add_argument("--outputs", required=True, help="JSON file: {eval_id: discovery output}")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--outputs", help="JSON file: {eval_id: discovery output}")
+    source.add_argument("--live", action="store_true",
+                        help="Generate the outputs through the production path first (spends Gemini)")
+    parser.add_argument("--max-regions", type=int, default=2, help="Live mode: regions composed per title")
     parser.add_argument("--evalset", default=EVALSET_FILE)
     parser.add_argument("--output-dir", default="evaluation/results")
     parser.add_argument("--log-langfuse", action="store_true", help="Write the run as a Langfuse experiment")
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args(argv)
 
-    outputs = json.loads(Path(args.outputs).read_text())
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if args.live:  # pragma: no cover - live only
+        import asyncio
+
+        from dotenv import load_dotenv
+
+        load_dotenv()
+        outputs = asyncio.run(generate_outputs(load_cases(args.evalset), args.max_regions))
+        gen_path = Path(args.output_dir) / f"screen_outputs_{stamp}.json"
+        gen_path.parent.mkdir(parents=True, exist_ok=True)
+        gen_path.write_text(json.dumps(outputs, indent=2, ensure_ascii=False, default=str))
+        print(f"Outputs saved: {gen_path} | generation cost ${sum(o.get('generation_cost_usd', 0) for o in outputs.values()):.4f}")
+    else:
+        outputs = json.loads(Path(args.outputs).read_text())
     summary = score_outputs(load_cases(args.evalset), outputs, run_name=f"screen_eval_{stamp}")
 
     # The local results are written before anything that talks to Langfuse, so a

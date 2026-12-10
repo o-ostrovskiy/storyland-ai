@@ -220,10 +220,21 @@ Each case logs a Langfuse dataset run (`exp_eval_YYYYMMDD_HHMMSS`) with scores:
   (`screen_the_altruist`, an original film with few known locations) passes when nothing was composed: the honest
   empty outcome beats a journey built on the director's birthplace.
 
-Until ai-private#67 lands there is no screen discovery to call, so the runner scores a file of outputs
-(`{eval_id: {"itinerary": TripItinerary-or-ComposerEnvelope, "screen_context": ScreenContext}}`):
+The runner scores a file of outputs
+(`{eval_id: {"itinerary": TripItinerary-or-ComposerEnvelope, "screen_context": ScreenContext}}`), or makes that file
+itself with `--live` (2026-12-10): the production path (`WorkflowExecutor.discover` with a film or series `WorkRef`,
+then one compose per region, up to `--max-regions`, default 2), discovery cache off, about $0.02 per title. Each
+case carries `screen_creator` (the director or series creator), which the backend passes as the work's creator in
+production. The source book stays `null` in live mode: the backend pairs it (Story 6), so a live run checks the AI's
+claims and `book_pairing_honesty` only says the AI invented no book. The manual "Evaluation" workflow runs
+`runner: screen` in live mode.
+
+`named_claims` counts a named place as met when **at least one** of its stops carries the required claim (2026-12-10).
+QA 49 (2026-12-09) made a stop whose own text describes filming `filmed_here` even in a city the story is set in, so
+a city-level named place ("Bruges") holds both claims and the old "every stop there" rule failed correct journeys.
 
 ```bash
+python evaluation/tools/run_screen_eval.py --live [--log-langfuse]
 make eval-screen OUTPUTS=evaluation/results/screen_outputs.json
 # Or directly, also writing a Langfuse experiment on the screen_v1 dataset (experiment attributes, v2 path):
 python evaluation/tools/run_screen_eval.py --outputs <file> [--log-langfuse]
@@ -267,7 +278,9 @@ python evaluation/tools/run_place_recall_eval.py --outputs evaluation/results/pl
 python evaluation/tools/run_place_recall_eval.py --outputs <file> --no-judge
 ```
 
-A live run writes three files to `evaluation/results/` (gitignored): `place_recall_outputs_<stamp>.json` (the raw discovery and route output per book), `place_recall_<stamp>.json` (scores, stamped with `prompt_version`, `model_under_test`, `judge_model`, `--label` and both costs) and `place_recall_<stamp>.md` (the table). There is no pass rule: it is a measurement for comparing prompt and model changes. It exits 1 only when no book could be scored. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
+A live run writes three files to `evaluation/results/` (gitignored): `place_recall_outputs_<stamp>.json` (the raw discovery and route output per book), `place_recall_<stamp>.json` (scores, stamped with `prompt_version`, `model_under_test`, `research_model`, `research_thinking_level`, `judge_model`, `--label` and both costs) and `place_recall_<stamp>.md` (the table).
+
+**Release gate (2026-12-10).** A book has no pass/fail, so the run ends with a `RELEASE:` line on the pooled route numbers and exits 1 when blocked: route recall of in-book places must reach `--min-route-recall` (default 0.65), and on a judged run the route filler rate must stay at or under `--max-filler-rate` (default 0.15). Every book must be scored. The defaults come from the 17-book run behind ai-private#108 (prompt v9 + route backfill, research on `gemini-3.8-flash` thinking low): 76.5% judged recall, 74.2% name-match recall, 9.7% filler. `--judge-model` swaps the judge when the pinned one's daily quota is spent (`gemini-3.1-pro` allows 250 requests a day on our tier); a different judge's filler labels are not comparable 1:1, so say which judge a number came from. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
 
 ### Book recommendation eval ("Find books like this")
 
@@ -322,7 +335,7 @@ A live run writes `book_recommendation_outputs_<stamp>.json` (the agent's answer
 `book_recommendation_<stamp>.md` (the table) to `--output-dir`. The manual "Evaluation" workflow runs it with
 `runner: book_recommendation` and always logs to Langfuse.
 
-### Release verdict (place→book, local-atmosphere, expansion, screen, book recommendation)
+### Release verdict (place→book, local-atmosphere, expansion, screen, book recommendation, place recall)
 
 These five runners end with one line, `RELEASE: ALLOWED` or `RELEASE: BLOCKED — <reasons>`, write it into the
 results JSON as `release_gate`, and **exit 1 when blocked** (`evaluation/tools/release_gate.py`, 2026-11-19). Blocked =

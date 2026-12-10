@@ -166,6 +166,8 @@ class LangfuseEvalPipeline:
                 'location_label', 'lat', 'lng', 'radius_km',
                 'chip_keyword', 'region_selection', 'min_new_places',
                 'destinations', 'themes', 'source_aliases', 'shape',
+                # place recall: the gold list's sources
+                'sources',
             ):
                 if key in case:
                     metadata[key] = case[key]

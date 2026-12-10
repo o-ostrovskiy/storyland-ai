@@ -51,6 +51,12 @@ from evaluation.tools.place_recall_scorers import (  # noqa: E402
 
 DATASET_NAME = "place_recall_v1"
 EVALSET_FILE = "evaluation/place_recall_v1.evalset.json"
+# Release floors (2026-12-10). Measured on 17 books, prompt v9 + route backfill,
+# research on gemini-3.8-flash thinking low: route recall in book 76.5% judged /
+# 74.2% name match; filler 9.7% (ai-private#108). The floors leave room for
+# run-to-run noise but block a return to the pre-v8 level (~36-54%).
+ROUTE_RECALL_FLOOR = 0.65
+FILLER_RATE_CEILING = 0.15
 DEFAULT_MAX_REGIONS = 3
 
 # Judge price for the cost line, USD per 1M tokens (gemini-3.1-pro-preview, ≤200k-token
@@ -284,6 +290,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="Deterministic matching only; no filler rate; no API key needed")
     parser.add_argument("--output-dir", default="evaluation/results")
     parser.add_argument("--label", default="", help="Free-text label stamped into the run (e.g. 'v8 prompt')")
+    parser.add_argument("--judge-model", default=None,
+                        help="Judge model (default: the pinned llm_scorer judge). Use when the pinned "
+                             "judge's daily quota is spent; a different judge is not comparable 1:1")
+    parser.add_argument("--min-route-recall", type=float, default=ROUTE_RECALL_FLOOR,
+                        help=f"Release floor for route recall of in-book places (default {ROUTE_RECALL_FLOOR})")
+    parser.add_argument("--max-filler-rate", type=float, default=FILLER_RATE_CEILING,
+                        help=f"Release ceiling for the route filler rate, judged runs only "
+                             f"(default {FILLER_RATE_CEILING})")
     args = parser.parse_args(argv)
 
     from dotenv import load_dotenv
@@ -299,6 +313,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     meta: Dict[str, Any] = {
         "prompt_version": CURRENT_PROMPT_VERSION,
         "model_under_test": os.getenv("MODEL_NAME") or "gemini-3.1-flash-lite",
+        # Place research can run on its own model (ai-private#110); stamp it so a
+        # model switch reads as a re-baseline, not a regression.
+        "research_model": os.getenv("DISCOVERY_RESEARCH_MODEL_NAME") or None,
+        "research_thinking_level": os.getenv("DISCOVERY_RESEARCH_THINKING_LEVEL") or None,
         "label": args.label,
         "max_regions": args.max_regions,
     }
@@ -308,7 +326,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         meta["outputs_file"] = args.outputs
         saved_meta = outputs.pop("_meta", None)
         if saved_meta:  # the generating run's identity wins over this process's
-            meta.update({k: v for k, v in saved_meta.items() if k in ("prompt_version", "model_under_test", "label")})
+            meta.update({k: v for k, v in saved_meta.items() if k in (
+                "prompt_version", "model_under_test", "label", "research_model", "research_thinking_level")})
     else:  # pragma: no cover - live only
         print(f"Generating outputs for {len(cases)} books (prompt {meta['prompt_version']}, "
               f"model {meta['model_under_test']}) …")
@@ -325,7 +344,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not api_key:
             print("GOOGLE_API_KEY missing — run with --no-judge for the deterministic numbers only")
             return 1
-        judge = GeminiJudge(api_key)
+        judge = GeminiJudge(api_key, model_name=args.judge_model)
         meta["judge_model"] = judge.model_name
     else:
         meta["judge_model"] = None
@@ -347,7 +366,45 @@ def main(argv: Optional[List[str]] = None) -> int:
         if key in meta:
             print(f"{key}: ${meta[key]}")
     print(f"Results: {results_path}")
-    return 0 if summary["evaluated"] else 1
+    return release_verdict(summary, args.min_route_recall, args.max_filler_rate, results_path)
+
+
+def release_verdict(
+    summary: Dict[str, Any],
+    min_route_recall: float = None,
+    max_filler_rate: float = None,
+    results_path: Optional[Path] = None,
+) -> int:
+    """``RELEASE:`` line for this measurement (2026-12-10).
+
+    A book has no pass/fail here, so the gate is on the pooled route numbers:
+    recall of in-book places must reach ``min_route_recall`` and, when a judge
+    labelled the stops, the filler rate must stay at or under ``max_filler_rate``.
+    Every book must be scored (a skipped book hides a regression).
+    """
+    from evaluation.tools.release_gate import exit_with_verdict
+
+    min_route_recall = ROUTE_RECALL_FLOOR if min_route_recall is None else min_route_recall
+    max_filler_rate = FILLER_RATE_CEILING if max_filler_rate is None else max_filler_rate
+    route = (summary.get("metrics") or {}).get("route") or {}
+    flat: Dict[str, float] = {}
+    floors: Dict[str, float] = {"route_recall_in_book": min_route_recall}
+    if route.get("recall_in_book") is not None:
+        flat["route_recall_in_book"] = route["recall_in_book"]
+    if route.get("filler_rate") is not None:  # judged runs only
+        flat["route_non_filler_rate"] = round(1 - route["filler_rate"], 3)
+        floors["route_non_filler_rate"] = round(1 - max_filler_rate, 3)
+    gate_summary = {
+        "total": summary.get("total", 0),
+        "evaluated": summary.get("evaluated", 0),
+        "passed": summary.get("evaluated", 0),  # no per-book pass rule
+        "metrics": flat,
+    }
+    code = exit_with_verdict(gate_summary, min_pass_rate=0.0, results_path=None, metric_floors=floors)
+    summary["release_gate"] = gate_summary.get("release_gate")
+    if results_path is not None and Path(results_path).exists():
+        Path(results_path).write_text(json.dumps(summary, indent=2, ensure_ascii=False))
+    return code
 
 
 if __name__ == "__main__":

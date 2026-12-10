@@ -121,6 +121,11 @@ jobs:
           if [ "${{ github.event.inputs.runner }}" = "book_recommendation" ]; then
             EXTRA_ARGS="--log-langfuse"
           fi
+          # The screen runner scores a file unless told to generate one (--live).
+          if [ "${{ github.event.inputs.runner }}" = "screen" ]; then
+            EXTRA_ARGS="--live --log-langfuse"
+            MAX_CASES_ARG=""  # screen_v1 has no --max-cases; it is 13 titles
+          fi
 
           python "evaluation/tools/run_${{ github.event.inputs.runner }}_eval.py" \
             --output-dir evaluation/results \
