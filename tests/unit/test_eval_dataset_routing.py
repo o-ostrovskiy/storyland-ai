@@ -29,6 +29,7 @@ def test_ci_shaped_registry_selects_only_itinerary_datasets():
     # The exact registry the CI sync step produces once all five evalsets
     # exist in evaluation/ — the trap's regression test.
     registry = _registry([
+        {"dataset_name": "book_recommendation_v1", "flow": "book_recommendation"},
         {"dataset_name": "books_v1", "flow": "itinerary"},
         {"dataset_name": "expansion_v1", "flow": "expansion"},
         {"dataset_name": "local_atmosphere_v1", "flow": "local_atmosphere"},
@@ -38,7 +39,7 @@ def test_ci_shaped_registry_selects_only_itinerary_datasets():
     selected, routed = select_itinerary_datasets(registry)
     assert selected == ["books_v1", "storyland_eval"]
     assert {r["dataset_name"] for r in routed} == {
-        "expansion_v1", "local_atmosphere_v1", "place_to_book_v1"
+        "book_recommendation_v1", "expansion_v1", "local_atmosphere_v1", "place_to_book_v1"
     }
     # Every routed flow names a dedicated runner for the log message.
     for r in routed:
@@ -70,6 +71,7 @@ def test_all_committed_evalsets_declare_expected_flows():
         "expansion_v1": "expansion",
         "screen_v1": "screen",
         "place_recall_v1": "place_recall",
+        "book_recommendation_v1": "book_recommendation",
     }
     for path in (REPO_ROOT / "evaluation").glob("*.evalset.json"):
         evalset = json.loads(path.read_text())
@@ -117,6 +119,29 @@ def test_extract_input_itinerary_and_expansion_share_book_shape():
     assert LangfuseEvalPipeline._extract_input_from_case(case) == {
         "book_title": "The Hobbit", "author": "J.R.R. Tolkien"
     }
+
+
+def test_extract_input_book_recommendation_shape():
+    case = {"book_title": "Ali and Nino", "author": "Kurban Said",
+            "destinations": ["Baku", "Tbilisi"], "themes": ["love across cultures"],
+            "source_aliases": ["Ali und Nino"]}
+    assert LangfuseEvalPipeline._extract_input_from_case(case) == {
+        "book_title": "Ali and Nino", "author": "Kurban Said",
+        "destinations": ["Baku", "Tbilisi"], "themes": ["love across cultures"],
+    }
+
+
+def test_registry_lists_every_committed_evalset_with_its_flow():
+    """evaluation/langfuse_datasets.json names every evalset and its flow, so a
+    single-file --create-datasets run that rewrote it to one entry is caught."""
+    registry = json.loads((REPO_ROOT / "evaluation" / "langfuse_datasets.json").read_text())
+    entries = {e["dataset_name"]: e for e in registry["datasets"]}
+    for path in (REPO_ROOT / "evaluation").glob("*.evalset.json"):
+        evalset = json.loads(path.read_text())
+        name = evalset["eval_set_id"]
+        assert name in entries, f"{name} missing from langfuse_datasets.json"
+        assert entries[name]["flow"] == evalset.get("flow", "itinerary"), name
+        assert entries[name]["evalset_file"] == f"evaluation/{path.name}", name
 
 
 def test_extract_input_place_takes_precedence_over_location_label():

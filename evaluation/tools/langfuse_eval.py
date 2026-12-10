@@ -160,10 +160,12 @@ class LangfuseEvalPipeline:
             #   place→book:       expect, min_literal, expected_literal_examples
             #   local-atmosphere: location_label, lat, lng, radius_km
             #   expansion:        chip_keyword, region_selection, min_new_places
+            #   book recommendation: destinations, themes, source_aliases, shape
             for key in (
                 'expect', 'min_literal', 'expected_literal_examples', 'notes',
                 'location_label', 'lat', 'lng', 'radius_km',
                 'chip_keyword', 'region_selection', 'min_new_places',
+                'destinations', 'themes', 'source_aliases', 'shape',
             ):
                 if key in case:
                     metadata[key] = case[key]
@@ -190,6 +192,8 @@ class LangfuseEvalPipeline:
           radius_km}`` — the executor input for ``run_local_atmosphere_eval.py``.
         - screen (film & series): ``{title, kind, year}`` — for
           ``run_screen_eval.py``; the expectations ride in ``expected_output``.
+        - book recommendation: ``{book_title, author, destinations, themes}``
+          — the trip state ``run_book_recommendation_eval.py`` seeds.
         - itinerary (book→place) AND expansion: ``{book_title, author}``.
           Expansion deliberately shares the itinerary input shape — the
           disambiguator is the dataset-level ``flow`` field, never the input.
@@ -211,6 +215,13 @@ class LangfuseEvalPipeline:
                 'lat': case.get('lat'),
                 'lng': case.get('lng'),
                 'radius_km': case.get('radius_km', 80),
+            }
+        if 'destinations' in case:
+            return {
+                'book_title': case.get('book_title', ''),
+                'author': case.get('author', ''),
+                'destinations': list(case['destinations']),
+                'themes': list(case.get('themes') or []),
             }
         return {
             'book_title': case.get('book_title', ''),

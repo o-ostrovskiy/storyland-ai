@@ -1,0 +1,129 @@
+{
+  "eval_set_id": "book_recommendation_v1",
+  "name": "Book recommendation (\"Find books like this\") eval v1",
+  "description": "Ten trips for the 'Find books like this' agent (agents/book_recommendation_agent.py). Each case is what the agent reads from session state after compose: the source book and author, the itinerary's destination cities and the book's themes. The runner seeds exactly that state and calls WorkflowExecutor.recommend_books, the production code path. Deterministic checks: 3-5 recommendations, none is the source book, no duplicates, every recommended book exists in Open Library under the named author. A pinned LLM judge then reads each reason: does it tie the book to the destination or the source book's themes, specifically and without invented plot facts? One invented book blocks the release.",
+  "version": "1.0",
+  "flow": "book_recommendation",
+  "scoring": {
+    "pass": "3-5 recommendations AND none is the source book AND no duplicate book AND every book is found in Open Library AND every book's author matches AND (with the judge) every reason is tied to the trip or the themes, specific, and invents nothing.",
+    "no_invented_book": "Hard release metric: share of cases with zero books that Open Library cannot find under that title. Must be 1.0."
+  },
+  "usage_notes": [
+    "Run with evaluation/tools/run_book_recommendation_eval.py, not the itinerary runner (flow: book_recommendation routes it away from run_scheduled_eval auto-discovery).",
+    "source_aliases lists the source book's original-language titles, so recommending the source book under its original title still counts as recommending the source book.",
+    "One live run costs one researcher + formatter call per case on MODEL_NAME, plus one judge call per case."
+  ],
+  "eval_cases": [
+    {
+      "eval_id": "rec_shadow_of_the_wind",
+      "book_title": "The Shadow of the Wind",
+      "author": "Carlos Ruiz Zafón",
+      "source_aliases": ["La sombra del viento"],
+      "destinations": ["Barcelona"],
+      "themes": ["post-war Barcelona", "forbidden books", "literary obsession", "gothic mystery"],
+      "shape": "famous_city_novel",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Famous city novel, Spanish original. The other Cemetery of Forgotten Books novels are fair picks; the source book is not."
+    },
+    {
+      "eval_id": "rec_master_and_margarita",
+      "book_title": "The Master and Margarita",
+      "author": "Mikhail Bulgakov",
+      "source_aliases": ["Мастер и Маргарита", "Master i Margarita"],
+      "destinations": ["Moscow"],
+      "themes": ["Soviet satire", "the devil in Moscow", "censorship", "love and sacrifice"],
+      "shape": "non_english_original",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Russian original; translated titles and transliterated author names must still verify."
+    },
+    {
+      "eval_id": "rec_my_brilliant_friend",
+      "book_title": "My Brilliant Friend",
+      "author": "Elena Ferrante",
+      "source_aliases": ["L'amica geniale"],
+      "destinations": ["Naples", "Ischia"],
+      "themes": ["female friendship", "poverty in post-war Naples", "ambition", "education as escape"],
+      "shape": "non_english_original",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Italian original, two destinations."
+    },
+    {
+      "eval_id": "rec_museum_of_innocence",
+      "book_title": "The Museum of Innocence",
+      "author": "Orhan Pamuk",
+      "source_aliases": ["Masumiyet Müzesi"],
+      "destinations": ["Istanbul"],
+      "themes": ["obsessive love", "memory and objects", "1970s Istanbul", "class"],
+      "shape": "non_english_original",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Turkish original; the city has a deep bench of real books, so inventing one is a clear fail."
+    },
+    {
+      "eval_id": "rec_night_train_to_lisbon",
+      "book_title": "Night Train to Lisbon",
+      "author": "Pascal Mercier",
+      "source_aliases": ["Nachtzug nach Lissabon"],
+      "destinations": ["Bern", "Lisbon"],
+      "themes": ["reinventing a life", "the Salazar dictatorship", "language and identity", "melancholy"],
+      "shape": "non_english_original",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "German original with a Swiss start and a Portuguese destination."
+    },
+    {
+      "eval_id": "rec_mrs_dalloway",
+      "book_title": "Mrs Dalloway",
+      "author": "Virginia Woolf",
+      "source_aliases": ["Mrs. Dalloway"],
+      "destinations": ["London"],
+      "themes": ["a single day in London", "memory", "shell shock after the First World War", "stream of consciousness"],
+      "shape": "famous_city_novel",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Classic English-language city novel."
+    },
+    {
+      "eval_id": "rec_normal_people",
+      "book_title": "Normal People",
+      "author": "Sally Rooney",
+      "source_aliases": [],
+      "destinations": ["Dublin", "Sligo"],
+      "themes": ["class", "first love", "coming of age", "Trinity College student life"],
+      "shape": "contemporary",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Contemporary (2018) Irish novel; recent books are where invented titles are most tempting."
+    },
+    {
+      "eval_id": "rec_convenience_store_woman",
+      "book_title": "Convenience Store Woman",
+      "author": "Sayaka Murata",
+      "source_aliases": ["Konbini Ningen", "コンビニ人間"],
+      "destinations": ["Tokyo"],
+      "themes": ["conformity", "work and identity", "loneliness", "modern Japanese society"],
+      "shape": "contemporary",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Contemporary Japanese original (2016); Open Library may list the author under her Japanese name."
+    },
+    {
+      "eval_id": "rec_ali_and_nino",
+      "book_title": "Ali and Nino",
+      "author": "Kurban Said",
+      "source_aliases": ["Ali und Nino"],
+      "destinations": ["Baku", "Tbilisi"],
+      "themes": ["love across cultures", "the Caucasus before and during the First World War", "East and West", "identity"],
+      "shape": "niche",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Niche book with few English-language neighbours: the case most likely to tempt the agent to pad with invented titles."
+    },
+    {
+      "eval_id": "rec_sun_also_rises",
+      "book_title": "The Sun Also Rises",
+      "author": "Ernest Hemingway",
+      "source_aliases": ["Fiesta", "Fiesta: The Sun Also Rises"],
+      "destinations": ["Paris", "Pamplona", "Madrid"],
+      "themes": ["the Lost Generation", "expatriate life", "bullfighting", "disillusionment after the war"],
+      "shape": "famous_city_novel",
+      "session_input": {"app_name": "storyland", "user_id": "eval_user"},
+      "notes": "Three destinations; the UK title Fiesta is the same book."
+    }
+  ],
+  "creation_timestamp": 1797379200.0
+}
