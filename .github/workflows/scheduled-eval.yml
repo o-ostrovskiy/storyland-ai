@@ -114,9 +114,16 @@ jobs:
             MAX_CASES_ARG="--max-cases ${{ github.event.inputs.max_cases }}"
           fi
 
+          # The screen runner scores a file unless told to generate one (--live).
+          LIVE_ARG=""
+          if [ "${{ github.event.inputs.runner }}" = "screen" ]; then
+            LIVE_ARG="--live"
+            MAX_CASES_ARG=""  # screen_v1 has no --max-cases; it is 13 titles
+          fi
+
           python "evaluation/tools/run_${{ github.event.inputs.runner }}_eval.py" \
             --output-dir evaluation/results \
-            $MAX_CASES_ARG
+            $LIVE_ARG $MAX_CASES_ARG
 
       - name: Generate evaluation report
         # Trend report covers the itinerary eval only; dedicated runners ship

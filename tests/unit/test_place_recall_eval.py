@@ -307,3 +307,39 @@ def test_main_exits_1_when_nothing_scored(tmp_path):
     outputs = tmp_path / "outputs.json"
     outputs.write_text("{}")
     assert main(["--outputs", str(outputs), "--evalset", str(evalset), "--no-judge", "--output-dir", str(tmp_path)]) == 1
+
+
+# --- release gate (2026-12-10) -------------------------------------------------
+
+from evaluation.tools.run_place_recall_eval import release_verdict
+
+
+def _summary(recall, filler=None, total=17, evaluated=17):
+    return {"total": total, "evaluated": evaluated,
+            "metrics": {"route": {"recall_in_book": recall, "filler_rate": filler}}}
+
+
+def test_release_allowed_at_measured_level():
+    s = _summary(0.765, 0.097)
+    assert release_verdict(s) == 0
+    assert s["release_gate"]["allowed"] is True
+
+
+def test_release_blocked_when_route_recall_falls_back():
+    s = _summary(0.54, 0.10)
+    assert release_verdict(s) == 1
+    assert any("route_recall_in_book" in r for r in s["release_gate"]["reasons"])
+
+
+def test_release_blocked_on_too_much_filler():
+    s = _summary(0.80, 0.25)
+    assert release_verdict(s) == 1
+    assert any("route_non_filler_rate" in r for r in s["release_gate"]["reasons"])
+
+
+def test_unjudged_run_gates_on_recall_only():
+    assert release_verdict(_summary(0.70, None)) == 0
+
+
+def test_a_skipped_book_blocks():
+    assert release_verdict(_summary(0.80, 0.05, total=17, evaluated=16)) == 1

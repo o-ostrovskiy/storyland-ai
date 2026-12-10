@@ -164,6 +164,8 @@ class LangfuseEvalPipeline:
                 'expect', 'min_literal', 'expected_literal_examples', 'notes',
                 'location_label', 'lat', 'lng', 'radius_km',
                 'chip_keyword', 'region_selection', 'min_new_places',
+                # place recall: the book's shape and the gold list's sources
+                'shape', 'sources',
             ):
                 if key in case:
                     metadata[key] = case[key]

@@ -198,17 +198,20 @@ def book_pairing_honesty(
 
 
 def named_claims(stops: List[Dict[str, Any]], required: List[Dict[str, str]]) -> float:
-    """Share of the case's named stops that are present AND carry the required claim.
+    """Share of the case's named places that are present AND carry the required claim.
 
     A named place that never appears counts as missed: the eval names it because
-    a good journey for that title goes there.
+    a good journey for that title goes there. Since 2026-12-10 one stop with the
+    claim is enough: QA 49 (2026-12-09) made a stop whose own text describes
+    filming ``filmed_here`` even in a city the story is set in, so a city-level
+    named place ("Bruges") now rightly holds both claims.
     """
     if not required:
         return 1.0
     hits = 0
     for want in required:
         here = [s for s in stops if place_matches(s["place"], want["place"])]
-        if here and all(s.get("screen_claim") == want["screen_claim"] for s in here):
+        if any(s.get("screen_claim") == want["screen_claim"] for s in here):
             hits += 1
     return hits / len(required)
 
