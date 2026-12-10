@@ -134,7 +134,12 @@ def build_composition_prompt(
         )
     sections.append(
         "Create an itinerary for the selected region(s).\n"
-        "Include ALL cities from the selected regions in your itinerary."
+        "Include ALL cities from the selected regions in your itinerary. A "
+        "suburb, district or neighbourhood of a bigger city in the list (Manly, "
+        "Bronte and Parramatta are parts of Sydney; Montmartre is part of Paris) "
+        "is not a city of its own: put its stops under that bigger city and give "
+        "the city enough days for all of them, with several stops a day. A town "
+        "that is its own place (Fowey, not a part of any bigger city) stays a city."
     )
     return "\n".join(sections)
 

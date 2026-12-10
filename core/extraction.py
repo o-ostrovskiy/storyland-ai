@@ -14,7 +14,11 @@ from typing import Dict, Optional, Sequence, Tuple
 from pydantic import ValidationError
 
 from common.logging import get_logger
-from core.reading_highlights import apply_reading_highlights, names_from_state
+from core.reading_highlights import (
+    apply_reading_highlights,
+    names_from_state,
+    restore_itinerary_place_case,
+)
 from core.route_backfill import backfill_book_places
 from core.session_state import SessionStateKeys
 from core.guardrails import (
@@ -1121,6 +1125,11 @@ def extract_itinerary_from_response(
         # Prompt v7: bold the book's known names in code and keep at most one
         # verified model pick per field (core/reading_highlights.py). Runs
         # last, on the text the page will actually show.
+        # QA 2026-12-10: a known multi-word place written all lowercase
+        # ("long island") gets its own case back, before highlights match.
+        itinerary_dict = restore_itinerary_place_case(
+            itinerary_dict, getattr(state_accessor, "book_context", None)
+        )
         itinerary_dict = apply_reading_highlights(
             itinerary_dict, names_from_state(state_accessor)
         )

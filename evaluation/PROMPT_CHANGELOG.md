@@ -30,6 +30,16 @@ The model wrote every apostrophe correctly in both runs, so the repair was not e
 
 ---
 
+## Composition user prompt, suburbs — 2026-12-10 (no version bump)
+
+**Why:** QA, The Great Gatsby (2013): Sydney, Manly, Bronte, Rozelle and Parramatta each got their own city and a one-stop day. The composer's user prompt said "Include ALL cities from the selected regions", and the region analyzer lists suburbs as cities.
+
+`core/prompts.py` `build_composition_prompt` now says that a suburb, district or neighbourhood of a bigger city in the list is not a city of its own: its stops go under that city, with enough days and several stops a day. A town that is its own place stays a city. This applies to books and films. Also new: `core/reading_highlights.restore_itinerary_place_case` writes a known multi-word place (city, stop, or research location) back in its own case where the text has it all lowercase ("long island"). One-word names are never touched.
+
+Cache: compose entries re-key on their own (the compose key hashes the prompt). Live: Gatsby's Sydney region became one city, Sydney with 4 days and 5 stops. Mount Wilson, a Blue Mountains town and not a suburb, was folded in too, as Sydney's full-day stop.
+
+---
+
 ## Composition user prompt — 2026-12-09 (no version bump)
 
 **Why:** QA on main. Stop sources read "Source: Discovery research notes that…", which is our own pipeline stage shown to readers, and they repeated the stop's reason. A Rebecca stop, the "Daphne du Maurier Literary Centre", was labeled `literal` ("In the book"), although the book never names it.

@@ -281,3 +281,67 @@ def names_from_state(state_accessor: Any) -> List[str]:
         getattr(state_accessor, "author", None),
         characters or [],
     )
+
+
+# A place name the model wrote all in lowercase ("long island", QA 2026-12-10,
+# The Great Gatsby 2013, Day 5). Only names of two or more words are restored:
+# a one-word place can be an ordinary word too ("Nice", "Reading", "Bath").
+def _place_names(itinerary: Any, book_context: Any) -> List[str]:
+    found: List[str] = []
+
+    def add(value: Any) -> None:
+        if not isinstance(value, str):
+            return
+        for part in value.split(","):
+            name = part.strip()
+            words = name.split()
+            if len(words) >= 2 and any(w[:1].isupper() for w in words) and name not in found:
+                found.append(name)
+
+    if isinstance(itinerary, dict):
+        for city in itinerary.get("cities") or []:
+            if isinstance(city, dict):
+                add(city.get("name"))
+                for stop in city.get("stops") or []:
+                    if isinstance(stop, dict):
+                        add(stop.get("name"))
+    context = book_context.model_dump() if hasattr(book_context, "model_dump") else book_context
+    if isinstance(context, dict):
+        for key in ("story_locations", "filming_locations"):
+            for value in context.get(key) or []:
+                add(value)
+    return sorted(found, key=len, reverse=True)
+
+
+def restore_place_case(text: Any, names: List[str]) -> Any:
+    """Write a known multi-word place back in its own case where the text has it all lowercase."""
+    if not isinstance(text, str) or not names:
+        return text
+    for name in names:
+        pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)", re.IGNORECASE)
+        text = pattern.sub(lambda m: name if m.group(0).islower() else m.group(0), text)
+    return text
+
+
+def restore_itinerary_place_case(itinerary: Any, book_context: Any = None) -> Any:
+    """Apply ``restore_place_case`` to every reader-facing text field, in place."""
+    if not isinstance(itinerary, dict):
+        return itinerary
+    names = _place_names(itinerary, book_context)
+    if not names:
+        return itinerary
+    for key in _ITINERARY_TEXT_FIELDS:
+        if key in itinerary:
+            itinerary[key] = restore_place_case(itinerary[key], names)
+    for city in itinerary.get("cities") or []:
+        if not isinstance(city, dict):
+            continue
+        for key in _CITY_TEXT_FIELDS:
+            if key in city:
+                city[key] = restore_place_case(city[key], names)
+        for stop in city.get("stops") or []:
+            if isinstance(stop, dict):
+                for key in _STOP_TEXT_FIELDS:
+                    if key in stop:
+                        stop[key] = restore_place_case(stop[key], names)
+    return itinerary
