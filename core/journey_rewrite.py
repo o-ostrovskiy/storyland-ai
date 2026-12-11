@@ -60,7 +60,7 @@ STOCK_WORDS = re.compile(
     r"timeless|storied|boasts?|steeped in|rich (?:history|heritage)|must-(?:see|visit)|tapestry|testament to|"
     r"intricate|pivotal|curated|immersive|step into|transports? you|comes? alive|immerse yourself|"
     r"in the footsteps of|literary pilgrimage|(?:in|at) the heart of|delve|embark|vibrant|towering|rugged|grandeur|majestic|"
-    r"awe-inspiring|evocative|atmospheric|real(?! estate)|actual(?:ly)?|genuine(?:ly)?|authentic(?:ally)?|truly)\b",
+    r"awe-inspiring|evocative|atmospheric|eerie|sinister|haunting|brooding|ominous|real(?! estate)|actual(?:ly)?|genuine(?:ly)?|authentic(?:ally)?|truly)\b",
     re.IGNORECASE,
 )
 #: QA 167: "the rugged beauty of the region reflects the independence…": a
@@ -350,6 +350,17 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
                         f"unsourced claim: {claim.group(0)!r} in the {field} of {stop.get('name')!r} has no linked "
                         "source; say only what is known, without calling it documented or confirmed"
                     )
+
+
+def text_problem(itinerary: dict, travel_note: str = "", title: str = "") -> Optional[str]:
+    """The first rule a journey's text breaks, or None. Clears vague source
+    lines first, as the rewrite does. Used on fresh compositions (QA 186)."""
+    clear_vague_sources(itinerary)
+    try:
+        check(itinerary, travel_note, title)
+    except RewriteError as exc:
+        return str(exc)
+    return None
 
 
 def _json_of(text: str) -> dict:
