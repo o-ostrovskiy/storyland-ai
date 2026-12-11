@@ -203,12 +203,15 @@ async def rewrite_journey_text(
     kind: str,
     generate: Generate,
     travel_note: str = "",
-    attempts: int = 2,
+    attempts: int = 3,
 ) -> dict:
     """``{"itinerary", "travel_note"}`` with new text and the same stops.
 
     ``generate(prompt) -> str`` is the model call (``gemini_generate`` in
-    production). An unusable answer is tried again once; then RewriteError.
+    production). An unusable answer is tried again, up to ``attempts`` calls in
+    all, and each retry tells the model why the last answer was refused (a
+    "You will see" opening came back three times out of nine without it); then
+    RewriteError.
     """
     if not isinstance(itinerary, dict) or not itinerary.get("cities"):
         raise RewriteError("no journey to rewrite")
@@ -216,7 +219,10 @@ async def rewrite_journey_text(
     last: Optional[Exception] = None
     for attempt in range(attempts):
         try:
-            new, note = merge(itinerary, _json_of(await generate(prompt)))
+            ask = prompt if last is None else (
+                f"{prompt}\n\nYour previous answer was refused: {str(last)[:200]}. Write it again without that."
+            )
+            new, note = merge(itinerary, _json_of(await generate(ask)))
             strip_itinerary_markdown(new)
             note = re.sub(r"\*+|__", "", note)
             restore_itinerary_place_case(new, None)

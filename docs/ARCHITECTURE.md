@@ -1731,7 +1731,7 @@ Olga: «Мы все пересчитываем… И текст тоже пер�
 - refuses a stock opening ("This journey / trip / route…", "You will see…");
 - refuses broken characters (`%xx`, U+FFFD, control characters).
 
-An unusable answer is tried once more, then the route answers 422 with the reason. storyland-services' regeneration script calls it with `propose --text-only`.
+An unusable answer is tried again, up to three calls in all; each retry tells the model why the last answer was refused. Then the route answers 422 with the reason. storyland-services' regeneration script calls it with `propose --text-only`.
 
 ### Trade-offs
 The new text is written without new research, from the old text and the model's knowledge of the work. Every rewritten journey goes through the same before/after review as a recomposed one.

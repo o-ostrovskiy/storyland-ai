@@ -148,3 +148,12 @@ def test_names_and_addresses_are_not_checked_as_prose():
     itinerary = {"summary_text": "Follow Harry.", "cities": [{"name": "Pace", "stops": [
         {"name": "Budget Inn", "address": "1 Preference Rd", "reason": "Harry sleeps here."}]}]}
     check(itinerary, "")
+
+
+@pytest.mark.asyncio
+async def test_a_retry_says_why_the_last_answer_was_refused():
+    stale = _answer(summary_text="This journey visits Scotland. You will see the viaduct.")
+    generate, calls = _gen(stale, _answer())
+    out = await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert out["itinerary"]["summary_text"].startswith("Ride beside")
+    assert "refused" not in calls[0] and "Your previous answer was refused: stock opening" in calls[1]
