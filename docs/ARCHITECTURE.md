@@ -1722,12 +1722,14 @@ These patterns work together to create a **reliable, performant, and user-friend
 Olga: «Мы все пересчитываем… И текст тоже переписываем.» All 35 Library journeys go to prod with current text. For nine of them, a fresh composition was worse than the old journey: it lost Glenfinnan Viaduct and Loch Shiel, Richmond and Charlottesville, or Hathersage. The old stops are worth keeping; the old text ("This itinerary…", budget lines) is not.
 
 ### Decision
-`POST /api/v1/itinerary/rewrite-text` (gateway secret, like every internal route) takes a saved itinerary and the work. It returns the same itinerary with new reader-facing text: headline, opening, each town's overview, each stop's reason and hook, and the travel note. `core/journey_rewrite.py` makes one Gemini call (the service's `MODEL_NAME`) with `JOURNEY_CLARITY_BLOCK`. Code then:
+`POST /api/v1/itinerary/rewrite-text` (gateway secret, like every internal route) takes a saved itinerary and the work. It returns the same itinerary with new reader-facing text: headline, opening, each town's overview, each stop's reason, hook and tip (`notes`), and the travel note. The opening starts with the work's own first move ("Follow Gaby and his fellow refugees from…"), never "This journey…" (QA 156). `core/journey_rewrite.py` makes one Gemini call (the service's `MODEL_NAME`) with `JOURNEY_CLARITY_BLOCK`. Code then:
 - merges the texts back by position;
 - checks that towns, stops, order and days are unchanged;
 - strips markdown and restores place-name case;
 - picks the highlights again;
-- refuses the old language ("This itinerary", "Tailored for", "your preference", budget, pace) and broken characters (`%xx`, U+FFFD, control characters).
+- refuses the old language ("This itinerary", "Tailored for", "your preference", budget, pace, travel style) anywhere in the journey's prose, the tips included (QA 155: The Keeper kept "moderate budget" five times in its tips); names and addresses are not checked;
+- refuses a stock opening ("This journey / trip / route…", "You will see…");
+- refuses broken characters (`%xx`, U+FFFD, control characters).
 
 An unusable answer is tried once more, then the route answers 422 with the reason. storyland-services' regeneration script calls it with `propose --text-only`.
 
