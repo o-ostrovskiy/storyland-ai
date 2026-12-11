@@ -33,14 +33,23 @@ logger = get_logger("storyland.core.journey_rewrite")
 #: The old prompts' language, which no rewritten text may keep.
 OLD_LANGUAGE = re.compile(
     r"\bthis itinerary\b|\btailored (?:for|to)\b|\byour preferences?\b|\bbudget\b|\bmoderate pace\b|"
-    r"\brelaxed pace\b|\bfast-paced\b|\bbudget-conscious\b|\bpace\b|\bpreferences?\b|\btravel style\b",
+    r"\brelaxed pace\b|\bfast-paced\b|\bbudget-conscious\b|\bpace\b|\bpreferences?\b|\btravel style\b|"
+    # QA 162 (Olga, 2026-12-10: "journey", never "trip", everywhere on the site).
+    r"\btrips?\b",
     re.IGNORECASE,
 )
-#: QA 156: an opening that talks about the journey instead of the story.
+#: QA 156 and 161: a sentence that talks about the journey instead of the
+#: story. Any sentence of the opening, the headline, a town's overview or the
+#: travel note, not only the first: after QA 156, eight of nine openings moved
+#: "This journey follows…" to their second sentence.
 STOCK_OPENING = re.compile(
-    r"^\s*(?:this|the|our|your)\s+(?:journey|trip|route|itinerary|tour)\b|\byou will (?:see|visit|walk|follow)\b",
+    r"(?:^|[.!?:;]\s+)(?:this|the|our|your)\s+(?:journey|trip|route|itinerary|tour)\b|\byou will (?:see|visit|walk|follow)\b",
     re.IGNORECASE,
 )
+#: QA 161: the opening is about the story, so it does not name the journey at
+#: all. Told only "no sentence starts with This journey", the model wrote it in
+#: the second sentence eight times out of nine, three tries each.
+FRAME_WORD = re.compile(r"\b(?:journey|journeys|trip|trips|route|routes|itinerary|tour)\b", re.IGNORECASE)
 #: Stop fields that hold a place's identity, not prose: never checked for old language.
 _NOT_PROSE = {"name", "address", "country", "type", "source", "match_type", "grounding_source",
               "time_of_day", "screen_claim", "url", "image_url", "place_id"}
@@ -104,12 +113,14 @@ def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_no
         "- notes is one practical tip for the visit (opening hours, tickets, how to get there, what to look "
         "for); leave it empty if the stop had none. Never mention budget, price level or pace in it.\n"
         "- The headline starts with a plain verb (Follow, See, Walk, Visit) and is under 90 characters.\n"
-        f"- summary_text is 2 or 3 sentences that name the work's places and moments. Open with the {work}'s own "
-        "first move: who goes where, or what happens in the first place (\"Follow Gaby and his fellow refugees "
-        "from…\", \"Gregorius walks out of his Bern classroom…\"). Never open with \"This journey\", \"This trip\" "
-        "or \"This route\", and never write \"You will see\".\n"
+        f"- summary_text is 2 or 3 sentences about the {work} itself, with its characters or its author as the "
+        "subjects. Sentence 1 is the first move: who goes where, or what happens in the first place (\"Gregorius "
+        "walks out of his Bern classroom…\"). Sentences 2 and 3 name the places that follow and what happens there "
+        "(\"Nick then crosses the bay to…\"). summary_text never uses the words journey, trip, route, itinerary "
+        "or tour. In the other texts, no sentence starts with \"This journey\" or \"The route\". Never write "
+        "\"You will see\".\n"
         "- Never write \"This itinerary\", \"Tailored for\", \"your preference\", budget, pace or travel style, "
-        "in any field.\n"
+        "in any field. Say \"journey\", never \"trip\".\n"
         "- Keep every fact the old text states about a place; add no fact you are not sure of.\n"
         + JOURNEY_CLARITY_BLOCK
         + "\n\nReturn only JSON with exactly the same structure and the same number of towns and stops:\n"
@@ -180,9 +191,24 @@ def check(itinerary: dict, travel_note: str) -> None:
             raise RewriteError(f"old language left: {OLD_LANGUAGE.search(text).group(0)!r}")
         if _BROKEN.search(text):
             raise RewriteError("broken characters in the text")
-    opening = itinerary.get("summary_text") or ""
-    if STOCK_OPENING.search(opening):
-        raise RewriteError(f"stock opening: {STOCK_OPENING.search(opening).group(0)!r}")
+    framing = [("summary_text", itinerary.get("summary_text")), ("headline", itinerary.get("headline")),
+               ("travel_note", travel_note)]
+    framing += [(f"the overview of {c.get('name')}", c.get("overview"))
+                for c in itinerary.get("cities") or [] if isinstance(c, dict)]
+    word = FRAME_WORD.search(opening := itinerary.get("summary_text") or "")
+    if word:
+        raise RewriteError(
+            f"stock opening: the word {word.group(0)!r} in summary_text; write it about the characters and places only"
+        )
+    for where, text in framing:
+        hit = STOCK_OPENING.search(text or "")
+        if hit:
+            # Named, so the retry can say which text to change: the model kept a
+            # travel note's "This journey…" three times when told only the phrase.
+            raise RewriteError(
+                f"stock opening: {hit.group(0).strip(' .!?:;')!r} in {where}; "
+                "rewrite that sentence about the story and its places"
+            )
 
 
 def _json_of(text: str) -> dict:

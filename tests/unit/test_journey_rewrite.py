@@ -131,7 +131,7 @@ async def test_an_empty_tip_drops_the_old_one():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("opening", [
     "This journey takes you through the Highlands. You will see the viaduct.",
-    "The trip connects Glenfinnan and Loch Shiel.",
+    "The route connects Glenfinnan and Loch Shiel.",
     "Ride north with Harry. You will see the viaduct.",
 ])
 async def test_a_stock_opening_is_refused(opening):
@@ -157,3 +157,27 @@ async def test_a_retry_says_why_the_last_answer_was_refused():
     out = await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
     assert out["itinerary"]["summary_text"].startswith("Ride beside")
     assert "refused" not in calls[0] and "Your previous answer was refused: stock opening" in calls[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("over", [
+    {"summary_text": "Ride beside the Hogwarts Express. This journey follows Harry north."},
+    {"travel_note": "A compact regional trip."},
+    {"cities": [{"name": "Scottish Highlands", "days": 2, "overview": "Glenfinnan. The journey ends at the loch.",
+                 "stops": _answer()["cities"][0]["stops"]}]},
+])
+async def test_no_sentence_frames_the_journey_and_trip_is_refused(over):
+    """QA 161: "This journey…" moved to the second sentence. QA 162: "trip" is not a site word."""
+    stale = _answer(**over)
+    generate, _ = _gen(stale, stale, stale)
+    with pytest.raises(RewriteError):
+        await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+
+
+@pytest.mark.asyncio
+async def test_the_opening_does_not_name_the_journey_at_all():
+    stale = _answer(summary_text="Ride beside the Hogwarts Express. Harry's journey north ends at Loch Shiel.")
+    generate, calls = _gen(stale, stale, stale)
+    with pytest.raises(RewriteError, match="'journey' in summary_text"):
+        await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert "never uses the words journey" in calls[0]
