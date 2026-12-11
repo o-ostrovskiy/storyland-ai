@@ -172,3 +172,12 @@ async def test_no_sentence_frames_the_journey_and_trip_is_refused(over):
     generate, _ = _gen(stale, stale, stale)
     with pytest.raises(RewriteError):
         await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+
+
+@pytest.mark.asyncio
+async def test_the_opening_does_not_name_the_journey_at_all():
+    stale = _answer(summary_text="Ride beside the Hogwarts Express. Harry's journey north ends at Loch Shiel.")
+    generate, calls = _gen(stale, stale, stale)
+    with pytest.raises(RewriteError, match="'journey' in summary_text"):
+        await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert "never uses the words journey" in calls[0]

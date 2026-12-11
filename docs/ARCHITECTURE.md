@@ -1728,7 +1728,7 @@ Olga: «Мы все пересчитываем… И текст тоже пер�
 - strips markdown and restores place-name case;
 - picks the highlights again;
 - refuses the old language ("This itinerary", "Tailored for", "your preference", budget, pace, travel style) anywhere in the journey's prose, the tips included (QA 155: The Keeper kept "moderate budget" five times in its tips); names and addresses are not checked;
-- refuses a sentence that frames the journey instead of the story ("This journey / The route…" at the start of any sentence of the opening, headline, a town's overview or the travel note; "You will see…"; QA 156 and 161), and the word "trip" anywhere (QA 162: the site says "journey");
+- keeps the opening about the story: it may not use the words journey, trip, route, itinerary or tour at all, and no sentence of the headline, a town's overview or the travel note may start with "This journey / The route…"; "You will see…" is refused everywhere (QA 156 and 161: told only "do not start with This journey", the model moved it to the second sentence). The word "trip" is refused in every prose field (QA 162: the site says "journey"). A refusal names the field, and the retry quotes it;
 - refuses broken characters (`%xx`, U+FFFD, control characters).
 
 An unusable answer is tried again, up to three calls in all; each retry tells the model why the last answer was refused. Then the route answers 422 with the reason. storyland-services' regeneration script calls it with `propose --text-only`.
