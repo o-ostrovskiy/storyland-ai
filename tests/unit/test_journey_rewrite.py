@@ -12,7 +12,8 @@ OLD = {
     "cities": [
         {"name": "Scottish Highlands", "country": "UK", "days_suggested": 2, "overview": "Tailored to your preferences.",
          "stops": [
-             {"name": "Glenfinnan Viaduct", "reason": "Vibrant views.", "book_hook": None, "match_type": "literal"},
+             {"name": "Glenfinnan Viaduct", "reason": "Vibrant views.", "book_hook": None, "match_type": "literal",
+              "notes": "Free to view; fits a moderate budget."},
              {"name": "Loch Shiel", "reason": "Stunning loch.", "match_type": "vibe"},
          ]},
     ],
@@ -25,7 +26,8 @@ def _answer(**over):
         "headline": "Follow Harry north to the Hogwarts Express bridge",
         "summary_text": "Ride beside the Hogwarts Express at Glenfinnan, then look across Loch Shiel.",
         "cities": [{"name": "Scottish Highlands", "days": 2, "overview": "Glenfinnan and its loch.",
-                    "stops": [{"name": "Glenfinnan Viaduct", "reason": "The Hogwarts Express crosses here in the films.", "book_hook": "Hogwarts Express bridge"},
+                    "stops": [{"name": "Glenfinnan Viaduct", "reason": "The Hogwarts Express crosses here in the films.", "book_hook": "Hogwarts Express bridge",
+                               "notes": "Watch from the viewpoint path above the visitor centre."},
                               {"name": "Loch Shiel", "reason": "The Black Lake was filmed on this loch.", "book_hook": ""}]}],
     }
     base.update(over)
@@ -102,3 +104,56 @@ def test_the_route_is_behind_the_gateway_secret():
     assert route.methods == {"POST"}
     names = {getattr(d.dependency, "__name__", "") for d in routes.router.dependencies}
     assert "verify_gateway_secret" in names
+
+
+@pytest.mark.asyncio
+async def test_the_tips_are_rewritten_and_a_budget_tip_is_refused():
+    """QA 155: The Keeper kept "moderate budget" five times in its stop tips."""
+    generate, _ = _gen(_answer())
+    out = await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert out["itinerary"]["cities"][0]["stops"][0]["notes"].startswith("Watch from the viewpoint")
+    stale = _answer()
+    stale["cities"][0]["stops"][0]["notes"] = "Mid-range prices; fits the moderate budget well."
+    generate, _ = _gen(stale, stale)
+    with pytest.raises(RewriteError, match="old language"):
+        await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+
+
+@pytest.mark.asyncio
+async def test_an_empty_tip_drops_the_old_one():
+    answer = _answer()
+    answer["cities"][0]["stops"][0]["notes"] = ""
+    generate, _ = _gen(answer)
+    out = await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert out["itinerary"]["cities"][0]["stops"][0]["notes"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("opening", [
+    "This journey takes you through the Highlands. You will see the viaduct.",
+    "The trip connects Glenfinnan and Loch Shiel.",
+    "Ride north with Harry. You will see the viaduct.",
+])
+async def test_a_stock_opening_is_refused(opening):
+    """QA 156: open with the story's first move, not "This journey…"."""
+    stale = _answer(summary_text=opening)
+    generate, calls = _gen(stale, stale)
+    with pytest.raises(RewriteError, match="stock opening"):
+        await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert "first move" in calls[0]
+
+
+def test_names_and_addresses_are_not_checked_as_prose():
+    from core.journey_rewrite import check
+    itinerary = {"summary_text": "Follow Harry.", "cities": [{"name": "Pace", "stops": [
+        {"name": "Budget Inn", "address": "1 Preference Rd", "reason": "Harry sleeps here."}]}]}
+    check(itinerary, "")
+
+
+@pytest.mark.asyncio
+async def test_a_retry_says_why_the_last_answer_was_refused():
+    stale = _answer(summary_text="This journey visits Scotland. You will see the viaduct.")
+    generate, calls = _gen(stale, _answer())
+    out = await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert out["itinerary"]["summary_text"].startswith("Ride beside")
+    assert "refused" not in calls[0] and "Your previous answer was refused: stock opening" in calls[1]
