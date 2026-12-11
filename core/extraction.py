@@ -29,6 +29,7 @@ from core.guardrails import (
 from core.guardrails.author_site_labels import cap_literal_on_author_sites
 from core.guardrails.city_days import fit_days_to_stops
 from core.guardrails.journey_text import (
+    drop_care_facility_stops,
     drop_removed_city_mentions,
     drop_town_only_book_stops,
     merge_same_address_stops,
@@ -1098,6 +1099,9 @@ def extract_itinerary_from_response(
         itinerary_dict = drop_filmed_here_without_filming_scene(
             itinerary_dict, state_accessor.work_kind
         )
+        # QA 2026-12-10: a working hospital or care unit is not a stop.
+        if flow != "local_atmosphere":
+            itinerary_dict = drop_care_facility_stops(itinerary_dict)
         # QA 2026-12-10 (item 90): a stop that is only its town's name is no stop.
         itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind)
         # services#378 (2026-12-10): the same for a book, unless the book names that town.
