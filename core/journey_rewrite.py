@@ -67,7 +67,8 @@ STOCK_WORDS = re.compile(
 #: place said to stand for a theme instead of what happens there.
 MIRROR = re.compile(
     r"\b(?:reflects?|reflecting|echo(?:es|ing)?|mirrors?|mirroring|evokes?|evoking|embod(?:y|ies|ying)|"
-    r"captures? the (?:spirit|essence|mood|feeling)|speaks? to)\b",
+    r"captures? the (?:spirit|essence|mood|feeling)|speaks? to|represents?|representing|symboli[sz](?:es|e|ing)|"
+    r"stands? for)\b",
     re.IGNORECASE,
 )
 #: QA 168: a claim of proof needs a source a reader can open.
@@ -156,7 +157,7 @@ def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_no
         "- Plain, concrete words: say what is physically there or what happens in the story. Never use stock "
         "travel words (rugged, towering, grandeur, lush, bustling, stunning, iconic, charming, nestled, vibrant, "
         "hidden gem, rich history) or real, actual, genuine, authentic, truly. Never say a place reflects, echoes, "
-        "mirrors, evokes or embodies a theme; say which scene happens there.\n"
+        "mirrors, evokes, represents, symbolizes or embodies a theme; say which scene happens there.\n"
         "- Never call a tie \"documented\", \"confirmed\" or \"proven\" unless that stop's grounding_source is "
         "a link. Otherwise say only what is known (\"Rand visited Ouray in 1951; readers often name it as the "
         "model for Galt's Gulch\").\n"
@@ -239,7 +240,7 @@ def clear_vague_sources(itinerary: dict) -> None:
 
 
 def check(itinerary: dict, travel_note: str, title: str = "") -> None:
-    titled = re.compile(re.escape(title), re.IGNORECASE) if title.strip() else None
+    titled = re.compile(rf"\b{re.escape(title.strip())}\b", re.IGNORECASE) if title.strip() else None
     for text in _texts(itinerary) + _texts(travel_note):
         plain = titled.sub(" ", text) if titled else text  # "The Enchanted April" is a title, not a cliché
         stock = STOCK_WORDS.search(plain) or MIRROR.search(plain)

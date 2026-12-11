@@ -189,6 +189,7 @@ async def test_the_opening_does_not_name_the_journey_at_all():
     "The rugged beauty of the region reflects the independence of the strikers.",
     "The real bridge from the films.",
     "A lush, bustling harbor.",
+    "The mountains here represent the isolation found in the book.",  # the same move, another verb
 ])
 async def test_stock_travel_wording_is_refused(reason):
     stale = _answer()
