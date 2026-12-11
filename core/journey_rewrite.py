@@ -33,12 +33,17 @@ logger = get_logger("storyland.core.journey_rewrite")
 #: The old prompts' language, which no rewritten text may keep.
 OLD_LANGUAGE = re.compile(
     r"\bthis itinerary\b|\btailored (?:for|to)\b|\byour preferences?\b|\bbudget\b|\bmoderate pace\b|"
-    r"\brelaxed pace\b|\bfast-paced\b|\bbudget-conscious\b|\bpace\b|\bpreferences?\b|\btravel style\b",
+    r"\brelaxed pace\b|\bfast-paced\b|\bbudget-conscious\b|\bpace\b|\bpreferences?\b|\btravel style\b|"
+    # QA 162 (Olga, 2026-12-10: "journey", never "trip", everywhere on the site).
+    r"\btrips?\b",
     re.IGNORECASE,
 )
-#: QA 156: an opening that talks about the journey instead of the story.
+#: QA 156 and 161: a sentence that talks about the journey instead of the
+#: story. Any sentence of the opening, the headline, a town's overview or the
+#: travel note, not only the first: after QA 156, eight of nine openings moved
+#: "This journey follows…" to their second sentence.
 STOCK_OPENING = re.compile(
-    r"^\s*(?:this|the|our|your)\s+(?:journey|trip|route|itinerary|tour)\b|\byou will (?:see|visit|walk|follow)\b",
+    r"(?:^|[.!?:;]\s+)(?:this|the|our|your)\s+(?:journey|trip|route|itinerary|tour)\b|\byou will (?:see|visit|walk|follow)\b",
     re.IGNORECASE,
 )
 #: Stop fields that hold a place's identity, not prose: never checked for old language.
@@ -106,10 +111,10 @@ def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_no
         "- The headline starts with a plain verb (Follow, See, Walk, Visit) and is under 90 characters.\n"
         f"- summary_text is 2 or 3 sentences that name the work's places and moments. Open with the {work}'s own "
         "first move: who goes where, or what happens in the first place (\"Follow Gaby and his fellow refugees "
-        "from…\", \"Gregorius walks out of his Bern classroom…\"). Never open with \"This journey\", \"This trip\" "
-        "or \"This route\", and never write \"You will see\".\n"
+        "from…\", \"Gregorius walks out of his Bern classroom…\"). No sentence, in any text, starts with \"This journey\", \"The journey\" "
+        "or \"This route\": every sentence is about the story and its places. Never write \"You will see\".\n"
         "- Never write \"This itinerary\", \"Tailored for\", \"your preference\", budget, pace or travel style, "
-        "in any field.\n"
+        "in any field. Say \"journey\", never \"trip\".\n"
         "- Keep every fact the old text states about a place; add no fact you are not sure of.\n"
         + JOURNEY_CLARITY_BLOCK
         + "\n\nReturn only JSON with exactly the same structure and the same number of towns and stops:\n"
@@ -180,9 +185,12 @@ def check(itinerary: dict, travel_note: str) -> None:
             raise RewriteError(f"old language left: {OLD_LANGUAGE.search(text).group(0)!r}")
         if _BROKEN.search(text):
             raise RewriteError("broken characters in the text")
-    opening = itinerary.get("summary_text") or ""
-    if STOCK_OPENING.search(opening):
-        raise RewriteError(f"stock opening: {STOCK_OPENING.search(opening).group(0)!r}")
+    framing = [itinerary.get("summary_text") or "", itinerary.get("headline") or "", travel_note or ""]
+    framing += [c.get("overview") or "" for c in itinerary.get("cities") or [] if isinstance(c, dict)]
+    for text in framing:
+        hit = STOCK_OPENING.search(text)
+        if hit:
+            raise RewriteError(f"stock opening: {hit.group(0).strip(' .!?:;')!r}")
 
 
 def _json_of(text: str) -> dict:
