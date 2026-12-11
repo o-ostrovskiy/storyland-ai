@@ -30,6 +30,8 @@ from api.models import (
     HealthResponse,
     JobStatusResponse,
     JobStatus,
+    JourneyRewriteRequest,
+    JourneyRewriteResponse,
     PlaceToBookRequest,
 )
 from api.streaming import (
@@ -428,6 +430,37 @@ async def get_status(job_id: str, user_id: str = Depends(get_gateway_user_id)):
         has_regions=bool(state.get("region_analysis", {}).get("regions")),
         has_itinerary=status == JobStatus.COMPLETED,
     )
+
+
+@router.post(
+    "/itinerary/rewrite-text",
+    dependencies=[Depends(limit_inflight)],
+    response_model=JourneyRewriteResponse,
+    tags=["itinerary"],
+    summary="Rewrite a saved journey's text with the current prompts; keep its stops",
+)
+async def rewrite_text(request: JourneyRewriteRequest) -> JourneyRewriteResponse:
+    """
+    services#378: new text for a saved journey whose stops stay. Only the
+    headline, the opening, each town's overview, each stop's reason and hook
+    and the travel note change; code refuses an answer that moved a stop or
+    kept the old language (422 with the reason).
+    """
+    from core.journey_rewrite import RewriteError, gemini_generate, rewrite_journey_text
+
+    config = get_app_state().config
+    try:
+        result = await rewrite_journey_text(
+            request.itinerary,
+            title=request.book_title,
+            creator=request.author,
+            kind=request.kind,
+            travel_note=request.travel_note,
+            generate=gemini_generate(config.google_api_key, config.model_name),
+        )
+    except RewriteError as exc:
+        raise HTTPException(status_code=422, detail=f"rewrite refused: {exc}") from exc
+    return JourneyRewriteResponse(**result)
 
 
 @router.post(

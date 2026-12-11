@@ -673,3 +673,22 @@ class HealthResponse(BaseModel):
 
     status: str = "healthy"
     version: str = "0.1.0"
+
+
+class JourneyRewriteRequest(BaseModel):
+    """Request body for POST /api/v1/itinerary/rewrite-text (internal: gateway → AI).
+
+    services#378: a saved journey whose stops are kept gets new text from the
+    current prompts. Towns, stops and days come back exactly as sent.
+    """
+
+    book_title: str = Field(min_length=1, max_length=500)
+    author: str = Field(min_length=1, max_length=300)
+    kind: str = Field(default="book", pattern="^(book|film|series)$")
+    itinerary: dict
+    travel_note: str = Field(default="", max_length=5000)
+
+
+class JourneyRewriteResponse(BaseModel):
+    itinerary: dict
+    travel_note: str = ""
