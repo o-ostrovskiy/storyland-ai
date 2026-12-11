@@ -314,6 +314,8 @@ class WorkflowExecutor:
         model: Optional[Gemini] = None,
     ):
         self._config = config
+        # QA 186: the model call for the journey-text rewrite; tests inject one.
+        self._journey_text_generate = None
         self._session_service = session_service or create_session_service(
             connection_string=config.database_url,
             use_database=config.use_database,
@@ -1311,6 +1313,9 @@ class WorkflowExecutor:
                 ):
                     yield ev
                 return
+            itinerary_data = await self._clean_journey_text(
+                itinerary_data, exact_title, exact_author, state.work_kind, job_id
+            )
             suggestions = self._stamp_suggestion_ids(suggestions)
             book_recommendation_chip = self._build_book_recommendation_chip()
             # MYS-494 r1: use the RETURNED (clamped) list for the emitted
@@ -1351,6 +1356,37 @@ class WorkflowExecutor:
         )
         async for ev in run_guarded(body(), spec):
             yield ev
+
+    async def _clean_journey_text(
+        self, itinerary: dict, title: str, author: str, kind: object, job_id: str
+    ) -> dict:
+        """QA 186: a fresh journey still opened with "Follow… See…" and said
+        "eerie" and "sinister". The prompt already asks for plain words; this
+        enforces it. If the text breaks a rule of core/journey_rewrite.py, one
+        text-only rewrite runs (same stops; the prompt names the old text's
+        banned phrases and each retry quotes the refusal). A failed rewrite keeps
+        the composed journey: a reader never loses a journey to this check."""
+        if not self._config.journey_text_check or not itinerary.get("cities"):
+            return itinerary
+        from .journey_rewrite import gemini_generate, rewrite_journey_text, text_problem
+
+        problem = text_problem(itinerary, "", title or "")
+        if problem is None:
+            return itinerary
+        logger.info("compose_text_rewrite", job_id=job_id[:8], problem=problem[:160])
+        generate = self._journey_text_generate or gemini_generate(
+            self._config.google_api_key, self._config.model_name
+        )
+        try:
+            result = await rewrite_journey_text(
+                itinerary, title=title or "", creator=author or "",
+                kind=kind if isinstance(kind, str) else "book", generate=generate,
+            )
+        except Exception as exc:  # noqa: BLE001 - never fail a journey here
+            logger.warning("compose_text_rewrite_failed", job_id=job_id[:8], error=str(exc)[:200])
+            return itinerary
+        logger.info("compose_text_rewritten", job_id=job_id[:8])
+        return result["itinerary"]
 
     def _compose_cache_key(
         self,

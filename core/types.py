@@ -31,6 +31,12 @@ class ExecutorConfig:
     # sends no thinking config, so the model's default applies.
     discovery_research_thinking_level: Optional[str] = None
     workflow_timeout: int = 300
+    # QA 186 (2026-12-11): check a fresh composition's text against the
+    # text-only rewrite's rules (stock words, mirror sentences, unlinked
+    # "documented", command or framing openings) and, when one is broken,
+    # rewrite the text once with the same stops. Off by default so unit tests
+    # stay hermetic; the app turns it on in from_config.
+    journey_text_check: bool = False
     database_url: Optional[str] = None
     use_database: bool = False
     langfuse_secret_key: Optional[str] = None
@@ -73,6 +79,7 @@ class ExecutorConfig:
                 config, "discovery_research_thinking_level"
             ),
             workflow_timeout=config.workflow_timeout,
+            journey_text_check=True,
             database_url=config.database_url,
             use_database=config.use_database,
             langfuse_secret_key=config.langfuse_secret_key,
