@@ -228,3 +228,15 @@ async def test_a_proof_claim_needs_a_linked_source_and_a_vague_source_is_cleared
     generate, _ = _gen(stale)
     out = await rewrite_journey_text(linked, title="t", creator="c", kind="book", generate=generate)
     assert "documented" in out["itinerary"]["cities"][0]["stops"][0]["reason"]
+
+
+def test_the_prompt_names_the_banned_phrases_the_old_text_uses():
+    """7 of 24 journeys copied "the real places…" and "You will see…" from the old text."""
+    old = json.loads(json.dumps(OLD))
+    old["cities"][0]["overview"] = "You will see the real viaduct. The lochs reflect the mood."
+    prompt = build_prompt(old, "t", "c", "book")
+    line = next(l for l in prompt.splitlines() if l.startswith("- The old text below uses"))
+    for phrase in ("'you will see'", "'real'", "'reflect'", "'this itinerary'", "'stunning'"):
+        assert phrase in line
+    clean = build_prompt({"cities": [{"name": "A", "overview": "A real estate office.", "stops": []}]}, "t", "c", "book")
+    assert "- The old text below uses" not in clean

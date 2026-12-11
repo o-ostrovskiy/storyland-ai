@@ -60,7 +60,7 @@ STOCK_WORDS = re.compile(
     r"timeless|storied|boasts?|steeped in|rich (?:history|heritage)|must-(?:see|visit)|tapestry|testament to|"
     r"intricate|pivotal|curated|immersive|step into|transports? you|comes? alive|immerse yourself|"
     r"in the footsteps of|literary pilgrimage|delve|embark|vibrant|towering|rugged|grandeur|majestic|"
-    r"awe-inspiring|evocative|atmospheric|real|actual(?:ly)?|genuine(?:ly)?|authentic(?:ally)?|truly)\b",
+    r"awe-inspiring|evocative|atmospheric|real(?! estate)|actual(?:ly)?|genuine(?:ly)?|authentic(?:ally)?|truly)\b",
     re.IGNORECASE,
 )
 #: QA 167: "the rugged beauty of the region reflects the independence…": a
@@ -103,6 +103,23 @@ def _shape(itinerary: dict) -> list:
         for c in itinerary.get("cities") or []
         if isinstance(c, dict)
     ]
+
+
+def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list[str]:
+    """The banned phrases the old text itself uses, so the prompt can name them.
+    Told only the rules, the model copied "the real places that inspired…" and a
+    town overview's "You will see…" from the old text three tries in a row (7 of
+    24 Library journeys, 2026-12-11)."""
+    titled = re.compile(rf"\b{re.escape(title.strip())}\b", re.IGNORECASE) if title.strip() else None
+    found: list[str] = []
+    for text in _texts(itinerary) + _texts(travel_note):
+        plain = titled.sub(" ", text) if titled else text
+        for pattern in (STOCK_WORDS, MIRROR, OLD_LANGUAGE, STOCK_OPENING):
+            for hit in pattern.finditer(plain):
+                phrase = hit.group(0).strip(" .!?:;").lower()
+                if phrase and phrase not in found:
+                    found.append(phrase)
+    return found
 
 
 def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_note: str = "") -> str:
@@ -162,6 +179,12 @@ def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_no
         "a link. Otherwise say only what is known (\"Rand visited Ouray in 1951; readers often name it as the "
         "model for Galt's Gulch\").\n"
         "- Keep every fact the old text states about a place; add no fact you are not sure of.\n"
+        + (
+            "- The old text below uses these banned words; none of them may appear in your answer, in any "
+            f"field: {', '.join(repr(p) for p in avoid)}.\n"
+            if (avoid := old_phrases(itinerary, travel_note, title))
+            else ""
+        )
         + JOURNEY_CLARITY_BLOCK
         + "\n\nReturn only JSON with exactly the same structure and the same number of towns and stops:\n"
         + json.dumps(skeleton, ensure_ascii=False)
