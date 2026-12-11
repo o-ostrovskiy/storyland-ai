@@ -240,3 +240,13 @@ def test_the_prompt_names_the_banned_phrases_the_old_text_uses():
         assert phrase in line
     clean = build_prompt({"cities": [{"name": "A", "overview": "A real estate office.", "stops": []}]}, "t", "c", "book")
     assert "- The old text below uses" not in clean
+
+
+def test_a_film_stand_in_is_not_a_mirror():
+    """A Walk in the Woods: the 2015 film used this area to represent the trail's start (literal)."""
+    from core.journey_rewrite import check
+    check({"summary_text": "Bryson sets off.", "cities": [{"name": "A", "stops": [
+        {"name": "S", "reason": "The 2015 film used this area to represent the start of the trail."}]}]}, "")
+    with pytest.raises(RewriteError):
+        check({"summary_text": "Bryson sets off.", "cities": [{"name": "A", "stops": [
+            {"name": "S", "reason": "The ridge represents his doubts."}]}]}, "")

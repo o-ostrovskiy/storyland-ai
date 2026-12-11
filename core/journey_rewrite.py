@@ -67,7 +67,7 @@ STOCK_WORDS = re.compile(
 #: place said to stand for a theme instead of what happens there.
 MIRROR = re.compile(
     r"\b(?:reflects?|reflecting|echo(?:es|ing)?|mirrors?|mirroring|evokes?|evoking|embod(?:y|ies|ying)|"
-    r"captures? the (?:spirit|essence|mood|feeling)|speaks? to|represents?|representing|symboli[sz](?:es|e|ing)|"
+    r"captures? the (?:spirit|essence|mood|feeling)|speaks? to|(?<!\bto )represents?|representing|symboli[sz](?:es|e|ing)|"
     r"stands? for)\b",
     re.IGNORECASE,
 )
