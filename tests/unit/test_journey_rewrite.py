@@ -181,3 +181,49 @@ async def test_the_opening_does_not_name_the_journey_at_all():
     with pytest.raises(RewriteError, match="'journey' in summary_text"):
         await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
     assert "never uses the words journey" in calls[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", [
+    "The towering peaks echo the isolation of the strikers' refuge.",   # QA 167
+    "The rugged beauty of the region reflects the independence of the strikers.",
+    "The real bridge from the films.",
+    "A lush, bustling harbor.",
+])
+async def test_stock_travel_wording_is_refused(reason):
+    stale = _answer()
+    stale["cities"][0]["stops"][0]["reason"] = reason
+    generate, calls = _gen(stale, stale, stale)
+    with pytest.raises(RewriteError, match="stock wording"):
+        await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert "Your previous answer was refused: stock wording" in calls[1]
+
+
+@pytest.mark.asyncio
+async def test_a_title_is_not_a_cliche():
+    generate, _ = _gen(_answer(summary_text="Lotty rents the castle named in The Charming Story."))
+    out = await rewrite_journey_text(OLD, title="The Charming Story", creator="c", kind="book", generate=generate)
+    assert "Charming Story" in out["itinerary"]["summary_text"]
+
+
+@pytest.mark.asyncio
+async def test_a_proof_claim_needs_a_linked_source_and_a_vague_source_is_cleared():
+    """QA 168: Ouray "serves as the documented geographic model", sourced to
+    "Documented local history regarding Ayn Rand's research trips"."""
+    old = json.loads(json.dumps(OLD))
+    old["cities"][0]["stops"][0]["grounding_source"] = "Documented local history regarding the author's trips."
+    old["cities"][0]["stops"][1]["grounding_source"] = "Chapter 12"
+    stale = _answer()
+    stale["cities"][0]["stops"][0]["reason"] = "It is the documented model for the Hogwarts bridge."
+    generate, _ = _gen(stale, stale, stale)
+    with pytest.raises(RewriteError, match="unsourced claim"):
+        await rewrite_journey_text(old, title="t", creator="c", kind="book", generate=generate)
+    generate, _ = _gen(_answer())
+    out = await rewrite_journey_text(old, title="t", creator="c", kind="book", generate=generate)
+    stops = out["itinerary"]["cities"][0]["stops"]
+    assert stops[0]["grounding_source"] is None and stops[1]["grounding_source"] == "Chapter 12"
+    linked = json.loads(json.dumps(old))
+    linked["cities"][0]["stops"][0]["grounding_source"] = "https://example.org/rand-ouray"
+    generate, _ = _gen(stale)
+    out = await rewrite_journey_text(linked, title="t", creator="c", kind="book", generate=generate)
+    assert "documented" in out["itinerary"]["cities"][0]["stops"][0]["reason"]

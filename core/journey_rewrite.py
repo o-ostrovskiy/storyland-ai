@@ -50,6 +50,38 @@ STOCK_OPENING = re.compile(
 #: all. Told only "no sentence starts with This journey", the model wrote it in
 #: the second sentence eight times out of nine, three tries each.
 FRAME_WORD = re.compile(r"\b(?:journey|journeys|trip|trips|route|routes|itinerary|tour)\b", re.IGNORECASE)
+#: QA 167 (design review round 8): stock travel words and the AI fingerprints
+#: from storyland_marketing's ANTI-AI-WRITING-GUIDE §1, §1b ("real" and its
+#: family) and §1c (travel-copy clichés). "Towering peaks echo the isolation and
+#: grandeur…" on Atlas Shrugged read as generated.
+STOCK_WORDS = re.compile(
+    r"\b(?:hidden gems?|off the beaten path|tucked away|treasure trove|nestled|bustling|sprawling|lush|serene|"
+    r"picturesque|quaint|charming|breathtaking|stunning|unforgettable|magical(?! realism)|enchanting|iconic|"
+    r"timeless|storied|boasts?|steeped in|rich (?:history|heritage)|must-(?:see|visit)|tapestry|testament to|"
+    r"intricate|pivotal|curated|immersive|step into|transports? you|comes? alive|immerse yourself|"
+    r"in the footsteps of|literary pilgrimage|delve|embark|vibrant|towering|rugged|grandeur|majestic|"
+    r"awe-inspiring|evocative|atmospheric|real|actual(?:ly)?|genuine(?:ly)?|authentic(?:ally)?|truly)\b",
+    re.IGNORECASE,
+)
+#: QA 167: "the rugged beauty of the region reflects the independence…": a
+#: place said to stand for a theme instead of what happens there.
+MIRROR = re.compile(
+    r"\b(?:reflects?|reflecting|echo(?:es|ing)?|mirrors?|mirroring|evokes?|evoking|embod(?:y|ies|ying)|"
+    r"captures? the (?:spirit|essence|mood|feeling)|speaks? to)\b",
+    re.IGNORECASE,
+)
+#: QA 168: a claim of proof needs a source a reader can open.
+PROOF_CLAIM = re.compile(
+    r"\b(?:documented|well-documented|historically recorded|confirmed|proven|records show|it is known)\b",
+    re.IGNORECASE,
+)
+#: QA 168: a source line that names no work, chapter or page ("Documented
+#: local history regarding Ayn Rand's research trips…") cites nothing.
+VAGUE_SOURCE = re.compile(
+    r"\b(?:documented|local history|historical records?|research|records show|sources? (?:say|indicate|suggest)|"
+    r"according to (?:local|historians|tradition))\b",
+    re.IGNORECASE,
+)
 #: Stop fields that hold a place's identity, not prose: never checked for old language.
 _NOT_PROSE = {"name", "address", "country", "type", "source", "match_type", "grounding_source",
               "time_of_day", "screen_claim", "url", "image_url", "place_id"}
@@ -121,6 +153,13 @@ def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_no
         "\"You will see\".\n"
         "- Never write \"This itinerary\", \"Tailored for\", \"your preference\", budget, pace or travel style, "
         "in any field. Say \"journey\", never \"trip\".\n"
+        "- Plain, concrete words: say what is physically there or what happens in the story. Never use stock "
+        "travel words (rugged, towering, grandeur, lush, bustling, stunning, iconic, charming, nestled, vibrant, "
+        "hidden gem, rich history) or real, actual, genuine, authentic, truly. Never say a place reflects, echoes, "
+        "mirrors, evokes or embodies a theme; say which scene happens there.\n"
+        "- Never call a tie \"documented\", \"confirmed\" or \"proven\" unless that stop's grounding_source is "
+        "a link. Otherwise say only what is known (\"Rand visited Ouray in 1951; readers often name it as the "
+        "model for Galt's Gulch\").\n"
         "- Keep every fact the old text states about a place; add no fact you are not sure of.\n"
         + JOURNEY_CLARITY_BLOCK
         + "\n\nReturn only JSON with exactly the same structure and the same number of towns and stops:\n"
@@ -185,8 +224,29 @@ def _texts(value: Any, key: str = "") -> list[str]:
     return []
 
 
-def check(itinerary: dict, travel_note: str) -> None:
+def _linked(stop: dict) -> bool:
+    return isinstance(stop.get("grounding_source"), str) and stop["grounding_source"].strip().lower().startswith("http")
+
+
+def clear_vague_sources(itinerary: dict) -> None:
+    """Drop a source line that cites nothing a reader can find (QA 168); a
+    chapter reference or a link stays."""
+    for city in itinerary.get("cities") or []:
+        for stop in city.get("stops") or [] if isinstance(city, dict) else []:
+            source = stop.get("grounding_source") if isinstance(stop, dict) else None
+            if isinstance(source, str) and not _linked(stop) and VAGUE_SOURCE.search(source):
+                stop["grounding_source"] = None
+
+
+def check(itinerary: dict, travel_note: str, title: str = "") -> None:
+    titled = re.compile(re.escape(title), re.IGNORECASE) if title.strip() else None
     for text in _texts(itinerary) + _texts(travel_note):
+        plain = titled.sub(" ", text) if titled else text  # "The Enchanted April" is a title, not a cliché
+        stock = STOCK_WORDS.search(plain) or MIRROR.search(plain)
+        if stock:
+            raise RewriteError(
+                f"stock wording: {stock.group(0)!r} in {text[:80]!r}; say what is there or what happens there"
+            )
         if OLD_LANGUAGE.search(text):
             raise RewriteError(f"old language left: {OLD_LANGUAGE.search(text).group(0)!r}")
         if _BROKEN.search(text):
@@ -209,6 +269,17 @@ def check(itinerary: dict, travel_note: str) -> None:
                 f"stock opening: {hit.group(0).strip(' .!?:;')!r} in {where}; "
                 "rewrite that sentence about the story and its places"
             )
+    for city in itinerary.get("cities") or []:
+        for stop in city.get("stops") or [] if isinstance(city, dict) else []:
+            if not isinstance(stop, dict) or _linked(stop):
+                continue
+            for field in ("reason", "book_hook", "notes"):
+                claim = PROOF_CLAIM.search(stop.get(field) or "")
+                if claim:
+                    raise RewriteError(
+                        f"unsourced claim: {claim.group(0)!r} in the {field} of {stop.get('name')!r} has no linked "
+                        "source; say only what is known, without calling it documented or confirmed"
+                    )
 
 
 def _json_of(text: str) -> dict:
@@ -253,7 +324,8 @@ async def rewrite_journey_text(
             note = re.sub(r"\*+|__", "", note)
             restore_itinerary_place_case(new, None)
             apply_reading_highlights(new, known_names(title, creator, []))
-            check(new, note)
+            clear_vague_sources(new)
+            check(new, note, title)
             logger.info("journey_text_rewritten", attempt=attempt + 1)
             return {"itinerary": new, "travel_note": note}
         except (RewriteError, json.JSONDecodeError, ValueError) as exc:
