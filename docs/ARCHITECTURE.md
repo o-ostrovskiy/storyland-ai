@@ -1715,3 +1715,21 @@ No markdown is enforced three times: the prompt forbids it; `core/reading_highli
 | **Reading highlights (ADR #41)** | Bolded names are exact and cost nothing; the model adds one checked fact per field | Bolds only names discovery returned; a first name shared with a common word can over-bold |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
+
+## Rewriting a saved journey's text, keeping its stops (2026-12-10, services#378)
+
+### Context
+Olga: «Мы все пересчитываем… И текст тоже переписываем.» All 35 Library journeys go to prod with current text. For nine of them, a fresh composition was worse than the old journey: it lost Glenfinnan Viaduct and Loch Shiel, Richmond and Charlottesville, or Hathersage. The old stops are worth keeping; the old text ("This itinerary…", budget lines) is not.
+
+### Decision
+`POST /api/v1/itinerary/rewrite-text` (gateway secret, like every internal route) takes a saved itinerary and the work. It returns the same itinerary with new reader-facing text: headline, opening, each town's overview, each stop's reason and hook, and the travel note. `core/journey_rewrite.py` makes one Gemini call (the service's `MODEL_NAME`) with `JOURNEY_CLARITY_BLOCK`. Code then:
+- merges the texts back by position;
+- checks that towns, stops, order and days are unchanged;
+- strips markdown and restores place-name case;
+- picks the highlights again;
+- refuses the old language ("This itinerary", "Tailored for", "your preference", budget, pace) and broken characters (`%xx`, U+FFFD, control characters).
+
+An unusable answer is tried once more, then the route answers 422 with the reason. storyland-services' regeneration script calls it with `propose --text-only`.
+
+### Trade-offs
+The new text is written without new research, from the old text and the model's knowledge of the work. Every rewritten journey goes through the same before/after review as a recomposed one.
