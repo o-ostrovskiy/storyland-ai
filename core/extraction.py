@@ -28,7 +28,11 @@ from core.guardrails import (
 )
 from core.guardrails.author_site_labels import cap_literal_on_author_sites
 from core.guardrails.city_days import fit_days_to_stops
-from core.guardrails.journey_text import drop_removed_city_mentions, merge_same_address_stops
+from core.guardrails.journey_text import (
+    drop_removed_city_mentions,
+    drop_town_only_book_stops,
+    merge_same_address_stops,
+)
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
@@ -1096,6 +1100,9 @@ def extract_itinerary_from_response(
         )
         # QA 2026-12-10 (item 90): a stop that is only its town's name is no stop.
         itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind)
+        # services#378 (2026-12-10): the same for a book, unless the book names that town.
+        if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
+            itinerary_dict = drop_town_only_book_stops(itinerary_dict, landmark_discovery)
         if flow != "local_atmosphere":
             # 2026-12-09: an unclaimed stop that already carries "set here"
             # evidence in a story-location city keeps its place (Gatsby 2013,

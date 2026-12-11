@@ -108,3 +108,57 @@ def merge_same_address_stops(itinerary: Optional[dict]) -> Optional[dict]:
     if merged:
         logger.info("same_address_stops_merged", merged=merged)
     return itinerary
+
+
+def drop_town_only_book_stops(itinerary: Optional[dict], landmark_discovery: object = None) -> Optional[dict]:
+    """Drop a book stop that is only its own town's name, unless the book names it.
+
+    The Library regeneration (services#378, 2026-12-10) gave 17 such stops:
+    "Bakewell" in Bakewell, "Matlock" in Matlock. A stop is a place to visit; a
+    town is the city heading above it. But some books' own places are whole
+    towns (Aracataca, Ithaca, Njal's farm at Hlidarendi), so a stop whose name
+    matches a place the landmark research labels ``in_book`` or ``model`` stays.
+    A city this empties goes with it. Films and series have their own rule
+    (``screen_claims.drop_town_only_screen_stops``). Mutates and returns it.
+    """
+    if not isinstance(itinerary, dict):
+        return itinerary
+    from core.route_backfill import _landmarks, names_match
+
+    labels = {"in_book", "mentioned in book", "model"}
+    book_places = [
+        lm.get("name")
+        for lm in _landmarks(landmark_discovery)
+        if str(lm.get("landmark_type") or "").strip().lower() in labels and lm.get("name")
+    ]
+
+    def town_only(stop: object, town: str) -> bool:
+        if not isinstance(stop, dict) or not isinstance(stop.get("name"), str):
+            return False
+        if _town_key(stop["name"]) != town:
+            return False
+        return not any(names_match(stop["name"], place) for place in book_places)
+
+    dropped = 0
+    kept_cities = []
+    for city in itinerary.get("cities") or []:
+        if not isinstance(city, dict) or not isinstance(city.get("stops"), list):
+            kept_cities.append(city)
+            continue
+        town = _town_key(city.get("name"))
+        kept = [s for s in city["stops"] if not (town and town_only(s, town))]
+        dropped += len(city["stops"]) - len(kept)
+        city["stops"] = kept
+        if kept or not town:
+            kept_cities.append(city)
+    if dropped:
+        itinerary["cities"] = kept_cities
+        logger.info("book_town_only_stops_dropped", dropped=dropped, reason="no_named_spot")
+    return itinerary
+
+
+def _town_key(text: object) -> str:
+    if not isinstance(text, str):
+        return ""
+    head = text.split(",")[0]
+    return " ".join(re.sub(r"[^\w\s]", " ", head.casefold()).split())
