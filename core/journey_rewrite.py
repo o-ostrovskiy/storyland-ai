@@ -90,6 +90,12 @@ IMPERATIVE = re.compile(
     r"(?:^|[.!?]\s+)(follow|see|visit|walk|explore|discover|ride|take|stroll|head|tour|trace|step|stop)\b",
     re.IGNORECASE,
 )
+#: QA 169 point 5: "These locations served as the physical model for Galt's
+#: Gulch" states as fact what the stop only attributes to readers. A model
+#: claim in the opening, headline, an overview or the travel note needs an
+#: attribution in the same sentence.
+MODEL_CLAIM = re.compile(r"\b(?:served as|serves as|was|were|is|are)\s+(?:the|a)\s+(?:\w+\s+)?(?:model|inspiration)\b", re.IGNORECASE)
+ATTRIBUTED = re.compile(r"\b(?:readers|often|said|believed|thought|named|likely|may|might|according)\b", re.IGNORECASE)
 _YEAR = re.compile(r"\b(1[0-9]{3}|20[0-9]{2})\b")
 
 
@@ -300,6 +306,14 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
                ("travel_note", travel_note)]
     framing += [(f"the overview of {c.get('name')}", c.get("overview"))
                 for c in itinerary.get("cities") or [] if isinstance(c, dict)]
+    for where, text in framing:
+        for sentence in re.split(r"(?<=[.!?])\s+", text or ""):
+            claim = MODEL_CLAIM.search(sentence)
+            if claim and not ATTRIBUTED.search(sentence):
+                raise RewriteError(
+                    f"unsourced claim: {claim.group(0)!r} in {where} states a model as fact; "
+                    "attribute it the way the stops do (\"readers often name…\")"
+                )
     command = IMPERATIVE.search(itinerary.get("summary_text") or "")
     if command:
         raise RewriteError(

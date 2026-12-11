@@ -271,3 +271,12 @@ def test_heart_of_is_stock_wording():
     with pytest.raises(RewriteError, match="heart of"):
         check({"summary_text": "Tom arrives.", "cities": [{"name": "A", "stops": [
             {"name": "S", "reason": "The church sits at the heart of the town."}]}]}, "")
+
+
+def test_a_model_claim_in_the_opening_needs_an_attribution():
+    """QA 169 point 5: 'served as the physical model for Galt's Gulch'."""
+    from core.journey_rewrite import check
+    base = {"cities": [{"name": "A", "stops": [{"name": "S", "reason": "r"}]}]}
+    with pytest.raises(RewriteError, match="states a model as fact"):
+        check({**base, "summary_text": "Galt hides. These peaks served as the physical model for Galt's Gulch."}, "")
+    check({**base, "summary_text": "Galt hides. Readers often name these peaks as the model for Galt's Gulch."}, "")
