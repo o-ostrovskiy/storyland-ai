@@ -129,7 +129,11 @@ def build_composition_prompt(
             "\"research notes\" (readers never see our research), and do not "
             "repeat the stop's reason in it. A visitor centre, museum or tour "
             "about the author is \"historical\", never \"literal\":"
-            " the book does not name it.\n"
+            " the book does not name it. "
+            "A stop is a specific place a visitor can go to inside its town "
+            "(a house, a square, a harbour, a church, a museum), never the town "
+            "itself: when the book's place is a whole town, pick the spot "
+            "there that its scene names.\n"
             f"{json.dumps(grounded)}\n"
         )
     sections.append(

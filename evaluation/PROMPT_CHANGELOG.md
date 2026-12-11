@@ -30,6 +30,14 @@ The model wrote every apostrophe correctly in both runs, so the repair was not e
 
 ---
 
+## Composition user prompt, a stop is a spot — 2026-12-10 (no version bump)
+
+**Why:** the Library regeneration on staging (services#378) gave 17 book stops that were only their town's name ("Bakewell" in Bakewell, "Matlock" in Matlock).
+
+`core/prompts.py` asks for a specific place a visitor can go to inside its town (a house, a square, a harbour, a church, a museum), never the town itself; when the book's place is a whole town, the spot its scene names. Code net: `core/guardrails/journey_text.drop_town_only_book_stops` drops a book stop named like its own city, unless the landmark research labels that place `in_book` or `model` (Aracataca, Ithaca and Njal's farms stay). Films keep their own rule (ai#353). Compose entries re-key on their own.
+
+---
+
 ## Composition user prompt, suburbs — 2026-12-10 (no version bump)
 
 **Why:** QA, The Great Gatsby (2013): Sydney, Manly, Bronte, Rozelle and Parramatta each got their own city and a one-stop day. The composer's user prompt said "Include ALL cities from the selected regions", and the region analyzer lists suburbs as cities.

@@ -147,7 +147,9 @@ def _itinerary():
     return {
         "cities": [
             {
-                "name": "Dublin",
+                # Not "Dublin": a book stop named like its own city is dropped
+                # (services#378, journey_text.drop_town_only_book_stops).
+                "name": "Dublin City Centre",
                 "stops": [
                     {
                         "name": "Dublin",
