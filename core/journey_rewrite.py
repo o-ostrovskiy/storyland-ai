@@ -59,7 +59,7 @@ STOCK_WORDS = re.compile(
     r"picturesque|quaint|charming|breathtaking|stunning|unforgettable|magical(?! realism)|enchanting|iconic|"
     r"timeless|storied|boasts?|steeped in|rich (?:history|heritage)|must-(?:see|visit)|tapestry|testament to|"
     r"intricate|pivotal|curated|immersive|step into|transports? you|comes? alive|immerse yourself|"
-    r"in the footsteps of|literary pilgrimage|delve|embark|vibrant|towering|rugged|grandeur|majestic|"
+    r"in the footsteps of|literary pilgrimage|(?:in|at) the heart of|delve|embark|vibrant|towering|rugged|grandeur|majestic|"
     r"awe-inspiring|evocative|atmospheric|real(?! estate)|actual(?:ly)?|genuine(?:ly)?|authentic(?:ally)?|truly)\b",
     re.IGNORECASE,
 )
@@ -83,6 +83,24 @@ VAGUE_SOURCE = re.compile(
     r"according to (?:local|historians|tradition))\b",
     re.IGNORECASE,
 )
+#: QA 169: an opening made of commands to the reader ("Follow the film
+#: production… See the sites…") instead of the story. Headlines may still
+#: start with a plain verb.
+IMPERATIVE = re.compile(
+    r"(?:^|[.!?]\s+)(follow|see|visit|walk|explore|discover|ride|take|stroll|head|tour|trace|step|stop)\b",
+    re.IGNORECASE,
+)
+_YEAR = re.compile(r"\b(1[0-9]{3}|20[0-9]{2})\b")
+
+
+def new_years(old: dict, old_note: str, new: dict, new_note: str) -> list[str]:
+    """Years the rewrite added. QA 169: "Ayn Rand visited Ouray in 1951" came
+    from the prompt's own example, and 1816 and 1985 arrived with no source;
+    a text-only rewrite adds no new fact, so no new year either."""
+    before = set(_YEAR.findall(" ".join(_texts(old) + [old_note or ""])))
+    return sorted(set(_YEAR.findall(" ".join(_texts(new) + [new_note or ""]))) - before)
+
+
 #: Stop fields that hold a place's identity, not prose: never checked for old language.
 _NOT_PROSE = {"name", "address", "country", "type", "source", "match_type", "grounding_source",
               "time_of_day", "screen_claim", "url", "image_url", "place_id"}
@@ -176,8 +194,11 @@ def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_no
         "hidden gem, rich history) or real, actual, genuine, authentic, truly. Never say a place reflects, echoes, "
         "mirrors, evokes, represents, symbolizes or embodies a theme; say which scene happens there.\n"
         "- Never call a tie \"documented\", \"confirmed\" or \"proven\" unless that stop's grounding_source is "
-        "a link. Otherwise say only what is known (\"Rand visited Ouray in 1951; readers often name it as the "
-        "model for Galt's Gulch\").\n"
+        "a link. Otherwise say only what is known, the way the old text says it (\"readers often name it as the "
+        "model for…\").\n"
+        "- Add no date, year or event the old text does not give.\n"
+        "- summary_text is made of statements about the story, never commands to the reader (not \"Follow…\", "
+        "\"See…\", \"Visit…\").\n"
         "- Keep every fact the old text states about a place; add no fact you are not sure of.\n"
         + (
             "- The old text below uses these banned words; none of them may appear in your answer, in any "
@@ -279,6 +300,11 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
                ("travel_note", travel_note)]
     framing += [(f"the overview of {c.get('name')}", c.get("overview"))
                 for c in itinerary.get("cities") or [] if isinstance(c, dict)]
+    command = IMPERATIVE.search(itinerary.get("summary_text") or "")
+    if command:
+        raise RewriteError(
+            f"stock opening: summary_text tells the reader to {command.group(1)!r}; write statements about the story"
+        )
     word = FRAME_WORD.search(opening := itinerary.get("summary_text") or "")
     if word:
         raise RewriteError(
@@ -350,6 +376,9 @@ async def rewrite_journey_text(
             apply_reading_highlights(new, known_names(title, creator, []))
             clear_vague_sources(new)
             check(new, note, title)
+            added = new_years(itinerary, travel_note, new, note)
+            if added:
+                raise RewriteError(f"new fact: the year {added[0]} is not in the old text; leave it out")
             logger.info("journey_text_rewritten", attempt=attempt + 1)
             return {"itinerary": new, "travel_note": note}
         except (RewriteError, json.JSONDecodeError, ValueError) as exc:
