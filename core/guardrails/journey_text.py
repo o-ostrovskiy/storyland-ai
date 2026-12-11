@@ -157,8 +157,24 @@ def drop_town_only_book_stops(itinerary: Optional[dict], landmark_discovery: obj
     return itinerary
 
 
-def _town_key(text: object) -> str:
+# Words that turn a town's name into no particular spot: "Goulburn filming
+# area", "Blue Mountains filming locations" (QA 2026-12-10 on the Library
+# regeneration), "Bakewell town centre", "the Matlock area".
+_AREA_SUFFIX = re.compile(
+    r"(?:\s+(?:filming|shooting|film|location|locations|area|areas|region|district|surroundings|"
+    r"environs|outskirts|countryside|town|city|village|centre|center|downtown|old town))+$"
+)
+
+
+def town_key(text: object) -> str:
+    """A place name reduced to the town it names, or to itself: "Goulburn
+    filming area" and "Goulburn" give the same key, "Goulburn Gaol" does not."""
     if not isinstance(text, str):
         return ""
     head = text.split(",")[0]
-    return " ".join(re.sub(r"[^\w\s]", " ", head.casefold()).split())
+    words = " ".join(re.sub(r"[^\w\s]", " ", head.casefold()).split())
+    words = re.sub(r"^the\s+", "", words)
+    return _AREA_SUFFIX.sub("", words).strip()
+
+
+_town_key = town_key
