@@ -69,3 +69,26 @@ def test_the_real_path_drops_it_for_a_book_and_not_for_an_outing():
 def test_the_composer_is_asked_for_a_spot_not_a_town():
     prompt = build_composition_prompt("Pride and Prejudice", "Jane Austen", [{"region_id": 1}], landmark_discovery={"landmarks": [{"name": "x"}]})
     assert "never the town itself" in prompt
+
+
+def test_a_town_name_with_an_area_word_is_still_only_the_town():
+    from core.guardrails.journey_text import town_key
+    from core.guardrails.screen_claims import drop_town_only_screen_stops
+
+    assert town_key("Goulburn filming area") == town_key("Goulburn") == "goulburn"
+    assert town_key("Blue Mountains filming locations") == "blue mountains"
+    assert town_key("The Matlock area") == "matlock"
+    # Control: a named spot keeps its own words.
+    assert town_key("Goulburn Gaol") == "goulburn gaol"
+    film = {"cities": [
+        {"name": "Goulburn", "stops": [{"name": "Goulburn filming area", "screen_claim": "filmed_here", "filming_scene": "x"}]},
+        {"name": "Blue Mountains", "stops": [
+            {"name": "Blue Mountains filming locations", "screen_claim": "filmed_here", "filming_scene": "x"},
+            {"name": "Breenhold Gardens", "screen_claim": "filmed_here", "filming_scene": "Gatsby's garden"},
+        ]},
+    ]}
+    drop_town_only_screen_stops(film, "film")
+    assert _names(film) == [("Blue Mountains", ["Breenhold Gardens"])]
+    book = {"cities": [_city("Bakewell", _stop("Bakewell town centre"), _stop("Chatsworth House"))]}
+    drop_town_only_book_stops(book, None)
+    assert _names(book) == [("Bakewell", ["Chatsworth House"])]

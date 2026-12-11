@@ -294,9 +294,11 @@ def demote_set_here_described_as_filming(holder: Optional[dict], work_kind: obje
 
 
 def _fold_name(text: object) -> str:
+    # QA 2026-12-10: "Goulburn filming area" is still only the town.
+    from core.guardrails.journey_text import town_key
     from core.route_backfill import _fold
 
-    return _fold(text.split(",")[0]) if isinstance(text, str) else ""
+    return _fold(town_key(text)) if isinstance(text, str) else ""
 
 
 def drop_town_only_screen_stops(holder: Optional[dict], work_kind: object) -> Optional[dict]:
