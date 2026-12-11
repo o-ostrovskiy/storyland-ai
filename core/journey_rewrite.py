@@ -91,9 +91,10 @@ IMPERATIVE = re.compile(
     re.IGNORECASE,
 )
 #: QA 169 point 5: "These locations served as the physical model for Galt's
-#: Gulch" states as fact what the stop only attributes to readers. A model
-#: claim in the opening, headline, an overview or the travel note needs an
-#: attribution in the same sentence.
+#: Gulch" states as fact what the journey's own stop only attributes to
+#: readers. When a stop attributes a model, a model claim in the opening,
+#: headline, an overview or the travel note needs an attribution too. A model
+#: the stops state plainly (Cowan Bridge for Lowood) is left alone.
 MODEL_CLAIM = re.compile(r"\b(?:served as|serves as|was|were|is|are)\s+(?:the|a)\s+(?:\w+\s+)?(?:model|inspiration)\b", re.IGNORECASE)
 ATTRIBUTED = re.compile(r"\b(?:readers|often|said|believed|thought|named|likely|may|might|according)\b", re.IGNORECASE)
 _YEAR = re.compile(r"\b(1[0-9]{3}|20[0-9]{2})\b")
@@ -306,7 +307,12 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
                ("travel_note", travel_note)]
     framing += [(f"the overview of {c.get('name')}", c.get("overview"))
                 for c in itinerary.get("cities") or [] if isinstance(c, dict)]
-    for where, text in framing:
+    hedged = any(
+        ATTRIBUTED.search(stop.get("reason") or "") and re.search(r"\b(?:model|inspiration)\b", stop.get("reason") or "", re.I)
+        for city in itinerary.get("cities") or [] if isinstance(city, dict)
+        for stop in city.get("stops") or [] if isinstance(stop, dict)
+    )
+    for where, text in framing if hedged else []:
         for sentence in re.split(r"(?<=[.!?])\s+", text or ""):
             claim = MODEL_CLAIM.search(sentence)
             if claim and not ATTRIBUTED.search(sentence):

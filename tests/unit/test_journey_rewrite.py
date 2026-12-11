@@ -276,7 +276,9 @@ def test_heart_of_is_stock_wording():
 def test_a_model_claim_in_the_opening_needs_an_attribution():
     """QA 169 point 5: 'served as the physical model for Galt's Gulch'."""
     from core.journey_rewrite import check
-    base = {"cities": [{"name": "A", "stops": [{"name": "S", "reason": "r"}]}]}
+    hedged = {"cities": [{"name": "A", "stops": [{"name": "S", "reason": "Readers often name this town as the model for Galt's Gulch."}]}]}
     with pytest.raises(RewriteError, match="states a model as fact"):
-        check({**base, "summary_text": "Galt hides. These peaks served as the physical model for Galt's Gulch."}, "")
-    check({**base, "summary_text": "Galt hides. Readers often name these peaks as the model for Galt's Gulch."}, "")
+        check({**hedged, "summary_text": "Galt hides. These peaks served as the physical model for Galt's Gulch."}, "")
+    check({**hedged, "summary_text": "Galt hides. Readers often name these peaks as the model for Galt's Gulch."}, "")
+    plain = {"cities": [{"name": "A", "stops": [{"name": "S", "reason": "Brontë went to school here."}]}]}
+    check({**plain, "summary_text": "Jane suffers. Cowan Bridge is the school that served as the model for Lowood."}, "")
