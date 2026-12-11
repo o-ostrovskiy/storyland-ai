@@ -24,7 +24,7 @@ def _answer(**over):
     base = {
         "travel_note": "Two days in the Highlands.",
         "headline": "Follow Harry north to the Hogwarts Express bridge",
-        "summary_text": "Ride beside the Hogwarts Express at Glenfinnan, then look across Loch Shiel.",
+        "summary_text": "Harry rides the Hogwarts Express over Glenfinnan, past Loch Shiel.",
         "cities": [{"name": "Scottish Highlands", "days": 2, "overview": "Glenfinnan and its loch.",
                     "stops": [{"name": "Glenfinnan Viaduct", "reason": "The Hogwarts Express crosses here in the films.", "book_hook": "Hogwarts Express bridge",
                                "notes": "Watch from the viewpoint path above the visitor centre."},
@@ -50,7 +50,7 @@ async def test_the_text_is_new_and_the_stops_are_the_same():
     generate, calls = _gen(_answer())
     out = await rewrite_journey_text(OLD, title="Harry Potter and the Deathly Hallows", creator="J.K. Rowling", kind="book", generate=generate, travel_note="Old note on a budget")
     it = out["itinerary"]
-    assert it["summary_text"].startswith("Ride beside the Hogwarts Express")
+    assert it["summary_text"].startswith("Harry rides the Hogwarts Express")
     assert [s["name"] for s in it["cities"][0]["stops"]] == ["Glenfinnan Viaduct", "Loch Shiel"]
     assert it["cities"][0]["stops"][0]["match_type"] == "literal" and it["cities"][0]["days_suggested"] == 2
     assert it["cities"][0]["stops"][0]["book_hook"] == "Hogwarts Express bridge"
@@ -145,7 +145,7 @@ async def test_a_stock_opening_is_refused(opening):
 
 def test_names_and_addresses_are_not_checked_as_prose():
     from core.journey_rewrite import check
-    itinerary = {"summary_text": "Follow Harry.", "cities": [{"name": "Pace", "stops": [
+    itinerary = {"summary_text": "Harry leaves.", "cities": [{"name": "Pace", "stops": [
         {"name": "Budget Inn", "address": "1 Preference Rd", "reason": "Harry sleeps here."}]}]}
     check(itinerary, "")
 
@@ -155,13 +155,13 @@ async def test_a_retry_says_why_the_last_answer_was_refused():
     stale = _answer(summary_text="This journey visits Scotland. You will see the viaduct.")
     generate, calls = _gen(stale, _answer())
     out = await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
-    assert out["itinerary"]["summary_text"].startswith("Ride beside")
+    assert out["itinerary"]["summary_text"].startswith("Harry rides")
     assert "refused" not in calls[0] and "Your previous answer was refused: stock opening" in calls[1]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("over", [
-    {"summary_text": "Ride beside the Hogwarts Express. This journey follows Harry north."},
+    {"summary_text": "Harry rides north. This journey follows Harry north."},
     {"travel_note": "A compact regional trip."},
     {"cities": [{"name": "Scottish Highlands", "days": 2, "overview": "Glenfinnan. The journey ends at the loch.",
                  "stops": _answer()["cities"][0]["stops"]}]},
@@ -176,7 +176,7 @@ async def test_no_sentence_frames_the_journey_and_trip_is_refused(over):
 
 @pytest.mark.asyncio
 async def test_the_opening_does_not_name_the_journey_at_all():
-    stale = _answer(summary_text="Ride beside the Hogwarts Express. Harry's journey north ends at Loch Shiel.")
+    stale = _answer(summary_text="Harry rides north. Harry's journey north ends at Loch Shiel.")
     generate, calls = _gen(stale, stale, stale)
     with pytest.raises(RewriteError, match="'journey' in summary_text"):
         await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
@@ -250,3 +250,35 @@ def test_a_film_stand_in_is_not_a_mirror():
     with pytest.raises(RewriteError):
         check({"summary_text": "Bryson sets off.", "cities": [{"name": "A", "stops": [
             {"name": "S", "reason": "The ridge represents his doubts."}]}]}, "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("over, why", [
+    ({"summary_text": "Harry rides north. Rowling wrote this in 1997 at a cafe."}, "new fact"),
+    ({"summary_text": "Follow the film crew to Glenfinnan. See the bridge."}, "stock opening"),
+])
+async def test_no_new_year_and_no_commands_in_the_opening(over, why):
+    """QA 169: 1951 came from the prompt example; 148's opening was two commands."""
+    stale = _answer(**over)
+    generate, calls = _gen(stale, stale, stale)
+    with pytest.raises(RewriteError, match=why):
+        await rewrite_journey_text(OLD, title="t", creator="c", kind="book", generate=generate)
+    assert "1951" not in calls[0]
+
+
+def test_heart_of_is_stock_wording():
+    from core.journey_rewrite import check
+    with pytest.raises(RewriteError, match="heart of"):
+        check({"summary_text": "Tom arrives.", "cities": [{"name": "A", "stops": [
+            {"name": "S", "reason": "The church sits at the heart of the town."}]}]}, "")
+
+
+def test_a_model_claim_in_the_opening_needs_an_attribution():
+    """QA 169 point 5: 'served as the physical model for Galt's Gulch'."""
+    from core.journey_rewrite import check
+    hedged = {"cities": [{"name": "A", "stops": [{"name": "S", "reason": "Readers often name this town as the model for Galt's Gulch."}]}]}
+    with pytest.raises(RewriteError, match="states a model as fact"):
+        check({**hedged, "summary_text": "Galt hides. These peaks served as the physical model for Galt's Gulch."}, "")
+    check({**hedged, "summary_text": "Galt hides. Readers often name these peaks as the model for Galt's Gulch."}, "")
+    plain = {"cities": [{"name": "A", "stops": [{"name": "S", "reason": "Brontë went to school here."}]}]}
+    check({**plain, "summary_text": "Jane suffers. Cowan Bridge is the school that served as the model for Lowood."}, "")
