@@ -178,3 +178,45 @@ def town_key(text: object) -> str:
 
 
 _town_key = town_key
+
+
+# A working hospital, psychiatric unit, clinic or care home is not a place to
+# send visitors (QA 2026-12-10: the regenerated Great Gatsby film listed the
+# "Rivendell Child, Adolescent and Family Unit", a working children's
+# psychiatric unit used as a filming location). A former one, or one that is
+# now a museum or ruin, is a place to visit and stays. "Hospital" alone is not
+# matched: many are historic places a book names (Hospital de la Santa Creu).
+_CARE = re.compile(
+    r"\b(?:psychiatric|mental health|adolescent (?:and family )?unit|family unit|clinic|"
+    r"care home|nursing home|aged care|hospice|rehabilitation|rehab centre|medical cent(?:re|er))\b",
+    re.IGNORECASE,
+)
+_NO_LONGER = re.compile(r"\b(?:former|old|museum|historic|ruins?|heritage|abandoned)\b", re.IGNORECASE)
+
+
+def drop_care_facility_stops(itinerary: Optional[dict]) -> Optional[dict]:
+    """Drop a stop that is a working medical or care facility; mutates and returns it.
+
+    Every kind of work. A city this empties goes with it."""
+    if not isinstance(itinerary, dict):
+        return itinerary
+    dropped = 0
+    kept_cities = []
+    for city in itinerary.get("cities") or []:
+        if not isinstance(city, dict) or not isinstance(city.get("stops"), list):
+            kept_cities.append(city)
+            continue
+        kept = [
+            s for s in city["stops"]
+            if not (isinstance(s, dict) and isinstance(s.get("name"), str)
+                    and _CARE.search(s["name"]) and not _NO_LONGER.search(s["name"]))
+        ]
+        dropped += len(city["stops"]) - len(kept)
+        had = bool(city["stops"])
+        city["stops"] = kept
+        if kept or not had:
+            kept_cities.append(city)
+    if dropped:
+        itinerary["cities"] = kept_cities
+        logger.info("care_facility_stops_dropped", dropped=dropped)
+    return itinerary
