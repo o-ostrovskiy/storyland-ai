@@ -291,6 +291,10 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `LANGFUSE_PUBLIC_KEY` | Langfuse public key (optional) | — |
 | `LANGFUSE_HOST` | Langfuse host URL (optional) | — |
 | `TRACE_BACKENDS` | Where agent traces go: comma list of `langfuse`, `arize`, `datadog`, or `none`. Langfuse code stays in place; leaving `langfuse` out only skips its client (see `common/trace_backends.py`) | `langfuse` |
+| `DD_API_KEY` | Datadog API key, read only when `TRACE_BACKENDS` lists `datadog`. Unset or blank means Datadog is skipped with one log line. Keep it in `.env`, never in git. | — |
+| `DD_SITE` | Your Datadog site (shown in the account URL), e.g. `us5.datadoghq.com` or `datadoghq.eu` | `datadoghq.com` |
+| `DD_LLMOBS_ML_APP` | App name the traces are grouped under in Datadog LLM Observability | `storyland` |
+| `DD_ENV` | Optional `env` tag on Datadog traces, e.g. `local` or `prod` | — |
 | `SENTRY_DSN` | Sentry error-tracking DSN (optional) — unset means Sentry is fully disabled (local/CI). Errors only by default; performance tracing stays off since agent runs are already traced in Langfuse. | — |
 | `SENTRY_ENABLE_LOGS` | Ship INFO+ logs to Sentry Logs (searchable/alertable). Kill switch — only takes effect when `SENTRY_DSN` is set. structlog error/critical become Sentry events, info/warning become Sentry logs, debug stays local (LLM prompts can appear there). | `true` |
 | `SENTRY_ENABLE_METRICS` | Emit Sentry metrics. Every non-debug structlog event is auto-counted as `log.events` `{event, level}`, making timeouts/cache-hits/failures chartable; new call sites can use `sentry_sdk.metrics` directly (examples in `api/sentry.py`). | `true` |
@@ -371,6 +375,8 @@ storyland-ai/
 ├── common/              # Shared utilities
 │   ├── config.py        # Configuration management
 │   ├── logging.py       # Structured logging (structlog)
+│   ├── trace_backends.py    # TRACE_BACKENDS switch: langfuse / arize / datadog / none
+│   ├── tracing_datadog.py   # Datadog LLM Observability backend (ddtrace, agentless)
 │   └── search_grounding.py  # Search receipts (queries/sources) off a model response
 │
 ├── plugins/             # ADK runner plugins
@@ -447,7 +453,7 @@ make test-all              # Both
 make test-cov              # With coverage
 ```
 
-Tests never reach Langfuse by default, even with real keys in `.env`: `tests/conftest.py` blanks them and turns tracing off. `make test-integration-live` and `make test-integration-vcr-record` opt back in with `STORYLAND_TEST_LANGFUSE_EXPORT=1`; a run that includes `tests/unit/` refuses that flag.
+Tests never reach Langfuse by default, even with real keys in `.env`: `tests/conftest.py` blanks them and turns tracing off. It also blanks `DD_API_KEY` in every run, so no test ever sends to Datadog. `make test-integration-live` and `make test-integration-vcr-record` opt back in with `STORYLAND_TEST_LANGFUSE_EXPORT=1`; a run that includes `tests/unit/` refuses that flag.
 
 The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, so they are not tracked here:
 
@@ -461,7 +467,7 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 | Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_to_book_eval.py` |
 | Quality & guardrails | `test_llm_scorer.py`, `test_tone_guardrail.py`, `test_recommendation_floor.py`, `test_judge_calibration.py`, `test_spot_check.py` |
 | Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py` |
-| Observability | `test_sentry.py`, `test_langfuse_plugin_concurrency.py`, `test_langfuse_export_guard.py`, `test_langfuse_pricing.py`, `test_langfuse_unpriced_model.py`, `test_search_grounding.py`, `test_langfuse_search_grounding.py`, `test_discovery_grounding_audit.py`, `test_unverified_discovery_downgrade.py`, `test_latency_report.py` |
+| Observability | `test_sentry.py`, `test_langfuse_plugin_concurrency.py`, `test_langfuse_export_guard.py`, `test_langfuse_pricing.py`, `test_langfuse_unpriced_model.py`, `test_search_grounding.py`, `test_langfuse_search_grounding.py`, `test_discovery_grounding_audit.py`, `test_unverified_discovery_downgrade.py`, `test_latency_report.py`, `test_trace_backends.py`, `test_tracing_datadog.py` |
 | Sessions & ops | `test_services.py`, `test_session_retention.py` |
 
 Integration tests use [VCR.py](https://vcrpy.readthedocs.io/) to record/replay HTTP interactions. For quality evaluation, see [evaluation/README.md](evaluation/README.md).

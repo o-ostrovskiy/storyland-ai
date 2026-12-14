@@ -36,6 +36,7 @@ dependencies = [
     "sqlparse>=0.6.0",  # transitive via google-cloud-spanner (google-adk[db]), which allows >=0.4.4; floor lifts the lock off 0.5.5 (PYSEC-2026-3696/3697/3698/3699, all fixed in 0.6.0). Drop this pin when spanner floors it itself.
     "joserfc>=1.7.6",  # transitive via authlib (1.9.1 allows >=1.6.8); floor lifts the lock off 1.7.3 (CVE-2026-119283, fixed in 1.7.5; CVE-2026-119284, fixed in 1.7.6). Drop this pin when authlib floors it itself.
     "pyasn1>=0.6.5",  # transitive via pyasn1-modules (google-auth); floor lifts the lock off 0.6.4 (CVE-2026-119194/119195/119196/119197, all fixed in 0.6.5). Drop this pin when pyasn1-modules floors it itself.
+    "ddtrace>=4.17,<5",  # Datadog LLM Observability, used only when TRACE_BACKENDS lists datadog (common/tracing_datadog.py). Agentless: sends straight to Datadog with DD_API_KEY, no Agent container on the Lightsail box. 4.x has the google_adk and google_genai integrations.
 ]
 
 [project.optional-dependencies]
@@ -65,7 +66,9 @@ markers = [
     "integration: integration tests requiring external APIs",
     "real_api: tests that hit real APIs (quota usage)",
 ]
-addopts = "-v --tb=short --strict-markers -ra"
+# -p no:ddtrace: the ddtrace package (Datadog tracing backend) ships a pytest
+# plugin that would load ddtrace into every test run; the suite does not use it.
+addopts = "-v --tb=short --strict-markers -ra -p no:ddtrace"
 filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",

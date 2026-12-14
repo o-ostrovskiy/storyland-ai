@@ -35,6 +35,11 @@ if os.environ.get(LANGFUSE_EXPORT_OPT_IN) != "1":
         os.environ[_var] = ""
     os.environ["LANGFUSE_TRACING_ENABLED"] = "false"
 
+# Datadog (TRACE_BACKENDS=datadog, common/tracing_datadog.py): no test run ever
+# sends to Datadog, opt-in or not. A blank DD_API_KEY makes its setup() skip,
+# even when .env holds a real key and lists datadog in TRACE_BACKENDS.
+os.environ["DD_API_KEY"] = ""
+
 import json
 import pytest
 from unittest.mock import MagicMock, patch, AsyncMock

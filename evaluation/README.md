@@ -664,6 +664,48 @@ runner = Runner(
 
 **Option 2:** Remove credentials from `.env`.
 
+### Sending traces to Datadog instead of (or next to) Langfuse
+
+`TRACE_BACKENDS` (see `common/trace_backends.py`) picks where traces go. The
+Langfuse code stays in place, so switching back is one setting.
+
+| You want | Set in `.env` |
+|---|---|
+| Langfuse only (today's default) | `TRACE_BACKENDS=langfuse`, or leave it unset |
+| Datadog only | `TRACE_BACKENDS=datadog` and `DD_API_KEY=...` |
+| Both at once | `TRACE_BACKENDS=langfuse,datadog` |
+| No traces at all | `TRACE_BACKENDS=none` |
+
+Datadog settings:
+
+- `DD_API_KEY` (required): without it the Datadog backend logs
+  `datadog_tracing_skipped` and the run goes on untraced by Datadog.
+- `DD_SITE` (default `datadoghq.com`): the site in your Datadog account URL,
+  for example `us5.datadoghq.com` or `datadoghq.eu`. A wrong site means
+  nothing shows up.
+- `DD_LLMOBS_ML_APP` (default `storyland`): the app name in LLM Observability.
+- `DD_ENV` (optional): an `env` tag, for example `local`.
+
+How it works: `common/tracing_datadog.py` starts `ddtrace`'s LLM Observability
+SDK in agentless mode, so spans go straight to Datadog over HTTPS and no Datadog
+Agent container is needed. ddtrace's own `google_adk` and `google_genai`
+integrations record the agent runs, every Gemini call (model, tokens, input and
+output) and every tool call. Only LLM Observability data is sent: the module
+turns ddtrace's APM traces, remote configuration and telemetry off by default.
+It never touches the OpenTelemetry provider that Langfuse exports from, so in
+`langfuse,datadog` mode Langfuse gets the same spans as before, nothing more.
+Traces appear under **LLM Observability → Traces** after a minute or two.
+
+What stays Langfuse-only: `LangfusePlugin` still runs in every mode, because
+the executor reads its token totals, cost and search-receipt ledger. Its
+computed `cost_usd`, prompt-version tags and trace names are written to
+Langfuse only. The eval tools (`evaluation/tools/langfuse_eval.py`,
+`experiment_run.py`, datasets, judge scores) still read and write Langfuse;
+Datadog has its own datasets, experiments and `LLMObs.submit_evaluation`, but
+nothing here uses them yet.
+
+Tests never send to Datadog: `tests/conftest.py` blanks `DD_API_KEY`.
+
 ## Viewing Data in Langfuse
 
 1. Log in to [cloud.langfuse.com](https://cloud.langfuse.com)
