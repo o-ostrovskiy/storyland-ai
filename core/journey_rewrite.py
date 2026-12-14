@@ -147,11 +147,15 @@ def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list
     return found
 
 
-def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_note: str = "") -> str:
+def build_prompt(
+    itinerary: dict, title: str, creator: str, kind: str, travel_note: Optional[str] = ""
+) -> str:
+    """``travel_note=None``: the journey has no travel note of its own (a fresh
+    composition), so the prompt neither shows nor asks for one."""
     work = "film" if kind == "film" else "series" if kind == "series" else "book"
     by = "directed by" if work == "film" else "created by" if work == "series" else "by"
     skeleton = {
-        "travel_note": travel_note or "",
+        **({} if travel_note is None else {"travel_note": travel_note or ""}),
         "headline": itinerary.get("headline") or "",
         "summary_text": itinerary.get("summary_text") or "",
         "cities": [
@@ -180,7 +184,9 @@ def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_no
     return (
         f'You rewrite the reader-facing text of a saved travel journey for the {work} "{title}" {by} {creator}.\n\n'
         "Keep every town, every stop, their order, their names and the days exactly as given: do not add, "
-        "drop, rename or move anything. Rewrite only these texts: travel_note, headline, summary_text, each "
+        "drop, rename or move anything. Rewrite only these texts: "
+        + ("" if travel_note is None else "travel_note, ")
+        + "headline, summary_text, each "
         "town's overview, and each stop's reason, book_hook and notes.\n"
         f"- Each stop's reason says, in one or two sentences, which scene, character or moment of the {work} "
         "belongs to this place, or for a real model what it stands for. Concrete names, not mood words.\n"
@@ -210,7 +216,7 @@ def build_prompt(itinerary: dict, title: str, creator: str, kind: str, travel_no
         + (
             "- The old text below uses these banned words; none of them may appear in your answer, in any "
             f"field: {', '.join(repr(p) for p in avoid)}.\n"
-            if (avoid := old_phrases(itinerary, travel_note, title))
+            if (avoid := old_phrases(itinerary, travel_note or "", title))
             else ""
         )
         + JOURNEY_CLARITY_BLOCK
@@ -380,7 +386,7 @@ async def rewrite_journey_text(
     creator: str,
     kind: str,
     generate: Generate,
-    travel_note: str = "",
+    travel_note: Optional[str] = "",
     attempts: int = 3,
 ) -> dict:
     """``{"itinerary", "travel_note"}`` with new text and the same stops.
@@ -390,6 +396,11 @@ async def rewrite_journey_text(
     all, and each retry tells the model why the last answer was refused (a
     "You will see" opening came back three times out of nine without it); then
     RewriteError.
+
+    ``travel_note=None`` is a journey with no travel note (a fresh composition,
+    QA 186): none is asked for, and any the model writes anyway is dropped
+    unchecked. On staging, three tries of a fresh Jamaica Inn composition were
+    each refused for a "This journey…" travel note that nothing would show.
     """
     if not isinstance(itinerary, dict) or not itinerary.get("cities"):
         raise RewriteError("no journey to rewrite")
@@ -401,13 +412,15 @@ async def rewrite_journey_text(
                 f"{prompt}\n\nYour previous answer was refused: {str(last)[:200]}. Write it again without that."
             )
             new, note = merge(itinerary, _json_of(await generate(ask)))
+            if travel_note is None:
+                note = ""
             strip_itinerary_markdown(new)
             note = re.sub(r"\*+|__", "", note)
             restore_itinerary_place_case(new, None)
             apply_reading_highlights(new, known_names(title, creator, []))
             clear_vague_sources(new)
             check(new, note, title)
-            added = new_years(itinerary, travel_note, new, note)
+            added = new_years(itinerary, travel_note or "", new, note)
             if added:
                 raise RewriteError(f"new fact: the year {added[0]} is not in the old text; leave it out")
             logger.info("journey_text_rewritten", attempt=attempt + 1)
