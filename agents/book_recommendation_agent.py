@@ -122,7 +122,9 @@ def replace_source_book(text: object, book_title: str) -> object:
     """Replace "source book" / "your source book" / "the source book" with the reader's book title."""
     if not isinstance(text, str) or not book_title.strip():
         return text
-    return _SOURCE_BOOK.sub(book_title.strip(), text)
+    title = book_title.strip()
+    # A function replacement inserts the title literally: as a string, "\d" or "\1" in a title would raise.
+    return _SOURCE_BOOK.sub(lambda _m: title, text)
 
 
 def clean_book_recommendations(rec_dict: Optional[dict], book_title: str) -> Optional[dict]:

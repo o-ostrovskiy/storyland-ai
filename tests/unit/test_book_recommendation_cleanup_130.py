@@ -74,6 +74,12 @@ class TestSourceBook:
         assert replace_source_book("It shares the source book's obsession.", book) == "It shares The Museum of Innocence's obsession."
         assert replace_source_book("Fans of this Source Book will love it.", book) == "Fans of The Museum of Innocence will love it."
 
+    def test_a_title_with_a_backslash_is_inserted_literally(self):
+        # Eng Lead fix-list @236b68a: as an re.sub replacement string, "\d" raised "bad escape"
+        # and "\1" raised "invalid group reference", after the agent work was paid for.
+        assert replace_source_book("Like your source book, it maps Istanbul.", r"Notes \d and \1") == r"Like Notes \d and \1, it maps Istanbul."
+        assert replace_source_book("After the source book.", "A\\B") == "After A\\B."
+
     def test_text_without_it_and_a_blank_title_are_untouched(self):
         assert replace_source_book("Set in Istanbul.", "X") == "Set in Istanbul."
         assert replace_source_book("Like your source book.", "  ") == "Like your source book."
