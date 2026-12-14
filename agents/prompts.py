@@ -85,7 +85,18 @@ from pathlib import Path
 # plain-verb rule on the headline and summary_text). The
 # discovery cache flips on its own (this source and v12.json are fingerprinted);
 # the place2book key moves to place2book:v2:v12:….
-CURRENT_PROMPT_VERSION = "v12"
+# v13 (2026-12-13, storyland-ai-private#130): v12 + book_recommendation_formatter
+# only. The first book-recommendation eval (bookrec_eval_20261210_164541, v12,
+# flash-lite: 5/10 pass, no invented book) failed on the reasons: false plot
+# facts, generic praise with no tie, bracketed second titles and names, and
+# "source book" in reader text. Each reason now names one concrete tie (a
+# destination city, or a named theme or character of the reader's book) and
+# states only what the researcher found; title and author are the plain English
+# title and the cover name; the book is called by its title. The code backstop
+# is agents/book_recommendation_agent.py's clean_book_recommendations. The
+# discovery cache flips on its own (fingerprint); the place2book key moves to
+# place2book:v2:v13:…, a flush this change does not need.
+CURRENT_PROMPT_VERSION = "v13"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}

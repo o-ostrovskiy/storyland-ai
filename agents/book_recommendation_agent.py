@@ -11,10 +11,16 @@ The split below lets us keep both: researcher does the searches, formatter
 shapes the results into BookRecommendationsResult.
 """
 
+import re
+from typing import Optional
+
 from google.adk.agents import LlmAgent
 
 from models.book import BookRecommendationsResult
 from agents.prompts import AgentPrompts, load_prompts
+from common.logging import get_logger
+
+logger = get_logger("storyland.agents.book_recommendation")
 
 
 def create_book_recommendation_agents(
@@ -76,3 +82,75 @@ def create_book_recommendation_agents(
     )
 
     return researcher, formatter
+
+
+# ── Output cleanup (storyland-ai-private#130) ───────────────────────────────
+# The v13 formatter is told these rules; this is the code backstop for a model
+# that still writes "Perlmann's Silence (Perlmanns Schweigen)", "Pascal Mercier
+# (Peter Bieri)" or "your source book". Readers see these fields, and a
+# bracketed title also breaks the cover and book lookups downstream.
+
+# One trailing bracketed part, round or square, after some text.
+_TRAILING_BRACKET = re.compile(r"^(?P<head>.*\S)\s*[(\[][^()\[\]]*[)\]]\s*$", re.DOTALL)
+# "source book" with an optional "your"/"the"/"this" before it.
+_SOURCE_BOOK = re.compile(r"\b(?:(?:your|the|this)\s+)?source\s+book\b", re.IGNORECASE)
+
+
+def strip_trailing_bracket(value: object, *, field: str) -> object:
+    """Drop one trailing bracketed part: "Banine (Umm-El-Banu Assadullayeva)" -> "Banine".
+
+    A bracket in the middle ("The (Un)Lost Hours") stays. A value that is only a
+    bracket stays as it was (with a warning): the field is never emptied. A
+    non-string is returned untouched.
+    """
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    match = _TRAILING_BRACKET.match(text)
+    if match is None:
+        if text.startswith(("(", "[")) and text.endswith((")", "]")):
+            logger.warning("book_recommendation_bracket_only", field=field, value=value)
+        return value
+    head = match.group("head").strip()
+    if not head.strip("()[] "):
+        logger.warning("book_recommendation_bracket_only", field=field, value=value)
+        return value
+    return head
+
+
+def replace_source_book(text: object, book_title: str) -> object:
+    """Replace "source book" / "your source book" / "the source book" with the reader's book title."""
+    if not isinstance(text, str) or not book_title.strip():
+        return text
+    return _SOURCE_BOOK.sub(book_title.strip(), text)
+
+
+def clean_book_recommendations(rec_dict: Optional[dict], book_title: str) -> Optional[dict]:
+    """Clean the formatter's titles, authors and reader text in place (fail-open on None).
+
+    - ``title`` and ``author``: one trailing bracketed part is dropped.
+    - ``reason`` and ``description``: "source book" becomes ``book_title``.
+    Anything that is not the expected shape is left as it was.
+    """
+    if not isinstance(rec_dict, dict):
+        return rec_dict
+    recs = rec_dict.get("recommendations")
+    if not isinstance(recs, list):
+        return rec_dict
+    changed = 0
+    for rec in recs:
+        if not isinstance(rec, dict):
+            continue
+        for field in ("title", "author"):
+            cleaned = strip_trailing_bracket(rec.get(field), field=field)
+            if cleaned != rec.get(field):
+                rec[field] = cleaned
+                changed += 1
+        for field in ("reason", "description"):
+            cleaned = replace_source_book(rec.get(field), book_title)
+            if cleaned != rec.get(field):
+                rec[field] = cleaned
+                changed += 1
+    if changed:
+        logger.info("book_recommendations_cleaned", fields=changed)
+    return rec_dict
