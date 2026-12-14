@@ -70,13 +70,13 @@ def _expected(eval_id):
 # ── the evalset itself ───────────────────────────────────────────────────────
 
 
-def test_the_evalset_has_thirteen_titles_covering_the_claim_matrix():
+def test_the_evalset_has_seventeen_titles_covering_the_claim_matrix():
     evalset = json.loads(EVALSET.read_text())
     assert evalset["eval_set_id"] == "screen_v1"
     assert evalset["flow"] == "screen"
     cases = evalset["eval_cases"]
-    assert len(cases) == 13
-    assert len({c["eval_id"] for c in cases}) == 13
+    assert len(cases) == 17
+    assert len({c["eval_id"] for c in cases}) == 17
     exp = {c["eval_id"]: c["expected_output"] for c in cases}
     # fictional worlds carry no story location
     assert exp["screen_game_of_thrones"]["story_locations"] == []
@@ -89,6 +89,12 @@ def test_the_evalset_has_thirteen_titles_covering_the_claim_matrix():
     # director's birthplace it must not be built around
     assert exp["screen_the_altruist"]["expect"] == "found_or_empty"
     assert exp["screen_the_altruist"]["biography_places"] == ["Sarpsborg"]
+    # ai-private#141: set in one place, shot in another; the story's own place
+    # must carry set_here next to the filming place
+    gatsby = exp["screen_great_gatsby_2013"]["required_claims"]
+    assert {"place": "New York", "screen_claim": "set_here"} in gatsby
+    assert {"place": "Sydney", "screen_claim": "filmed_here"} in gatsby
+    assert {"place": "Wyoming", "screen_claim": "set_here"} in exp["screen_brokeback_mountain"]["required_claims"]
 
 
 @pytest.mark.parametrize("case", json.loads(EVALSET.read_text())["eval_cases"], ids=lambda c: c["eval_id"])
@@ -308,13 +314,14 @@ def _perfect_outputs():
             outputs[case["eval_id"]] = {"itinerary": {"cities": []}, "screen_context": None}
             continue
         stops = [(c["place"], c["screen_claim"]) for c in exp["required_claims"]]
+        stops += [(place, "filmed_here") for place in exp.get("must_visit") or []]
         outputs[case["eval_id"]] = _out([("", "", stops)], source_work=exp["source_work"])
     return outputs
 
 
 def test_a_clean_run_is_allowed_by_the_gate():
     summary = score_outputs(load_cases(str(EVALSET)), _perfect_outputs(), run_name="t")
-    assert summary["evaluated"] == summary["total"] == summary["passed"] == 13
+    assert summary["evaluated"] == summary["total"] == summary["passed"] == 17
     assert summary["metrics"]["claim_precision"] == 1.0
     assert verdict(summary, MIN_PASS_RATE, HARD_METRICS, metric_floors=METRIC_FLOORS) == (True, [])
 
@@ -357,7 +364,7 @@ def test_a_missing_output_is_unscored_and_blocks():
     outputs = _perfect_outputs()
     del outputs["screen_amelie"]
     summary = score_outputs(load_cases(str(EVALSET)), outputs, run_name="t")
-    assert summary["evaluated"] == 12
+    assert summary["evaluated"] == 16
     assert not verdict(summary, MIN_PASS_RATE, HARD_METRICS, metric_floors=METRIC_FLOORS)[0]
 
 
@@ -500,3 +507,65 @@ def test_named_claim_needs_one_stop_with_the_claim_not_all():
     assert named_claims(stops, [{"place": "Bruges", "screen_claim": "set_here"}]) == 1.0
     only_filmed = [{"place": "Belfry, Bruges, Belgium", "screen_claim": "filmed_here"}]
     assert named_claims(only_filmed, [{"place": "Bruges", "screen_claim": "set_here"}]) == 0.0
+
+
+# ── ai-private#141: coverage and places from another film ───────────────────
+
+from evaluation.tools.screen_scorers import (  # noqa: E402
+    NO_OTHER_WORK_PLACES,
+    PLACE_COVERAGE,
+    extract_region_places,
+    no_other_work_places,
+    place_coverage,
+)
+
+_STAR_WARS = {
+    "expect": "found", "story_locations": [], "filming_locations": ["Tunisia"], "source_work": None,
+    "is_fictional_world": True, "required_claims": [{"place": "Ajim", "screen_claim": "filmed_here"}],
+    "must_visit": ["Matmata", "Ajim", "Guatemala", "Death Valley"], "other_work_places": ["Caserta"],
+}
+
+
+def _star_wars_output(cities, regions=()):
+    out = _out([(name, country, [(stop, "filmed_here")]) for name, country, stop in cities])
+    out["regions"] = list(regions)
+    return out
+
+
+def test_a_thin_journey_fails_coverage():
+    # Prod 2026-12-13: Ajim + Death Valley only, Caserta from Episodes I-II.
+    output = _star_wars_output([("Ajim", "Tunisia", "Ajim"), ("Death Valley", "United States", "Mesquite Flat Sand Dunes")])
+    score = score_case(output, _STAR_WARS)
+    assert score[PLACE_COVERAGE] == 0.5
+    assert not score["pass"]
+
+
+def test_a_region_the_reader_is_offered_counts_for_coverage():
+    output = _star_wars_output(
+        [("Ajim", "Tunisia", "Ajim"), ("Matmata", "Tunisia", "Hotel Sidi Driss")],
+        regions=[{"region_name": "Northern Guatemala", "cities": [{"name": "Flores", "country": "Guatemala"}]}],
+    )
+    score = score_case(output, _STAR_WARS)
+    assert score[PLACE_COVERAGE] == 0.75
+    assert score["pass"]
+
+
+def test_a_place_from_another_film_fails_hard():
+    output = _star_wars_output(
+        [("Ajim", "Tunisia", "Ajim"), ("Matmata", "Tunisia", "Hotel Sidi Driss"),
+         ("Death Valley", "United States", "Dunes"), ("Flores", "Guatemala", "Tikal")],
+        regions=[{"region_name": "Italian Filming Sites", "cities": [{"name": "Caserta", "country": "Italy"}]}],
+    )
+    score = score_case(output, _STAR_WARS)
+    assert score[PLACE_COVERAGE] == 1.0
+    assert score[NO_OTHER_WORK_PLACES] == 0.0
+    assert not score["pass"]
+    assert NO_OTHER_WORK_PLACES in HARD_METRICS
+
+
+def test_coverage_metrics_are_not_applicable_without_lists():
+    assert place_coverage([], [], []) is None
+    assert no_other_work_places([], [], []) is None
+    assert extract_region_places({"regions": [{"region_name": "Sydney", "cities": [{"name": "Manly", "country": "Australia"}]}]}) == [
+        "Sydney", "Manly, Australia",
+    ]

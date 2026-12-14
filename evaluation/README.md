@@ -89,7 +89,7 @@ measurement itself broke, reported a clean 4/4. `cases_fully_grounded` reads
 - `place_to_book_v1` — 16 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
 - `local_atmosphere_v1` — 8 cases for the **local-atmosphere** ("book near me") flow: mixed preference shapes (4 with / 4 without `user:preferences`), LLM judge + deterministic envelope/radius gate.
 - `expansion_v1` — 5 cases for the **expansion** (suggestion-chip) flow: deterministic two-step gate (compose → expand), no judge.
-- `screen_v1` — 13 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere, fictional worlds, series with a source book, films with no book, an original film with few known locations (ai-private#106), one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
+- `screen_v1` — 15 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere (since ai-private#141 also The Great Gatsby 2013 and Brokeback Mountain, whose story places must come back next to the filming places), fictional worlds, series with a source book, films with no book, an original film with few known locations (ai-private#106), one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
 - `place_recall_v1` — 17 books with a **gold list of real, visitable places** each (191 places, 125 of them scenes in the book) for the **place recall / filler rate** eval (storyland-ai-private#109). Its own runner; see below.
 
 ## Quality Evaluation
@@ -215,6 +215,13 @@ Each case logs a Langfuse dataset run (`exp_eval_YYYYMMDD_HHMMSS`) with scores:
   No `filmed_here` stop = 1.0. Hard in the release gate; the service drops such stops, so a miss means that guard broke.
 - **`no_biography_stops`** (ai-private#106) — for a case that lists `biography_places` (the creator's birthplace and
   similar), 1.0 when no stop stands in one, else 0.0; `None` for the other cases. Hard in the release gate.
+- **`place_coverage`** (ai-private#141) — for a case that lists `must_visit` (the work's best-known real places), the
+  share of them the journey reaches: a composed stop, or a city, name, locality or admin area of a region discovery
+  offers (live mode records `regions`, so places outside `--max-regions` still count). A case needs at least 0.75
+  (`PLACE_COVERAGE_FLOOR`). It catches a journey that is too thin (*Star Wars*, 1977: two Tunisian towns).
+- **`no_other_work_places`** (ai-private#141) — for a case that lists `other_work_places` (places of a sequel, prequel
+  or another film of the franchise), 1.0 when no stop or region touches one, else 0.0. Hard in the release gate
+  (*Star Wars*, 1977, offered Caserta, Skellig Michael and Lake Como, which belong to other Star Wars films).
 - **Empty-composition trap:** a `found` case with zero stops scores **0** on every metric and fails; the bad input
   (`not_found`) passes only when nothing was composed and no book was paired. A `found_or_empty` case
   (`screen_the_altruist`, an original film with few known locations) passes when nothing was composed: the honest

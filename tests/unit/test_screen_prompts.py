@@ -230,3 +230,59 @@ class TestNoCreatorBiography:
 
     def test_the_region_analyzer_may_return_no_region(self):
         assert "return an empty regions list" in OVERLAY["append"]["region_analyzer"]
+
+
+class TestStoryPlacesSearchedLikeFilming:
+    """screen_v4 (ai-private#141): story places are searched as hard as filming ones.
+
+    The Great Gatsby (2013) came back as Sydney plus one New York hotel, and
+    Brokeback Mountain lost the Wyoming and Texas towns it is set in, because
+    almost every city and landmark search asked where the film was shot.
+    """
+
+    def test_city_researcher_searches_each_story_location(self):
+        text = for_kind("film").city_researcher
+        assert "for EACH story location" in text
+        assert "where is it set" in text
+        assert "Setting cities matter as much as filming cities" in text
+
+    def test_landmark_researcher_finds_spots_in_every_setting_city(self):
+        text = for_kind("film").landmark_researcher
+        assert "SETTING CITIES NEED THEIR OWN SPOTS" in text
+        assert "for EACH setting city" in text
+        assert "real-life inspiration" in text
+
+    def test_region_analyzer_keeps_story_city_without_filming(self):
+        text = for_kind("series").region_analyzer
+        assert "even when no scene was shot there" in text
+        assert "region of its own" in text
+
+    def test_book_path_does_not_read_the_new_rules(self):
+        book = for_kind("book")
+        for agent in ("city_researcher", "landmark_researcher", "region_analyzer"):
+            assert "SETTING CITIES NEED THEIR OWN SPOTS" not in getattr(book, agent)
+            assert "for EACH story location" not in getattr(book, agent)
+
+
+def test_research_formatter_writes_each_place_with_its_city():
+    # ai-private#141 live run: bare "Centennial Park" left the Sydney region with no evidence.
+    assert "with its city and country" in for_kind("film").book_context_formatter
+
+
+def test_researchers_keep_to_this_title_not_its_franchise():
+    # ai-private#141 live run: Star Wars (1977) offered Skellig Michael, Lake Como and Uyuni.
+    prompts = for_kind("film")
+    for agent in ("book_context_researcher", "city_researcher", "landmark_researcher"):
+        assert "ONLY THIS FILM OR SERIES" in getattr(prompts, agent)
+
+
+def test_story_only_stop_never_claims_filming_in_step_6():
+    # ai-private#143: "The film used these spaces" at Sands Point (Gatsby 2013 was shot in Sydney).
+    assert "they never say that the film used, shot, filmed or showed the place" in for_kind("film").trip_composer
+
+
+def test_region_analyzer_keeps_every_listed_place():
+    # ai-private#143 follow-up: a Star Wars 1977 run swapped Death Valley for Van Nuys.
+    text = for_kind("film").region_analyzer
+    assert "a national park, a desert or a salt flat is a city of its own" in text
+    assert "Never replace a listed place with a nearby town" in text

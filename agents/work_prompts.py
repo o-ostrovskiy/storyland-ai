@@ -6,8 +6,8 @@ path never reads the screen overlay, so its instructions are byte-identical
 (pinned in ``tests/unit/test_work_kind.py``).
 
 ``for_kind("film")`` / ``for_kind("series")`` return the book set with the
-screen overlay ``agents/prompts/screen_v3.json`` applied (ai-private#67 Part 2;
-screen_v3 since 2026-12-09, see ``evaluation/PROMPT_CHANGELOG.md``):
+screen overlay ``agents/prompts/screen_v5.json`` applied (ai-private#67 Part 2;
+screen_v5 since 2026-12-14, see ``evaluation/PROMPT_CHANGELOG.md``):
 ``replace`` swaps an agent's whole instruction (the context researcher and
 formatter, the city, landmark and creator researchers, and since prompt v8 the
 landmark formatter, pinned to v7's text), ``append`` adds a section to the book
@@ -43,7 +43,7 @@ from agents.prompts import (
 from models.work import DEFAULT_WORK_KIND, WorkKind
 
 _KNOWN_KINDS = frozenset(get_args(WorkKind))
-SCREEN_PROMPT_VERSION = "screen_v3"
+SCREEN_PROMPT_VERSION = "screen_v5"
 _SCREEN_OVERLAY = Path(__file__).parent / "prompts" / f"{SCREEN_PROMPT_VERSION}.json"
 _cache: dict[str, AgentPrompts] = {}
 

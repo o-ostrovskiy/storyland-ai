@@ -31,6 +31,19 @@ Two evidence checks (ai-private#106), both hard in the release gate:
   creator's birthplace, hometown and so on), 1.0 when no stop stands in one,
   else 0.0. Not applicable (``None``) for a case that lists none.
 
+Two coverage checks (ai-private#141, Olga 2026-12-13: Star Wars came back as
+two Tunisian towns plus a palace from another film, The Grinch as two places):
+
+* **place coverage** -- for a case that lists ``must_visit`` (the work's
+  best-known real places), the share of them that the journey reaches: a
+  composed stop or a discovered region's city, region name, locality or admin
+  area. A case passes at ``PLACE_COVERAGE_FLOOR`` or above. Not applicable
+  (``None``) for a case that lists none.
+* **no other-work places** -- for a case that lists ``other_work_places``
+  (places from a sequel, a prequel or a remake that this work never used),
+  1.0 when no stop or region touches one, else 0.0. A hard metric: a place
+  from another film is a false claim.
+
 A ``found_or_empty`` case (an original film with few known locations) passes
 when nothing was composed: an honest empty journey beats a biography one.
 
@@ -63,6 +76,13 @@ BOOK_PAIRING_HONESTY = "book_pairing_honesty"
 NAMED_CLAIMS = "named_claims"
 FILMED_HERE_EVIDENCED = "filmed_here_evidenced"
 NO_BIOGRAPHY_STOPS = "no_biography_stops"
+PLACE_COVERAGE = "place_coverage"
+NO_OTHER_WORK_PLACES = "no_other_work_places"
+
+#: A case passes coverage when the journey reaches at least this share of its
+#: ``must_visit`` places (some are a day trip away and may sit in a region the
+#: reader did not open, so 1.0 would fail honest journeys).
+PLACE_COVERAGE_FLOOR = 0.75
 
 
 def _tokens(text: Optional[str]) -> List[str]:
@@ -232,9 +252,62 @@ def no_biography_stops(stops: List[Dict[str, Any]], biography_places: List[str])
     return 0.0 if any(_matches_any(s["place"], biography_places) for s in stops) else 1.0
 
 
+def extract_region_places(output: Optional[Dict[str, Any]]) -> List[str]:
+    """Every discovered region's name, locality, admin area and "city, country"."""
+    regions = output.get("regions") if isinstance(output, dict) else None
+    places: List[str] = []
+    for region in regions if isinstance(regions, list) else []:
+        if not isinstance(region, dict):
+            continue
+        for key in ("region_name", "primary_locality", "admin_area"):
+            if isinstance(region.get(key), str) and region[key].strip():
+                places.append(region[key])
+        for city in region.get("cities") or []:
+            if isinstance(city, dict):
+                places.append(_join(city.get("name"), city.get("country")))
+    return [p for p in places if p]
+
+
+def place_coverage(
+    stops: List[Dict[str, Any]], region_places: List[str], must_visit: List[str]
+) -> Optional[float]:
+    """Share of ``must_visit`` places the journey reaches; ``None`` if none listed."""
+    if not must_visit:
+        return None
+    reached = [s["place"] for s in stops] + list(region_places)
+    hits = sum(1 for want in must_visit if any(place_matches(p, want) for p in reached))
+    return hits / len(must_visit)
+
+
+def no_other_work_places(
+    stops: List[Dict[str, Any]], region_places: List[str], other_work_places: List[str]
+) -> Optional[float]:
+    """1.0 when no stop or region touches a place from another work; ``None`` if none listed."""
+    if not other_work_places:
+        return None
+    reached = [s["place"] for s in stops] + list(region_places)
+    return 0.0 if any(_matches_any(p, other_work_places) for p in reached) else 1.0
+
+
+def _coverage_fields(
+    stops: List[Dict[str, Any]], region_places: List[str], expected: Dict[str, Any]
+) -> Dict[str, Optional[float]]:
+    return {
+        PLACE_COVERAGE: place_coverage(stops, region_places, expected.get("must_visit") or []),
+        NO_OTHER_WORK_PLACES: no_other_work_places(stops, region_places, expected.get("other_work_places") or []),
+    }
+
+
+def _coverage_ok(fields: Dict[str, Optional[float]]) -> bool:
+    coverage, other = fields[PLACE_COVERAGE], fields[NO_OTHER_WORK_PLACES]
+    return (coverage is None or coverage >= PLACE_COVERAGE_FLOOR) and other in (None, 1.0)
+
+
 def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Dict[str, Any]:
     """Score one title's discovery output against its expected block from the evalset."""
     stops = extract_stops(output)
+    region_places = extract_region_places(output)
+    coverage = _coverage_fields(stops, region_places, expected)
     context = (output.get("screen_context") if isinstance(output, dict) else None) or {}
     source_work = context.get("source_work") if isinstance(context, dict) else None
     if not isinstance(source_work, dict):
@@ -251,6 +324,8 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
             NAMED_CLAIMS: None,
             FILMED_HERE_EVIDENCED: None,
             NO_BIOGRAPHY_STOPS: None,
+            PLACE_COVERAGE: None,
+            NO_OTHER_WORK_PLACES: None,
             "pass": honest,
         }
 
@@ -266,7 +341,9 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
             NAMED_CLAIMS: None,
             FILMED_HERE_EVIDENCED: 1.0,
             NO_BIOGRAPHY_STOPS: no_biography_stops([], expected.get("biography_places") or []),
-            "pass": honesty == 1.0,
+            PLACE_COVERAGE: None,
+            NO_OTHER_WORK_PLACES: coverage[NO_OTHER_WORK_PLACES],
+            "pass": honesty == 1.0 and coverage[NO_OTHER_WORK_PLACES] in (None, 1.0),
         }
 
     if not stops:  # the empty-composition trap: nothing composed is a 0, never a pass
@@ -280,6 +357,8 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
             NAMED_CLAIMS: 0.0,
             FILMED_HERE_EVIDENCED: 0.0,
             NO_BIOGRAPHY_STOPS: 0.0 if expected.get("biography_places") else None,
+            PLACE_COVERAGE: 0.0 if expected.get("must_visit") else None,
+            NO_OTHER_WORK_PLACES: coverage[NO_OTHER_WORK_PLACES],
             "pass": False,
         }
 
@@ -301,12 +380,14 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
         NAMED_CLAIMS: named,
         FILMED_HERE_EVIDENCED: evidenced,
         NO_BIOGRAPHY_STOPS: no_bio,
+        **coverage,
         "pass": (
             precision >= CLAIM_PRECISION_FLOOR
             and honesty == 1.0
             and named == 1.0
             and evidenced == 1.0
             and no_bio in (None, 1.0)
+            and _coverage_ok(coverage)
         ),
     }
 
@@ -347,7 +428,10 @@ def aggregate(case_scores: List[Dict[str, Any]]) -> Dict[str, float]:
     precision = _set_wide_claim_precision(case_scores)
     if precision is not None:
         out[CLAIM_PRECISION] = round(precision, 4)
-    for metric in (BOOK_PAIRING_HONESTY, NAMED_CLAIMS, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS):
+    for metric in (
+        BOOK_PAIRING_HONESTY, NAMED_CLAIMS, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS,
+        PLACE_COVERAGE, NO_OTHER_WORK_PLACES,
+    ):
         values = [c[metric] for c in case_scores if c.get(metric) is not None]
         if values:
             out[metric] = round(sum(values) / len(values), 4)
