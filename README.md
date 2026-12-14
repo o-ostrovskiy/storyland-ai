@@ -290,6 +290,7 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `LANGFUSE_SECRET_KEY` | Langfuse secret key (optional) | — |
 | `LANGFUSE_PUBLIC_KEY` | Langfuse public key (optional) | — |
 | `LANGFUSE_HOST` | Langfuse host URL (optional) | — |
+| `TRACE_BACKENDS` | Where agent traces go: comma list of `langfuse`, `arize`, `datadog`, or `none`. Langfuse code stays in place; leaving `langfuse` out only skips its client (see `common/trace_backends.py`) | `langfuse` |
 | `SENTRY_DSN` | Sentry error-tracking DSN (optional) — unset means Sentry is fully disabled (local/CI). Errors only by default; performance tracing stays off since agent runs are already traced in Langfuse. | — |
 | `SENTRY_ENABLE_LOGS` | Ship INFO+ logs to Sentry Logs (searchable/alertable). Kill switch — only takes effect when `SENTRY_DSN` is set. structlog error/critical become Sentry events, info/warning become Sentry logs, debug stays local (LLM prompts can appear there). | `true` |
 | `SENTRY_ENABLE_METRICS` | Emit Sentry metrics. Every non-debug structlog event is auto-counted as `log.events` `{event, level}`, making timeouts/cache-hits/failures chartable; new call sites can use `sentry_sdk.metrics` directly (examples in `api/sentry.py`). | `true` |

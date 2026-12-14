@@ -18,6 +18,7 @@ from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
+from common import trace_backends
 from common.logging import get_logger
 from common.search_grounding import SearchMetadata, extract_search_metadata
 from agents.prompts import CURRENT_PROMPT_VERSION, prompt_content_hash
@@ -215,11 +216,23 @@ class LangfusePlugin(BasePlugin):
         # already uses to pick a run's answer.
         self._final_response_text: Optional[str] = None
 
+        # TRACE_BACKENDS (common/trace_backends.py): start Arize / Datadog if
+        # chosen, and skip the Langfuse client when Langfuse is not. The
+        # stats and the search ledger above keep working either way.
+        trace_backends.setup_tracing()
+        try:
+            langfuse_chosen = trace_backends.langfuse_enabled()
+        except ValueError:
+            langfuse_chosen = True  # a typo must not silently drop today's traces
+
         if not LANGFUSE_AVAILABLE:
             logger.info("langfuse_unavailable", reason="package_not_installed")
             return
 
-        if secret_key and public_key:
+        if not langfuse_chosen:
+            logger.info("langfuse_disabled", reason="trace_backends")
+            self.enabled = False
+        elif secret_key and public_key:
             try:
                 self.client = Langfuse(
                     secret_key=secret_key,
