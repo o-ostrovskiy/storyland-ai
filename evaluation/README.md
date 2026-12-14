@@ -652,6 +652,46 @@ re-cleaned to 64 ASCII characters. Website calls send none of the headers, and t
 and no `source` key, exactly as before. Filter by tag `mcp` in Langfuse to see MCP traffic; `tool:plan_trip`
 splits it by tool.
 
+### Sending traces to Arize (TRACE_BACKENDS)
+
+Langfuse is the default trace backend. `TRACE_BACKENDS` (`common/trace_backends.py`) picks others without
+removing any Langfuse code:
+
+```bash
+TRACE_BACKENDS=arize            # Arize only: the Langfuse client is not created
+TRACE_BACKENDS=langfuse,arize   # both at once
+# unset, or TRACE_BACKENDS=langfuse: back to Langfuse alone
+```
+
+The Arize backend (`common/tracing_arize.py`) needs `ARIZE_SPACE_ID` and `ARIZE_API_KEY` from the Arize
+space's settings. `ARIZE_PROJECT_NAME` (default `storyland`) names the Arize project. Without the keys it logs
+`arize_disabled` and the run goes on untraced. `ARIZE_OTLP_ENDPOINT` (default
+`https://otlp.arize.com/v1/traces`) can point at a self-hosted Phoenix instead, for example
+`http://localhost:6006/v1/traces`, which needs no keys.
+
+What Arize receives. `openinference-instrumentation-google-adk` turns each run into OpenInference spans:
+the run, each agent (`agent_run`), each model call (`call_llm`) with tokens, prompt and response, and each
+tool call. Every span carries the run's `session.id` (the job id), `user.id`, `metadata` (`prompt_version`,
+`prompt_hash`, `work_kind`, and the MCP source fields) and `tag.tags` (`work_kind:<kind>`, `mcp`,
+`tool:<name>`, `client:<name>`), the same labels the plugin puts on Langfuse traces. LangfusePlugin keeps
+running in every mode, because the executor reads its token totals, cost and search ledger; only its Langfuse
+client is skipped.
+
+Span volume. One local journey (discover, then compose of the first region) made 25 spans: 10 `call_llm`,
+10 `agent_run` and 5 run or workflow spans. Arize AX Free includes 25,000 spans a month with 15-day
+retention, so it covers about 1,000 such journeys a month. Local-atmosphere, expansion and
+book-recommendation calls add their own spans.
+
+Both at once. The OpenInference instrumentor replaces ADK's own OTel spans for the whole process. In
+`langfuse,arize` mode the Langfuse client gets a `should_export_span` filter
+(`tracing_arize.langfuse_span_filter`). The filter keeps the plugin's own observations and only those
+OpenInference spans that carry `gen_ai.*` attributes, which is what Langfuse took from ADK before. Arize's
+agent and chain spans stay out of Langfuse.
+
+Not moved to Arize. Datasets, judge scores and experiments (`langfuse_eval.py`, `experiment_run.py`, the
+`run_*_eval.py` tools) still read and write Langfuse only. Those tools build their own Langfuse client, so they still need the
+`LANGFUSE_*` keys whatever `TRACE_BACKENDS` says.
+
 ### Disabling the Plugin
 
 **Option 1:** Omit it from the App's plugins:

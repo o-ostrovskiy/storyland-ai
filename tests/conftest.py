@@ -35,6 +35,12 @@ if os.environ.get(LANGFUSE_EXPORT_OPT_IN) != "1":
         os.environ[_var] = ""
     os.environ["LANGFUSE_TRACING_ENABLED"] = "false"
 
+# The same guard for Arize (common/tracing_arize.py): a .env with
+# TRACE_BACKENDS=arize and real keys must not send fixture spans to Arize.
+# Blank keys and endpoint make setup() return False; there is no opt-in.
+for _var in ("ARIZE_SPACE_ID", "ARIZE_API_KEY", "ARIZE_OTLP_ENDPOINT"):
+    os.environ[_var] = ""
+
 import json
 import pytest
 from unittest.mock import MagicMock, patch, AsyncMock

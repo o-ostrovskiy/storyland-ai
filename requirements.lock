@@ -1327,6 +1327,20 @@ multidict==7.2.1 \
     # via
     #   aiohttp
     #   yarl
+openinference-instrumentation==0.1.86 \
+    --hash=sha256:7c7fb8a2a9df8f3935d4135ecd26b1c5fa6ef745fea1d3991fd870da67636b91 \
+    --hash=sha256:b83e1a66197eb644ef40e7540daa0c60013de861c46dfb47271b4eef82858cf5
+    # via openinference-instrumentation-google-adk
+openinference-instrumentation-google-adk==1.1.12 \
+    --hash=sha256:6193a526e1ee5dea5ca0174a9ded0630c36f766eab0752795a03a0e013acae52 \
+    --hash=sha256:979013f57e76eafd1a9381bd8affcbc3a5638925fdd08a7cc1d5a6ea6ccd86a0
+    # via storyland-ai (pyproject.toml)
+openinference-semantic-conventions==0.1.48 \
+    --hash=sha256:609f4a2a7cdc14b30dddefe44416d89f0df501fe799aed150b1f19f913b1fdcd \
+    --hash=sha256:efbb03253a5900ca5b3a916d36e6253cadfae3007b209266c1d23c0406fcaf16
+    # via
+    #   openinference-instrumentation
+    #   openinference-instrumentation-google-adk
 opentelemetry-api==1.41.1 \
     --hash=sha256:0ad1814d73b875f84494387dae86ce0b12c68556331ce6ce8fe789197c949621 \
     --hash=sha256:a22df900e75c76dc08440710e51f52f1aa6b451b429298896023e60db5b3139f
@@ -1335,7 +1349,10 @@ opentelemetry-api==1.41.1 \
     #   google-cloud-spanner
     #   langfuse
     #   mcp
+    #   openinference-instrumentation
+    #   openinference-instrumentation-google-adk
     #   opentelemetry-exporter-otlp-proto-http
+    #   opentelemetry-instrumentation
     #   opentelemetry-resourcedetector-gcp
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
@@ -1347,6 +1364,10 @@ opentelemetry-exporter-otlp-proto-http==1.41.1 \
     --hash=sha256:1a21e8f49c7a946d935551e90947d6c3eb39236723c6624401da0f33d68edcb4 \
     --hash=sha256:4747a9604c8550ab38c6fd6180e2fcb80de3267060bef2c306bad3cb443302bc
     # via langfuse
+opentelemetry-instrumentation==0.62b1 \
+    --hash=sha256:90e92a905ba4f84db06ac3aec96701df6c079b2d66e9379f8739f0a1bdcc7f45 \
+    --hash=sha256:976fc6e640f2006599e97429c949e622c108d0c17c2059347d1e6c93c707f257
+    # via openinference-instrumentation-google-adk
 opentelemetry-proto==1.41.1 \
     --hash=sha256:0496713b804d127a4147e32849fbaf5683fac8ee98550e8e7679cd706c289720 \
     --hash=sha256:4b9d2eb631237ea43b80e16c073af438554e32bc7e9e3f8ca4a9582f900020e5
@@ -1364,6 +1385,7 @@ opentelemetry-sdk==1.41.1 \
     #   google-adk
     #   google-cloud-spanner
     #   langfuse
+    #   openinference-instrumentation
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-resourcedetector-gcp
 opentelemetry-semantic-conventions==0.62b1 \
@@ -1371,6 +1393,8 @@ opentelemetry-semantic-conventions==0.62b1 \
     --hash=sha256:cf506938103d331fbb78eded0d9788095f7fd59016f2bda813c3324e5a74a93c
     # via
     #   google-cloud-spanner
+    #   openinference-instrumentation-google-adk
+    #   opentelemetry-instrumentation
     #   opentelemetry-sdk
 packaging==26.2 \
     --hash=sha256:5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e \
@@ -1378,6 +1402,7 @@ packaging==26.2 \
     # via
     #   google-adk
     #   langfuse
+    #   opentelemetry-instrumentation
 propcache==0.5.4 \
     --hash=sha256:004e685b315646c410771836e72a44f143bbe624f29653a42687815069a303d5 \
     --hash=sha256:02c0a34f16889cf800f10f0247a564d8ce6eeab6ffcd7c87198f769067eb8432 \
@@ -2090,6 +2115,7 @@ typing-extensions==4.16.0 \
     #   langfuse
     #   mcp
     #   mcp-types
+    #   openinference-instrumentation-google-adk
     #   opentelemetry-api
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-resourcedetector-gcp
@@ -2480,7 +2506,11 @@ wrapt==2.2.2 \
     --hash=sha256:f90038ab58fafb584801ca62d72384d7d5225d93c76f7b773c22fae545bd8066 \
     --hash=sha256:fa81c5b5fe8cd6c41e3a798533b81288279e5fdbde2128f21071922764281c99 \
     --hash=sha256:fb18fc51e813df0d9c98049e3bf2298a5495a648602040e21fa3c7329371159e
-    # via langfuse
+    # via
+    #   langfuse
+    #   openinference-instrumentation
+    #   openinference-instrumentation-google-adk
+    #   opentelemetry-instrumentation
 yarl==1.25.1 \
     --hash=sha256:0136d640dfa9b0523853e411430a99f8a91eca85774c6420285a33b755bc6de3 \
     --hash=sha256:03dd38de09bc213e9a8b29761eec33ee1d5318dac0e49d8af36e4d27830e23a7 \

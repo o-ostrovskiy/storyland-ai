@@ -221,9 +221,15 @@ class LangfusePlugin(BasePlugin):
         # stats and the search ledger above keep working either way.
         trace_backends.setup_tracing()
         try:
-            langfuse_chosen = trace_backends.langfuse_enabled()
+            chosen = trace_backends.trace_backends()
         except ValueError:
-            langfuse_chosen = True  # a typo must not silently drop today's traces
+            chosen = frozenset({trace_backends.LANGFUSE})  # a typo must not silently drop today's traces
+        langfuse_chosen = trace_backends.LANGFUSE in chosen
+        # Arize labels its OpenInference spans with this run's session, prompt
+        # version and tags (common/tracing_arize.run_attributes), whether or
+        # not Langfuse is on. Entered per run, exited in after_run/on_error.
+        self._arize_chosen = trace_backends.ARIZE in chosen
+        self._arize_attrs_cm = None
 
         if not LANGFUSE_AVAILABLE:
             logger.info("langfuse_unavailable", reason="package_not_installed")
@@ -234,10 +240,18 @@ class LangfusePlugin(BasePlugin):
             self.enabled = False
         elif secret_key and public_key:
             try:
+                client_kwargs: dict[str, Any] = {}
+                if self._arize_chosen:
+                    # With Arize on, OpenInference replaces ADK's spans; keep
+                    # Langfuse to the gen_ai spans it took before.
+                    from common.tracing_arize import langfuse_span_filter
+
+                    client_kwargs["should_export_span"] = langfuse_span_filter
                 self.client = Langfuse(
                     secret_key=secret_key,
                     public_key=public_key,
                     host=host,
+                    **client_kwargs,
                 )
                 self.enabled = True
                 logger.info("langfuse_plugin_initialized", host=host)
@@ -323,6 +337,62 @@ class LangfusePlugin(BasePlugin):
                 branch = None
         return branch or "_root"
 
+    def _run_labels(
+        self, invocation_context: InvocationContext
+    ) -> tuple[dict[str, Any], list[str]]:
+        """The metadata and tags every trace of this run carries.
+
+        Prompt identity on every production trace, so traces can be
+        filtered/compared by prompt. The hash distinguishes an in-place vN.json
+        edit from the published vN (MYS-462); prompts stay in git, this only
+        labels which set produced the trace. work_kind (ai-private#67) splits
+        film/series traces from books; a screen trace also names the overlay
+        that shaped its prompts. An MCP-started job (storyland-services#266) is
+        also tagged by source, tool and client so it can be filtered and costed
+        per tool; a website job has no source and adds nothing here.
+        """
+        metadata: dict[str, Any] = {
+            "prompt_version": self._prompt_version,
+            "prompt_hash": self._prompt_hash,
+            "work_kind": self._work_kind,
+        }
+        if self._screen_prompt_hash is not None:
+            metadata["screen_prompt_hash"] = self._screen_prompt_hash
+        source = self._request_source(invocation_context)
+        if source:
+            metadata.update(source.langfuse_metadata())
+        tags = [f"work_kind:{self._work_kind}"]
+        if source:
+            tags.extend(source.langfuse_tags())
+        return metadata, tags
+
+    def _enter_arize_attributes(self, invocation_context: InvocationContext) -> None:
+        """Put this run's labels on its Arize spans (common/tracing_arize)."""
+        self._exit_arize_attributes()  # a run that never finished must not leak
+        try:
+            from common.tracing_arize import run_attributes
+
+            metadata, tags = self._run_labels(invocation_context)
+            cm = run_attributes(
+                session_id=invocation_context.session.id if invocation_context.session else None,
+                user_id=invocation_context.user_id,
+                metadata=metadata,
+                tags=tags,
+            )
+            if cm is not None:
+                cm.__enter__()
+                self._arize_attrs_cm = cm
+        except Exception as e:
+            logger.warning("arize_run_attributes_error", error=str(e), error_type=type(e).__name__)
+
+    def _exit_arize_attributes(self) -> None:
+        cm, self._arize_attrs_cm = self._arize_attrs_cm, None
+        if cm is not None:
+            try:
+                cm.__exit__(None, None, None)
+            except Exception as e:  # a context reset from another task, etc.
+                logger.debug("arize_run_attributes_exit_error", error=str(e))
+
     async def on_user_message_callback(
         self,
         *,
@@ -330,6 +400,8 @@ class LangfusePlugin(BasePlugin):
         user_message: types.Content,
     ) -> Optional[types.Content]:
         """Log user message and create trace."""
+        if self._arize_chosen:
+            self._enter_arize_attributes(invocation_context)
         if not self.enabled or not self.client:
             return None
 
@@ -337,29 +409,7 @@ class LangfusePlugin(BasePlugin):
             agent_name = self._resolve_root_name(invocation_context)
             user_id = invocation_context.user_id
             session_id = invocation_context.session.id if invocation_context.session else None
-
-            # Prompt identity on every production trace, so traces can be
-            # filtered/compared by prompt in Langfuse. The hash distinguishes an
-            # in-place vN.json edit from the published vN (MYS-462); prompts
-            # stay in git, this only labels which set produced the trace.
-            # work_kind (ai-private#67) splits film/series traces from books;
-            # a screen trace also names the overlay that shaped its prompts.
-            metadata = {
-                "prompt_version": self._prompt_version,
-                "prompt_hash": self._prompt_hash,
-                "work_kind": self._work_kind,
-            }
-            if self._screen_prompt_hash is not None:
-                metadata["screen_prompt_hash"] = self._screen_prompt_hash
-            # An MCP-started job (storyland-services#266) is also tagged by
-            # source, tool and client so Langfuse can filter and cost it per
-            # tool; a website job has no source and adds nothing here.
-            source = self._request_source(invocation_context)
-            if source:
-                metadata.update(source.langfuse_metadata())
-            tags = [f"work_kind:{self._work_kind}"]
-            if source:
-                tags.extend(source.langfuse_tags())
+            metadata, tags = self._run_labels(invocation_context)
             self._propagation_cm = propagate_attributes(
                 user_id=user_id,
                 session_id=session_id,
@@ -817,6 +867,7 @@ class LangfusePlugin(BasePlugin):
         self, *, invocation_context: InvocationContext
     ) -> None:
         """Finalize trace when invocation completes."""
+        self._exit_arize_attributes()
         if not self.enabled or not self.client or not self._current_trace:
             return
 
@@ -865,6 +916,7 @@ class LangfusePlugin(BasePlugin):
         on_user_message_callback overwrote both. Records the error TYPE only:
         exception messages can carry user text.
         """
+        self._exit_arize_attributes()
         if not self.enabled or not self.client or not self._current_trace:
             return
 
