@@ -196,6 +196,8 @@ class LangfuseEvalPipeline:
           ``run_screen_eval.py``; the expectations ride in ``expected_output``.
         - book recommendation: ``{book_title, author, destinations, themes}``
           — the trip state ``run_book_recommendation_eval.py`` seeds.
+        - journey rewrite: ``{itinerary, travel_note, title, creator, kind}``
+          — the saved journey ``run_journey_rewrite_eval.py`` sends to the rewrite.
         - itinerary (book→place) AND expansion: ``{book_title, author}``.
           Expansion deliberately shares the itinerary input shape — the
           disambiguator is the dataset-level ``flow`` field, never the input.
@@ -217,6 +219,15 @@ class LangfuseEvalPipeline:
                 'lat': case.get('lat'),
                 'lng': case.get('lng'),
                 'radius_km': case.get('radius_km', 80),
+            }
+        if 'itinerary' in case:
+            # journey-rewrite path: the saved journey and its work, as run_journey_rewrite_eval.py sends them.
+            return {
+                'itinerary': case['itinerary'],
+                'travel_note': case.get('travel_note') or '',
+                'title': case.get('title', ''),
+                'creator': case.get('creator', ''),
+                'kind': case.get('kind', 'book'),
             }
         if 'destinations' in case:
             return {

@@ -132,6 +132,27 @@ def test_extract_input_book_recommendation_shape():
     }
 
 
+def test_extract_input_journey_rewrite_keeps_the_saved_journey():
+    # Codex P2 on ai#373: with no rewrite branch the synced input was {"book_title": "", "author": ""},
+    # dropping the saved itinerary, the note, the title, the creator and the kind.
+    evalset = json.loads((Path(__file__).resolve().parents[2] / "evaluation" / "journey_rewrite_v1.evalset.json").read_text())
+    case = evalset["eval_cases"][0]
+    assert LangfuseEvalPipeline._extract_input_from_case(case) == {
+        "itinerary": case["itinerary"],
+        "travel_note": case["travel_note"],
+        "title": case["title"],
+        "creator": case["creator"],
+        "kind": case["kind"],
+    }
+
+
+def test_extract_input_journey_rewrite_without_a_note():
+    case = {"eval_id": "x", "itinerary": {"headline": "H"}, "title": "T", "creator": "C", "kind": "film"}
+    assert LangfuseEvalPipeline._extract_input_from_case(case) == {
+        "itinerary": {"headline": "H"}, "travel_note": "", "title": "T", "creator": "C", "kind": "film",
+    }
+
+
 def test_registry_lists_every_committed_evalset_with_its_flow():
     """evaluation/langfuse_datasets.json names every evalset and its flow, so a
     single-file --create-datasets run that rewrote it to one entry is caught."""
