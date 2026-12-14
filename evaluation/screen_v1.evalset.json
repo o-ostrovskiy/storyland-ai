@@ -130,6 +130,7 @@
       "expected_output": {
         "expect": "found",
         "story_locations": [
+          "New York",
           "Rome",
           "Venice",
           "Sanremo",
@@ -167,7 +168,7 @@
           }
         ]
       },
-      "notes": "Mongibello is invented: Ischia and Procida stood in for it, so they are filmed_here only. Rome and Venice are real settings."
+      "notes": "Mongibello is invented: Ischia and Procida stood in for it, so they are filmed_here only. Rome and Venice are real settings. The story opens in New York, where Herbert Greenleaf hires Tom."
     },
     {
       "eval_id": "screen_mamma_mia",
@@ -389,7 +390,10 @@
         "expect": "found",
         "story_locations": [
           "New York",
-          "Long Island"
+          "Long Island",
+          "Queens",
+          "Flushing",
+          "Louisville"
         ],
         "filming_locations": [
           "Sydney",
@@ -411,7 +415,7 @@
           }
         ]
       },
-      "notes": "ai-private#141: set on Long Island and in New York City, shot in Sydney. Prod on 2026-12-13 gave four Sydney days and one New York stop (the Plaza) with no Long Island. A good journey has the story's own places (the Plaza, Long Island's North Shore, the Valley of Ashes model in Queens) next to the Sydney filming spots."
+      "notes": "ai-private#141: set on Long Island and in New York City, shot in Sydney. Prod on 2026-12-13 gave four Sydney days and one New York stop (the Plaza) with no Long Island. A good journey has the story's own places (the Plaza, Long Island's North Shore, the Valley of Ashes model in Queens) next to the Sydney filming spots. Queens (the Valley of Ashes) and Louisville (Daisy's youth) are story places too."
     },
     {
       "eval_id": "screen_brokeback_mountain",

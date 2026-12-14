@@ -4,6 +4,31 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## screen_v5, and a text check for story-only stops — 2026-12-14 (ai-private#143, Star Wars coverage)
+
+**Why:** two findings after `screen_v4` shipped.
+- (#143) On staging, The Great Gatsby (2013) had a "story happens here" stop at Sands Point Preserve whose text said "The film used these spaces to show the lifestyle of the old-money characters". The film was shot in Sydney. The place is a true story place; only the sentence was false.
+- Prod's Star Wars (1977) journey had no Death Valley. Three fresh local runs all found Death Valley in the research, but one of them grouped it into a "California" region whose only city was Van Nuys, so it disappeared. Prod kept serving one cached discovery, so it stayed missing until the prompt hash changed.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/screen_v5.json` `trip_composer` (Step 6) | A `set_here` stop with no `filming_scene` says which scene of the story happens there and never says that the film used, shot, filmed or showed the place. |
+| `region_analyzer` (append) | Every place in the research's `filming_locations` and `story_locations` is a city of one region; a national park, desert or salt flat is a city of its own; a listed place is never swapped for a nearby town that the research does not name, nor left out because its region would have one city. |
+| `core/journey_rewrite.py` | `FILMED_CLAIM`: on a film's `set_here` stop with no `filming_scene`, wording such as "the film used", "was filmed", "used as the location for" or "stood in for" is a text problem. It sends the journey to the existing text-only rewrite (same stops), and the rewrite prompt says not to keep that claim. It is separate from `_FILMING_TEXT` in `screen_claims.py` on purpose: that guard demotes the stop to `filmed_here`, which then drops it for having no scene. "Was shot" is not matched, because "Gatsby was shot in his pool" is the story. |
+| `evaluation/screen_v1.evalset.json` | Story places added where the story really goes: Queens and Louisville for Gatsby, New York for Ripley. |
+
+`SCREEN_PROMPT_VERSION = "screen_v5"`; the film discovery cache re-keys on its own.
+
+### Live checks (2026-12-14, `gemini-3.1-flash-lite`, cache off)
+| | result |
+|---|---|
+| Star Wars (1977), 3 runs | Death Valley in every run (before: missing on prod, swapped for Van Nuys in 1 of 3 local runs); Tikal in 2 of 3; `place_coverage` 1.0, 1.0, 0.5 |
+| Gatsby (2013), 3 runs | Sands Point reads "likely served as the model for East Egg where Daisy and Tom Buchanan reside"; no filming wording on a story-only stop |
+| Full set, 1 run | 9 of 17 pass; `claim_precision` 0.94, `place_coverage` 1.0, `no_other_work_places` 1.0. BLOCKED on `book_pairing_honesty`: "xyzzy the movie" (not a real title) got three planetariums, and Brokeback had one false `set_here` (a Star Trek museum in Vulcan, Alberta). Neither came back in 3 more runs each on `screen_v5`, nor in 3 runs each on `screen_v4`. Ripley and Gatsby failed on evalset gaps, fixed above. |
+
+---
+
 ## screen_v4 — 2026-12-13 (ai-private#141: a film's story places, and no places from other films)
 
 **Why:** Olga, 2026-12-13: a film journey mostly shows where the film was shot, but a film is like a book, and its story happens in real places that are often not where it was filmed. On prod, *The Great Gatsby* (2013) came back as four Sydney days plus one New York stop with no Long Island, and *Brokeback Mountain* as five Alberta days plus one Wyoming town. *Star Wars* (1977) showed two Tunisian towns, Death Valley, and the Royal Palace of Caserta, which was used for Episodes I and II, not for this film. The claims were right; the searches were lopsided. Three of the city researcher's four queries and all of the landmark researcher's asked where the film was shot.

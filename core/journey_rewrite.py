@@ -97,6 +97,21 @@ IMPERATIVE = re.compile(
 #: the stops state plainly (Cowan Bridge for Lowood) is left alone.
 MODEL_CLAIM = re.compile(r"\b(?:served as|serves as|was|were|is|are)\s+(?:the|a)\s+(?:\w+\s+)?(?:model|inspiration)\b", re.IGNORECASE)
 ATTRIBUTED = re.compile(r"\b(?:readers|often|said|believed|thought|named|likely|may|might|according)\b", re.IGNORECASE)
+#: ai-private#143: a film's "story happens here" stop whose text says the film
+#: was shot there ("The film used these spaces…" at Sands Point, while The
+#: Great Gatsby 2013 was shot in Sydney). Deliberately not ``_FILMING_TEXT`` in
+#: core/guardrails/screen_claims.py: that one DEMOTES the stop to filmed_here,
+#: which then drops it for having no scene, and the story place is lost. Here
+#: the stop stays and only its text is rewritten.
+FILMED_CLAIM = re.compile(
+    r"\b(?:the\s+)?(?:film|movie|production|filmmakers?|crew|director)\s+(?:used|uses|shot|filmed|showed|shows|recreated|captured)\b"
+    r"|\b(?:location|locations|set|spaces?)\s+used\s+(?:for|as|to)\b"
+    r"|\bused\s+(?:as|for)\s+(?:the\s+|a\s+)?(?:filming\s+)?(?:location|set|backdrop|stand-?in)\b"
+    r"|\b(?:was|were)\s+filmed\b"  # not "shot": "Gatsby was shot in his pool" is the story
+    r"|\bfilming\s+location\b"
+    r"|\b(?:stood|stands)\s+in\s+for\b",
+    re.IGNORECASE,
+)
 _YEAR = re.compile(r"\b(1[0-9]{3}|20[0-9]{2})\b")
 
 
@@ -213,6 +228,9 @@ def build_prompt(
         "- summary_text is made of statements about the story, never commands to the reader (not \"Follow…\", "
         "\"See…\", \"Visit…\").\n"
         "- Keep every fact the old text states about a place; add no fact you are not sure of.\n"
+        "- A stop whose screen_claim is \"set_here\" and whose filming_scene is empty is a place where the story "
+        "happens, not where the film was shot: never say the film used, shot, filmed or showed it, even if the old "
+        "text did. Say which scene of the story happens there.\n"
         + (
             "- The old text below uses these banned words; none of them may appear in your answer, in any "
             f"field: {', '.join(repr(p) for p in avoid)}.\n"
@@ -286,6 +304,12 @@ def _linked(stop: dict) -> bool:
     return isinstance(stop.get("grounding_source"), str) and stop["grounding_source"].strip().lower().startswith("http")
 
 
+def _story_only(stop: dict) -> bool:
+    """A film's "story happens here" stop with no filmed scene (ai-private#143)."""
+    scene = stop.get("filming_scene")
+    return stop.get("screen_claim") == "set_here" and not (isinstance(scene, str) and scene.strip())
+
+
 def clear_vague_sources(itinerary: dict) -> None:
     """Drop a source line that cites nothing a reader can find (QA 168); a
     chapter reference or a link stays."""
@@ -345,6 +369,20 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
                 f"stock opening: {hit.group(0).strip(' .!?:;')!r} in {where}; "
                 "rewrite that sentence about the story and its places"
             )
+    for city in itinerary.get("cities") or []:
+        for stop in city.get("stops") or [] if isinstance(city, dict) else []:
+            if not isinstance(stop, dict) or not _story_only(stop):
+                continue
+            for field, text in stop.items():
+                if field in _NOT_PROSE or field == "filming_scene" or not isinstance(text, str):
+                    continue
+                claim = FILMED_CLAIM.search(text)
+                if claim:
+                    raise RewriteError(
+                        f"filming claim: {claim.group(0)!r} in the {field} of {stop.get('name')!r}, a place where "
+                        "the story happens but nothing was filmed; say what happens there in the story, not how the "
+                        "film used it"
+                    )
     for city in itinerary.get("cities") or []:
         for stop in city.get("stops") or [] if isinstance(city, dict) else []:
             if not isinstance(stop, dict) or _linked(stop):

@@ -85,7 +85,7 @@ def test_the_block_asks_for_apostrophes_and_the_word_journey():
 
 
 def test_films_get_the_current_composer_rules():
-    assert SCREEN_PROMPT_VERSION in ("screen_v3", "screen_v4")
+    assert SCREEN_PROMPT_VERSION in ("screen_v3", "screen_v4", "screen_v5")
     for kind in ("film", "series"):
         composer = for_kind(kind).trip_composer
         assert "use defaults: moderate budget" not in composer

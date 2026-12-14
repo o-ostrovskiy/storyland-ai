@@ -255,7 +255,7 @@ class TestScreenPromptV2:
     def test_the_overlay_is_screen_v2_or_later(self):
         # screen_v3 (2026-12-09) keeps screen_v2's Step 6 rules and stops
         # replacing the composer (test_screen_prompts.py).
-        assert SCREEN_PROMPT_VERSION in ("screen_v2", "screen_v3", "screen_v4")
+        assert SCREEN_PROMPT_VERSION in ("screen_v2", "screen_v3", "screen_v4", "screen_v5")
         assert work_prompts._SCREEN_OVERLAY.name == f"{SCREEN_PROMPT_VERSION}.json"
 
     def test_the_composer_is_told_never_to_leave_the_claim_empty(self):
