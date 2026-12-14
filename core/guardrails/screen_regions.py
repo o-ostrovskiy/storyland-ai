@@ -18,7 +18,15 @@ A region is kept when one of its cities, its ``primary_locality`` or its
 ``admin_area`` appears, as whole words, in an evidence entry ("Dubrovnik" in
 "Dubrovnik Old Town, Croatia"), or an entry's leading place appears in one of
 them ("New York" in "New York City"). A bare country entry ("Norway") keeps a
-region in that country: the sources said no more than that. When there is no
+region in that country: the sources said no more than that. A region is also
+kept when its own ``highlights`` text names an evidence entry's leading place
+of two or more words (ai-private#143 follow-up, Star Wars 1977 on prod: the
+research listed "Desolation Canyon, United States" and "Elstree Studios, United
+Kingdom", the regions were "Death Valley National Park, USA" and "Borehamwood,
+England", and both regions were dropped although their highlights named those
+very places). One-word heads do not count there, so a biography region's text
+that happens to name a city of the work ("grew up near Oslo") is not enough.
+When there is no
 evidence at all, every region goes and discovery returns its usual empty
 outcome (``NoRegions``) rather than places that are not the work's.
 
@@ -86,6 +94,7 @@ def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
     if not isinstance(region, dict):
         return False
     places, countries, country_codes = _region_terms(region)
+    described = _tokens(region.get("highlights"))
     for entry in evidence:
         parts = [_tokens(part) for part in entry.split(",")]
         parts = [p for p in parts if p]
@@ -94,6 +103,8 @@ def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
         whole = _tokens(entry)
         head = parts[0]
         if any(_contains(whole, term) or _contains(term, head) for term in places):
+            return True
+        if len(head) >= 2 and _contains(described, head):
             return True
         if len(parts) == 1 and (
             any(head == country for country in countries)

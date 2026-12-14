@@ -4,6 +4,14 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## Region evidence reads the region's highlights; screen_v5 description amended — 2026-12-14 (no version bump)
+
+**Why:** after `screen_v5` shipped, prod's Star Wars (1977) still showed only Tunisia and Tikal. The Langfuse trace (`8509953d…`) shows that the region analyzer returned four regions, including "Death Valley, USA" and "Hertfordshire, England". `keep_evidenced_screen_regions` then dropped those two: the research had written Death Valley as its spots ("Stovepipe Wells", "Artists Palette", "Desolation Canyon, United States") and the studio as "Elstree Studios, United Kingdom", so no region city or admin area matched an evidence entry. That two-region answer was then cached.
+
+`core/guardrails/screen_regions.region_has_evidence` also keeps a region whose own `highlights` name an evidence entry's leading place of two or more words ("Desolation Canyon", "Elstree Studios"). One-word heads do not count there, so a biography region that mentions a nearby city of the work still goes. The `screen_v5.json` description gained one sentence and no instruction changed: the edit changes `screen_prompt_hash`, so film discoveries cached before this fix are re-run.
+
+---
+
 ## screen_v5, and a text check for story-only stops — 2026-12-14 (ai-private#143, Star Wars coverage)
 
 **Why:** two findings after `screen_v4` shipped.
