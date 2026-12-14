@@ -3,10 +3,20 @@ Prompt builders for workflow phases.
 
 Extracted from api/streaming.py to eliminate duplication across
 delivery mechanisms (API, CLI, Streamlit).
+
+The words are the prompt version's ``messages`` (agents/prompts/vN.json, from
+v13; see ``agents.prompts.prompt_text``), so a change to a user message is a
+prompt-version change. Only the assembly (which parts, in which order, with
+which values) lives here.
 """
 
 import json
 from typing import List
+
+from agents.prompts import prompt_message as _message
+
+#: What the expansion researcher is told when the journey has no places yet.
+NO_EXISTING_PLACES = _message("expansion_no_existing_places")
 
 
 def build_discovery_prompt(
@@ -34,39 +44,19 @@ def build_discovery_prompt(
     ``taste_context`` leaves the prompt byte-identical to a no-taste
     request.
     """
-    prompt = (
-        f'Discover travel locations for "{book_title}" by {author}.\n\n'
-        f"Find cities, landmarks, and author-related sites, "
-        f"then group them into practical travel regions."
-    )
+    prompt = _message("discovery").format(book_title=book_title, author=author)
     if vibe:
-        prompt += (
-            f"\n\nThe reader has chosen a \"{vibe}\" mood. Among places that are "
-            f"genuinely and verifiably connected to the book, prefer those whose "
-            f"atmosphere best fits a {vibe} feeling, and name that {vibe} "
-            f"atmosphere in each place's connection note. Do NOT include or "
-            f"invent any place that is not truly tied to the book just to match "
-            f"the mood — factual grounding always wins over vibe."
-        )
+        prompt += _message("discovery_vibe").format(vibe=vibe)
     if taste_context:
         titles = [t for t in (taste_context.get("titles") or []) if t]
         moods = [m for m in (taste_context.get("moods") or []) if m]
         descriptors = []
         if titles:
-            descriptors.append("books such as " + ", ".join(titles))
+            descriptors.append(_message("discovery_taste_books").format(titles=", ".join(titles)))
         if moods:
-            descriptors.append("moods like " + ", ".join(moods))
+            descriptors.append(_message("discovery_taste_moods").format(moods=", ".join(moods)))
         if descriptors:
-            taste_desc = "; ".join(descriptors)
-            prompt += (
-                f"\n\nThe reader's own reading history leans toward {taste_desc}. "
-                f"Among places that are genuinely and verifiably connected to the "
-                f"book, prefer those whose atmosphere resonates with that taste, and "
-                f"you may name that resonance in the place's connection note. Do NOT "
-                f"include or invent any place that is not truly tied to the book just "
-                f"to match the reader's taste — factual grounding always wins over "
-                f"taste."
-            )
+            prompt += _message("discovery_taste").format(taste_desc="; ".join(descriptors))
     return prompt
 
 
@@ -95,16 +85,12 @@ def build_composition_prompt(
     researcher turn.
     """
     sections = [
-        f'Create a travel itinerary for "{book_title}" by {author}.\n',
-        (
-            "Use ONLY the cities from the selected region(s): "
-            f"{json.dumps(selected_regions)}\n"
-        ),
+        _message("composition_header").format(book_title=book_title, author=author),
+        _message("composition_regions").format(regions_json=json.dumps(selected_regions)),
     ]
     if book_context:
         sections.append(
-            "Book context (setting, time period, themes) from research:\n"
-            f"{json.dumps(book_context)}\n"
+            _message("composition_book_context").format(book_context_json=json.dumps(book_context))
         )
     grounded = {
         "cities": city_discovery,
@@ -118,33 +104,8 @@ def build_composition_prompt(
     # not let readers set it. Bring it back here when that changes.
     del preferences
     if grounded:
-        sections.append(
-            "Researched places from web search — prefer these real places "
-            "(within the selected regions) when composing stops, and label "
-            "match_type/grounding_source from this evidence. A "
-            "grounding_source names where the fact comes from, in words a "
-            "reader can check: a chapter or passage, the author's letters or "
-            "notebooks, a museum's or a tour's own site, a named article. "
-            "Never write \"discovery research\", \"the research\" or "
-            "\"research notes\" (readers never see our research), and do not "
-            "repeat the stop's reason in it. A visitor centre, museum or tour "
-            "about the author is \"historical\", never \"literal\":"
-            " the book does not name it. "
-            "A stop is a specific place a visitor can go to inside its town "
-            "(a house, a square, a harbour, a church, a museum), never the town "
-            "itself: when the book's place is a whole town, pick the spot "
-            "there that its scene names.\n"
-            f"{json.dumps(grounded)}\n"
-        )
-    sections.append(
-        "Create an itinerary for the selected region(s).\n"
-        "Include ALL cities from the selected regions in your itinerary. A "
-        "suburb, district or neighbourhood of a bigger city in the list (Manly, "
-        "Bronte and Parramatta are parts of Sydney; Montmartre is part of Paris) "
-        "is not a city of its own: put its stops under that bigger city and give "
-        "the city enough days for all of them, with several stops a day. A town "
-        "that is its own place (Fowey, not a part of any bigger city) stays a city."
-    )
+        sections.append(_message("composition_grounded").format(grounded_json=json.dumps(grounded)))
+    sections.append(_message("composition_footer"))
     return "\n".join(sections)
 
 
@@ -166,12 +127,25 @@ def build_local_atmosphere_prompt(
     prompt. See ``build_composition_prompt``.
     """
     del preferences
-    return (
-        f'The reader cannot travel to the actual setting of "{book_title}" by '
-        f'{author}. Build an atmospheric local outing instead.\n\n'
-        f"User location: {location_label}\n"
-        f"Search radius: ~{radius_km} km from that location (≈ 1 hour drive).\n\n"
-        f"Find real places near the user whose mood, era, and sensory feel "
-        f"evoke the book. Group them into 1-3 nearby towns and return a "
-        f"TripItinerary."
+    return _message("local_atmosphere").format(
+        book_title=book_title, author=author, location_label=location_label, radius_km=radius_km
     )
+
+
+def build_expansion_prompt(book_title: str, author: str, parent_city: str, action_prompt: str) -> str:
+    """The user message of the expansion flow (a suggestion chip's action)."""
+    return _message("expansion").format(
+        book_title=book_title, author=author, parent_city=parent_city, action_prompt=action_prompt
+    )
+
+
+def build_book_recommendation_prompt(book_title: str, author: str, destinations: str) -> str:
+    """The user message of the "find books like this" flow."""
+    return _message("book_recommendation").format(
+        book_title=book_title, author=author, destinations=destinations
+    )
+
+
+def build_place_to_book_prompt(place: str) -> str:
+    """The user message of the place→book flow."""
+    return _message("place_to_book").format(place=place)

@@ -1,0 +1,7 @@
+{
+  "version": "criteria_coverage_v1",
+  "description": "The book-specific criteria coverage judge (llm_scorer.py score_criteria_coverage), used by run_scheduled_eval.py. v1 is the text as the code held it until 2026-12-13, moved with no change.",
+  "rubric": "Score 1-5 where:\n5 = Every listed criterion clearly satisfied\n4 = Most criteria satisfied, minor gaps\n3 = Roughly half the criteria satisfied\n2 = Few criteria satisfied\n1 = The listed criteria are essentially unmet",
+  "criterion_line": "- ({key}) {text}",
+  "prompt": "How fully does this travel itinerary for \"{book_title}\" by {author} satisfy the following book-specific criteria?\n\nThis is a COMPLIANCE check against the listed criteria only — do not judge overall quality, style, or anything not listed.\n\n**CRITERIA**:\n{criteria_lines}\n\n{rubric}\n\n**GENERATED ITINERARY**:\n{itinerary_json}\n\n---\n\nRespond with ONLY a valid JSON object (no markdown, no explanation):\n{{\n  \"criteria_coverage\": <integer 1-5>\n}}\n"
+}

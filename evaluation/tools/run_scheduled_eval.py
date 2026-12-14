@@ -42,6 +42,10 @@ import uuid
 
 # LLM-as-judge scorer (Issue #96)
 from evaluation.tools.llm_scorer import score_itinerary, score_criteria_coverage
+from evaluation.tools.judge_prompts import judge_prompt_versions
+
+#: The judges this runner calls; their prompt versions go into every run's metadata and results.
+JUDGES_USED = ("itinerary_quality", "criteria_coverage")
 from evaluation.tools.experiment_run import link_experiment_item
 from evaluation.tools.invented_reason import aggregate_invented_reasons, summarize_invented_reasons
 
@@ -62,6 +66,7 @@ DEDICATED_RUNNERS = {
     "screen": "evaluation/tools/run_screen_eval.py",
     "place_recall": "evaluation/tools/run_place_recall_eval.py",
     "book_recommendation": "evaluation/tools/run_book_recommendation_eval.py",
+    "journey_rewrite": "evaluation/tools/run_journey_rewrite_eval.py",
 }
 
 
@@ -748,6 +753,7 @@ async def run_evaluation_on_dataset(
         "evaluation_type": "scheduled",
         "max_cases": max_cases,
         "prompt_version": prompt_version,
+        "judge_prompt_versions": judge_prompt_versions(JUDGES_USED),
     }
 
     for item in items_to_evaluate:
@@ -1614,6 +1620,7 @@ async def run_all_evaluations(
     with open(output_file, 'w') as f:
         json.dump({
             'timestamp': datetime.now().isoformat(),
+            'judge_prompt_versions': judge_prompt_versions(JUDGES_USED),
             'results': results,
             'human_spot_check': human_spot_check,
         }, f, indent=2)

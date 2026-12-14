@@ -99,6 +99,9 @@ from .prompts import (
     build_discovery_prompt,
     build_composition_prompt,
     build_local_atmosphere_prompt,
+    build_expansion_prompt,
+    build_book_recommendation_prompt,
+    NO_EXISTING_PLACES,
 )
 from .cache import TTLCache, build_compose_cache, build_discovery_cache
 from .cache_version import compute_cache_version, compute_compose_cache_version
@@ -2065,7 +2068,7 @@ class WorkflowExecutor:
                     if stop_name:
                         existing_names.append(f"{stop_name} ({city_name})")
 
-            existing_places = "\n".join(existing_names) if existing_names else "(none)"
+            existing_places = "\n".join(existing_names) if existing_names else NO_EXISTING_PLACES
 
             # Determine target city: scan the TRUSTED action_prompt for a known
             # city name, fall back to the first city so single-city itineraries
@@ -2096,10 +2099,7 @@ class WorkflowExecutor:
             )
             runner = self._build_runner(expansion_wf, langfuse_plugin)
 
-            prompt = (
-                f"Expand the itinerary for {book_title} by {author}. "
-                f"Find new places in {parent_city} matching: {trusted_action_prompt}"
-            )
+            prompt = build_expansion_prompt(book_title, author, parent_city, trusted_action_prompt)
             message = types.Content(
                 role="user", parts=[types.Part(text=prompt)]
             )
@@ -2457,10 +2457,7 @@ class WorkflowExecutor:
             )
             runner = self._build_runner(book_rec_wf, langfuse_plugin)
 
-            prompt = (
-                f"Recommend 5 books for a reader who loved {book_title} by {author} "
-                f"and is travelling to {destinations}."
-            )
+            prompt = build_book_recommendation_prompt(book_title, author, destinations)
             message = types.Content(
                 role="user", parts=[types.Part(text=prompt)]
             )

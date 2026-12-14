@@ -85,7 +85,16 @@ from pathlib import Path
 # plain-verb rule on the headline and summary_text). The
 # discovery cache flips on its own (this source and v12.json are fingerprinted);
 # the place2book key moves to place2book:v2:v12:….
-CURRENT_PROMPT_VERSION = "v12"
+# v13 (2026-12-13, "every prompt we use must be versioned"): v12 with no change
+# to any text a model sees. The fixed text that lived in code (book identity and
+# book facts headers, SAME_TITLE_RULE, the book-context reference and search
+# hints, JOURNEY_CLARITY_BLOCK, the tone guardrail, every flow's user message
+# and the Wikidata records note) moved into v13.json's "blocks" and "messages"
+# (see prompt_text()). Every rendered prompt is byte-identical to v12
+# (tests/unit/test_prompt_renders_unchanged.py), but the content hash and this
+# source changed, so the discovery and compose caches refill once, and the
+# place2book key moves to place2book:v2:v13:….
+CURRENT_PROMPT_VERSION = "v13"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -114,15 +123,48 @@ class AgentPrompts:
     place_to_book_formatter: str  # template with {place}
 
 
+_LEGACY_SHARED = "legacy_shared"
+_shared_cache: dict[str, dict] = {}
+
+
+def prompt_text(version: str = CURRENT_PROMPT_VERSION) -> dict:
+    """The fixed text a prompt version sends besides its agent instructions.
+
+    ``{"blocks": {...}, "messages": {...}}``: ``blocks`` are the pieces added to
+    agent instructions (book identity and book facts headers, the same-title
+    rule, the book-context reference and search hints, the clarity block, the
+    tone guardrail); ``messages`` are the user messages each flow sends and the
+    Wikidata records note. From v13 the version file carries them itself, so a
+    change to any of them is a new prompt version and moves the content hash
+    (and so the cache) like any other prompt edit. v2-v12 have none of their
+    own and read ``legacy_shared.json``, the text frozen as the code held it
+    when it moved out (2026-12-13), so a pinned old version renders as before.
+    """
+    if version not in _shared_cache:
+        path = _PROMPTS_DIR / f"{version}.json"
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if "blocks" not in data:
+            data = json.loads((_PROMPTS_DIR / f"{_LEGACY_SHARED}.json").read_text(encoding="utf-8"))
+        _shared_cache[version] = {"blocks": data["blocks"], "messages": data["messages"]}
+    return _shared_cache[version]
+
+
+def prompt_block(name: str, version: str = CURRENT_PROMPT_VERSION) -> str:
+    """One fixed instruction piece of ``version`` (see ``prompt_text``)."""
+    return prompt_text(version)["blocks"][name]
+
+
+def prompt_message(name: str, version: str = CURRENT_PROMPT_VERSION) -> str:
+    """One fixed user-message template of ``version`` (see ``prompt_text``)."""
+    return prompt_text(version)["messages"][name]
+
+
 #: storyland-ai-private#12: two works can share a title (Jerri Holan's
 #: "Norwegian Wood", on Norwegian wooden architecture, and Murakami's novel).
 #: The title AND the author name the work; this line says so in every
-#: discovery agent that can name or keep a place.
-SAME_TITLE_RULE = (
-    "The title and the author together name this work. Another work may share "
-    "this title: use only places tied to this title by this author, and leave "
-    "out any place that belongs to a different work with the same title."
-)
+#: discovery agent that can name or keep a place. Text: the version file's
+#: ``blocks.same_title_rule``.
+SAME_TITLE_RULE = prompt_block("same_title_rule")
 
 
 def book_identity_block(book_title: str, author: str) -> str:
@@ -136,18 +178,13 @@ def book_identity_block(book_title: str, author: str) -> str:
     back as Tokyo. ``tests/unit/test_book_identity_reaches_every_agent.py``
     fails if any agent in the discovery graph lacks the title or the author.
 
-    In THIS module for the same reason as ``book_facts_block``: the cache
-    version fingerprints ``agents.prompts``, so editing this text flips the
-    discovery namespace and old region sets are never replayed.
+    The text is ``blocks.book_identity`` of the current prompt version, so
+    editing it is a prompt-version change and flips the discovery namespace;
+    old region sets are never replayed.
     """
-    return "\n".join(
-        [
-            "BOOK IDENTITY (explicit — the conversation may not contain it):",
-            f'Title: "{book_title}"',
-            f"Author: {author}",
-            SAME_TITLE_RULE,
-        ]
-    ) + "\n\n"
+    return prompt_block("book_identity").format(
+        book_title=book_title, author=author, same_title_rule=prompt_block("same_title_rule")
+    )
 
 
 def book_facts_block(
@@ -165,27 +202,24 @@ def book_facts_block(
     vibe/taste biasing that ride the discovery user prompt. On 1.x templates
     they saw all of it implicitly. This block restores those facts explicitly.
 
-    Lives in THIS module deliberately: core/cache_version.py fingerprints
-    ``agents.prompts`` source, so any edit here flips the discovery cache
-    namespace. Baking the block in the factory modules instead would change
-    effective instructions WITHOUT invalidating cached discovery results —
-    the MYS-222/MYS-462 class of error.
+    The text is ``blocks.book_facts*`` of the current prompt version (content
+    hashed into the cache version, MYS-222/MYS-462); only the choice of lines
+    lives here.
     """
     lines = [
-        "BOOK FACTS (explicit — the conversation may not contain them):",
-        f'Title: "{book_title}"',
-        f"Author: {author}",
-        SAME_TITLE_RULE,
+        prompt_block("book_facts").format(
+            book_title=book_title, author=author, same_title_rule=prompt_block("same_title_rule")
+        )
     ]
     if vibe:
-        lines.append(f"Reader's requested vibe: {vibe}")
+        lines.append(prompt_block("book_facts_vibe").format(vibe=vibe))
     if taste_context:
         titles = ", ".join(taste_context.get("titles") or [])
         moods = ", ".join(taste_context.get("moods") or [])
         if titles:
-            lines.append(f"Reader also loved: {titles}")
+            lines.append(prompt_block("book_facts_loved").format(titles=titles))
         if moods:
-            lines.append(f"Reader's preferred moods: {moods}")
+            lines.append(prompt_block("book_facts_moods").format(moods=moods))
     return "\n".join(lines) + "\n\n"
 
 
@@ -251,7 +285,7 @@ def load_prompts(version: str = CURRENT_PROMPT_VERSION) -> AgentPrompts:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         agents_data = _inject_clarity_rules(
-            _inject_tone_guardrail(data["agents"]), version=version
+            _inject_tone_guardrail(data["agents"], version=version), version=version
         )
         _cache[version] = AgentPrompts(**agents_data)
     return _cache[version]
@@ -283,114 +317,21 @@ _CONNECTION_AGENTS = (
 # some "why this place is connected" lines hard to follow: packed noun strings,
 # unclear "it"/"this", the link to the book implied rather than stated. Adapted
 # from ksoomro's "write for human understanding" rules (TLDR community thread,
-# distilled from arXiv 2610.29162) for a literary-travel reader.
-#
-# Lives in THIS module, not core/guardrails, on purpose: core/cache_version.py
-# fingerprints agents.prompts source, so editing this text flushes cached
-# discovery results instead of serving old wording (the MYS-462 class of error).
-# No braces in the text: several instructions are str.format templates.
-READER_CLARITY_RULES = (
-    "\n\n## WRITE FOR THE READER'S UNDERSTANDING (explanation text)\n"
-    "Every reader-facing sentence you write (connection, relevance, reason, "
-    "why it fits, overview, summary, description) must be understood on one "
-    "read by a curious traveler who may not know the book well. A few extra "
-    "words are worth it when they make the link clearer.\n"
-    "- Say the link first and say it plainly: what happens in the book at this "
-    "place, who is there, or why the author wrote about it. Then, if there is "
-    "room, why it is worth seeing today.\n"
-    "- Name the actors. Use the character's, author's or book's name instead of "
-    "an unclear \"it\", \"this\" or \"they\".\n"
-    "- Keep the subject next to its verb. Split a sentence that carries more "
-    "than one idea instead of nesting clauses inside it.\n"
-    "- Unpack noun stacks (\"Victorian dockside smuggling-scene backdrop\") "
-    "into a phrase that shows the relationship (\"the docks where the smugglers "
-    "meet in chapter 3\"). Keep small connecting words such as \"that\", "
-    "\"where\" and \"because\".\n"
-    "- Prefer familiar, precise words over unusual word pairs, invented verbs "
-    "or places that \"whisper\" and \"breathe\". A metaphor is fine only when it "
-    "makes the point clearer.\n"
-    "- Explain a needed literary or historical term in a few words the first "
-    "time it appears.\n"
-    "- Keep every fact, qualification and hedge from the research (\"inspired "
-    "by\", \"likely\", \"the author never named it\"). Add nothing the research "
-    "does not support. If the link is loose, say so honestly rather than "
-    "dressing it up.\n"
-    "- Respect every length limit in these instructions (for example \"one "
-    "sentence\"), but never compress so far that the link becomes ambiguous.\n"
-    "- Plain prose inside text fields: no markdown, bullets or headings there. "
-    "American spelling.\n"
-    "Before returning, reread each explanation as that traveler: could they "
-    "tell, without rereading or guessing, how this place is tied to the book?"
-)
+# distilled from arXiv 2610.29162) for a literary-travel reader. v2-v11 append
+# it; its text is ``blocks.clarity_block_before_v12`` in legacy_shared.json.
+READER_CLARITY_RULES = prompt_text(_LEGACY_SHARED)["blocks"]["clarity_block_before_v12"]
 
 
 # Olga's "write for human understanding" rules (2026-11-22; her file
 # storyland_marketing/_common/voice/WRITE-FOR-UNDERSTANDING.md, "Codex block"),
 # adapted for a model that writes journey text, as the ONE block every
 # reader-facing writer gets from prompt v12 on (Olga, 2026-12-09). It supersedes
-# READER_CLARITY_RULES for v12+: older versions keep their old block, so a
-# pinned v11 eval run is byte-identical to before. Defined once here and
-# appended at load time, never copied into a JSON prompt by hand. Same module
-# and same no-braces rule as READER_CLARITY_RULES (cache fingerprint; several
-# instructions are str.format templates).
-JOURNEY_CLARITY_BLOCK = (
-    "\n\n## WRITE FOR HUMAN UNDERSTANDING (every text a reader sees)\n"
-    "These rules cover every reader-facing text you write: headline, title, "
-    "summary, overview, reason, book hook, tip, note, connection, relevance, "
-    "why it fits, highlights and travel notes. The reader is a curious traveler "
-    "who may not know the book well. They must follow each sentence on one "
-    "read, and a few extra words are worth it when they make the meaning "
-    "clearer.\n"
-    "- Plain text only. No markdown anywhere: no asterisks (* or **), no "
-    "underscores for emphasis, no # headings, no bullet characters inside a "
-    "text field. The app bolds names and highlight phrases itself, and any "
-    "star you write is printed on the page as a star.\n"
-    "- Put the main point first: what happens in the book at this place, who "
-    "is there, or why the author wrote about it. Then, if there is room, why it "
-    "is worth seeing today.\n"
-    "- Use short, familiar words that a reader could say aloud without "
-    "stumbling. Write \"follow\" or \"see\", not \"trace\"; \"rich\" or "
-    "\"grand\", not \"lavish\" or \"opulent\"; \"use\", not \"leverage\"; "
-    "\"start\", not \"embark\"; \"look at\", not \"delve into\"; \"famous\", "
-    "not \"iconic\"; \"neat\", not \"manicured\". At most one adjective "
-    "before a noun, and no alliteration or tongue-twisters in a headline.\n"
-    "- No stock travel phrases: never \"breathtaking\", \"stunning\", "
-    "\"nestled\", \"vibrant\", \"hidden gem\", \"iconic\", \"quintessential\", "
-    "\"tapestry\", \"storied\", \"evocative\", \"opulent\", \"lavish\", "
-    "\"rugged\", \"sun-drenched\", \"transformative\", \"pivotal\", \"a "
-    "must-see\", \"step back in time\", \"the world of\", \"immerse yourself\", "
-    "\"embark on\". Never use \"trace\", \"explore\", \"uncover\" or \"navigate\" "
-    "for what a traveler or a character does, and do not open a sentence with "
-    "\"Experience\", \"Discover\", \"Explore\" or \"Trace\". Say the specific "
-    "thing instead.\n"
-    "- Name the actors. Use the character's, author's or book's name instead of "
-    "an unclear \"it\", \"this\" or \"they\", and say who does what.\n"
-    "- Keep the subject next to its verb. Split a sentence that carries more "
-    "than one idea instead of nesting clauses inside it.\n"
-    "- Unpack noun stacks (\"Victorian dockside smuggling-scene backdrop\") "
-    "into a phrase that shows the relationship (\"the docks where the smugglers "
-    "meet in chapter 3\"). Keep small connecting words such as \"that\", "
-    "\"where\" and \"because\".\n"
-    "- No invented verbs and no strained personification: a place does not "
-    "\"whisper\", \"breathe\" or \"beckon\". A metaphor is fine only when it "
-    "makes the point clearer.\n"
-    "- Explain a needed literary or historical term in a few words the first "
-    "time it appears.\n"
-    "- Keep every fact, name, qualification and hedge from the research "
-    "(\"inspired by\", \"likely\", \"the author never named it\"). Add nothing "
-    "the research does not support. If the link is loose, say so honestly "
-    "rather than dressing it up.\n"
-    "- Respect every length limit in these instructions, but never compress so "
-    "far that the meaning becomes unclear.\n"
-    "- Normal English punctuation: a possessive keeps its apostrophe "
-    "(\"William Thacker's house\", \"Tony's restaurant\", \"the residents' "
-    "gardens\"), never \"Thackers house\".\n"
-    "- Call the trip a \"journey\", never an \"itinerary\".\n"
-    "- American spelling (neighborhood, traveler, color).\n"
-    "Before returning, read each text as that traveler: could they follow it "
-    "without rereading or guessing, is every word one they would use "
-    "themselves, and is there no star or other markdown in it?"
-)
+# READER_CLARITY_RULES for v12+. Its text is the current version's
+# ``blocks.clarity_block``, appended at load time, never copied into an agent's
+# instruction by hand. No braces in it: several instructions are str.format
+# templates.
+JOURNEY_CLARITY_BLOCK = prompt_block("clarity_block")
+
 
 # Agents that get the v12 block but had no clarity rules before: the region
 # analyzer writes the region picker's "highlights" and "travel_note" lines.
@@ -409,9 +350,10 @@ def _version_number(version: str) -> int:
 
 def clarity_block(version: str = CURRENT_PROMPT_VERSION) -> str:
     """The reader-clarity block a prompt version appends to its writers."""
+    blocks = prompt_text(version)["blocks"]
     if _version_number(version) >= _JOURNEY_CLARITY_FROM:
-        return JOURNEY_CLARITY_BLOCK
-    return READER_CLARITY_RULES
+        return blocks["clarity_block"]
+    return blocks["clarity_block_before_v12"]
 
 
 def clarity_writers(version: str = CURRENT_PROMPT_VERSION) -> tuple[str, ...]:
@@ -441,23 +383,22 @@ def _inject_clarity_rules(
     return out
 
 
-def _inject_tone_guardrail(agents_data: dict) -> dict:
+def _inject_tone_guardrail(
+    agents_data: dict, version: str = CURRENT_PROMPT_VERSION
+) -> dict:
     """Append the reader-safety tone guardrail to explanation-producing prompts.
 
     Returns a shallow copy with the guardrail appended to each explanation
     agent's instruction. Idempotent: skips an instruction that already carries
     the clause (the cache also makes load_prompts a no-op after the first call).
 
-    The guardrail constant is imported lazily here (not at module load) so the
-    ``agents`` package never imports the heavy ``core`` package at import time,
-    avoiding an agents<->core import cycle. By the time load_prompts() first
-    runs, all modules are fully initialized.
+    The clause is the version's ``blocks.tone_guardrail``;
+    ``core.guardrails.READER_TONE_GUARDRAIL`` is the same text, read from here.
     """
-    from core.guardrails import READER_TONE_GUARDRAIL
-
+    guardrail = prompt_block("tone_guardrail", version)
     out = dict(agents_data)
     for name in _EXPLANATION_AGENTS:
         instruction = out.get(name)
-        if isinstance(instruction, str) and READER_TONE_GUARDRAIL not in instruction:
-            out[name] = instruction + READER_TONE_GUARDRAIL
+        if isinstance(instruction, str) and guardrail not in instruction:
+            out[name] = instruction + guardrail
     return out

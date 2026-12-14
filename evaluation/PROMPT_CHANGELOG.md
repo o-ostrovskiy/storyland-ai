@@ -4,6 +4,27 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v13, journey_rewrite_v1 and versioned judges: every prompt in a versioned file — 2026-12-13
+
+**Why:** Olga, 2026-12-13: "every prompt we use must be versioned, and every prompt must have evals." The agent instructions were already in `vN.json`, but other text that models receive was still written in code: the book identity and book facts headers, the same-title rule, the book-context reference and search hints, the clarity block, the tone guardrail, the user message of every flow, the Wikidata records note, the whole journey-rewrite prompt, and every eval judge prompt. A change to that text had no version, and the rewrite prompt and four of the judges had no eval.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/v13.json` | v12's agents unchanged, plus `blocks` (the pieces added to agent instructions) and `messages` (each flow's user message and the Wikidata records note). `agents/prompts.py`, `agents/book_context_agent.py`, `agents/wikidata_nodes.py`, `core/prompts.py`, `core/executor.py`, `core/place_to_book.py` and `core/guardrails/tone_guardrail.py` now only choose and join that text (`prompt_text()`, `prompt_block()`, `prompt_message()`). The expansion, book-recommendation and place→book user messages moved from inline f-strings into `core/prompts.py` builders. |
+| `agents/prompts/legacy_shared.json` | The same blocks and messages as the code held them, plus `READER_CLARITY_RULES`. Versions v2-v12 have none of their own and read this file, so a pinned old version renders as before. Never edited. |
+| `agents/prompts/journey_rewrite_v1.json` | The journey-rewrite prompt and its retry line (`JOURNEY_REWRITE_PROMPT_VERSION` in `core/journey_rewrite.py`, which logs it on every rewrite). It carries its own copy of the clarity block, so a later agent version does not change it without a new rewrite version. Synced to Langfuse as `storyland-ai/journey_rewrite`. |
+| `evaluation/judges/*_v1.json` | The five judge prompts: `itinerary_quality_v1`, `criteria_coverage_v1`, `book_recommendation_reasons_v1`, `place_recall_alias_v1`, `place_recall_filler_v1` (`evaluation/tools/judge_prompts.py`). Each run stamps `judge_prompt_versions` (version and 12-char hash) into its results JSON and Langfuse run metadata. |
+| `evaluation/tools/run_journey_rewrite_eval.py`, `evaluation/journey_rewrite_v1.evalset.json` | New eval for the rewrite: 8 saved journeys, deterministic checks, a `RELEASE:` verdict; `make eval-journey-rewrite`. |
+
+**No rendered prompt changed.** `tests/unit/test_prompt_renders_unchanged.py` pins the SHA-256 of 471 rendered texts captured from origin/main (532041e): every agent instruction of v2-v12 for books, films and series, the instructions the factories build, every user message, the Wikidata note, the rewrite prompt and its retry line, and every judge prompt. All are byte-identical on this tree, and v13 renders exactly what v12 does.
+
+**Cache impact: one refill.** The content hash of the active prompt file (`v12.json` → `v13.json`) and the source of `agents/prompts.py` and `core/prompts.py` changed, so the discovery and compose cache versions move and both caches refill once, from first use after the deploy. The place→book key moves to `place2book:v2:v13:…`, so that cache refills once too. Nothing a reader sees changes: the new entries are built from the same prompts.
+
+**Eval runs:** none. No model was called for this change; the rewrite eval was run only against a fake model in the unit tests. A first live run (`make eval-journey-rewrite ARGS=--live`, about $0.03-0.08) waits for Olga's yes.
+
+---
+
 ## screen_v5, and a text check for story-only stops — 2026-12-14 (ai-private#143, Star Wars coverage)
 
 **Why:** two findings after `screen_v4` shipped.

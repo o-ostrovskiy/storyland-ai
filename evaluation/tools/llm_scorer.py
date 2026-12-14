@@ -19,6 +19,11 @@ from google import genai
 from google.genai import types
 
 from common.logging import get_logger
+from evaluation.tools.judge_prompts import (
+    COVERAGE_JUDGE_VERSION,
+    ITINERARY_JUDGE_VERSION,
+    load_judge,
+)
 
 logger = get_logger("storyland.llm_scorer")
 
@@ -42,80 +47,19 @@ logger = get_logger("storyland.llm_scorer")
 _DEFAULT_JUDGE_MODEL = "gemini-3.1-pro-preview"
 
 
-# Scoring criteria mirror the scoring-function prompts in langfuse_eval.py
-SCORING_CRITERIA = {
-    "book_relevance": (
-        "Evaluate if the travel itinerary locations are directly connected to the book's "
-        "settings, themes, characters, or author. Each suggested place should have a clear "
-        "and meaningful connection to the literary work. Evaluate connections against "
-        "your knowledge of the book itself, not against any reference list of locations.\n\n"
-        "Score 1-5 where:\n"
-        "5 = All locations strongly connected to book\n"
-        "4 = Most locations clearly relevant\n"
-        "3 = Some locations relevant, some generic\n"
-        "2 = Few relevant locations\n"
-        "1 = No clear connection to book"
-    ),
-    "preference_adherence": (
-        "Evaluate if the travel recommendations respect the user's stated preferences "
-        "including budget level, travel pace, accessibility needs, and interest in museums. "
-        "The response should acknowledge and adapt to these preferences.\n\n"
-        "Score 1-5 where:\n"
-        "5 = Perfectly aligned with all preferences\n"
-        "4 = Respects most preferences well\n"
-        "3 = Acknowledges some preferences\n"
-        "2 = Ignores most preferences\n"
-        "1 = No consideration of preferences"
-    ),
-    "completeness": (
-        "Evaluate if the response includes a comprehensive itinerary with cities, landmarks, "
-        "and author-related sites. The itinerary should provide enough detail for the traveler "
-        "to plan their trip. Completeness means the itinerary's own components and plannable "
-        "detail — not coverage of every location a reference might include.\n\n"
-        "Score 1-5 where:\n"
-        "5 = Comprehensive with all components\n"
-        "4 = Good coverage of main elements\n"
-        "3 = Basic itinerary, missing some details\n"
-        "2 = Minimal information\n"
-        "1 = Incomplete or vague response"
-    ),
-    "actionability": (
-        "Evaluate if the itinerary is practical and actionable with specific places, "
-        "suggested times of day to visit, and logistical notes. The traveler should be "
-        "able to use this information to actually plan their trip.\n\n"
-        "Score 1-5 where:\n"
-        "5 = Highly detailed and actionable\n"
-        "4 = Good practical details\n"
-        "3 = Some actionable information\n"
-        "2 = Vague suggestions\n"
-        "1 = No practical details"
-    ),
-    "geographical_accuracy": (
-        "Evaluate if the locations mentioned are real places that can be visited. "
-        "Cities and landmarks should be correctly associated with their countries. "
-        "The geographical information should be accurate. Judge the itinerary's own "
-        "locations for real-world validity: a location is not wrong merely because it "
-        "differs from a reference, and invented stop labels that are not real visitable "
-        "places should lower the score.\n\n"
-        "Score 1-5 where:\n"
-        "5 = All locations accurate and real\n"
-        "4 = Minor geographical details off\n"
-        "3 = Some questionable locations\n"
-        "2 = Multiple inaccuracies\n"
-        "1 = Fictional or incorrect locations"
-    ),
-    "engagement": (
-        "Evaluate if the summary and descriptions are engaging and evoke the spirit of "
-        "the book. The language should capture the literary connection and make the trip "
-        "feel like a meaningful journey.\n\n"
-        "Score 1-5 where:\n"
-        "5 = Highly engaging, captures book's spirit\n"
-        "4 = Good descriptions, engaging tone\n"
-        "3 = Adequate but generic descriptions\n"
-        "2 = Dry or uninspiring\n"
-        "1 = No literary connection in writing"
-    ),
-}
+# The judge's words are versioned files (evaluation/judges/, 2026-12-13); the
+# runners stamp ITINERARY_JUDGE_VERSION / COVERAGE_JUDGE_VERSION into their
+# results. SCORING_CRITERIA keeps its name for the callers that read it
+# (judge_calibration.py, langfuse_eval.py).
+_ITINERARY_JUDGE = load_judge(ITINERARY_JUDGE_VERSION)
+_COVERAGE_JUDGE = load_judge(COVERAGE_JUDGE_VERSION)
+SCORING_CRITERIA: Dict[str, str] = _ITINERARY_JUDGE["criteria"]
+
+
+def json_instruction(score_preferences: bool) -> str:
+    """The answer-format line appended to the itinerary judge prompt."""
+    key = "json_with_preferences" if score_preferences else "json_without_preferences"
+    return _ITINERARY_JUDGE[key]
 
 
 class ItineraryScores(BaseModel):
@@ -172,10 +116,11 @@ def _build_scoring_prompt(
     Returns:
         Formatted prompt string with all scoring criteria
     """
+    judge = _ITINERARY_JUDGE
     if preferences:
         preferences_json = json.dumps(preferences, indent=2)
     else:
-        preferences_json = "No preferences specified"
+        preferences_json = judge["no_preferences"]
 
     itinerary_json = json.dumps(itinerary, indent=2)
 
@@ -183,11 +128,8 @@ def _build_scoring_prompt(
         # Calibration finding (MYS-586): "use as benchmark" turned the judge
         # into a reference-similarity metric on books_v1 (divergence ~1.2 vs
         # a second model's read; ~0.2 on reference-free storyland_eval).
-        reference_section = (
-            "**REFERENCE EXAMPLE** — one valid solution, for context only. "
-            "Score the generated itinerary on its own merits against the "
-            "criteria; do NOT penalize valid choices that differ from this "
-            f"example:\n{json.dumps(expected_output, indent=2)}\n"
+        reference_section = judge["reference_section"].format(
+            expected_json=json.dumps(expected_output, indent=2)
         )
     else:
         reference_section = ""
@@ -201,41 +143,24 @@ def _build_scoring_prompt(
         # compliance is scored separately (score_criteria_coverage). The
         # injection remains for callers that WANT a compliance-inflected judge
         # (local-atmosphere asserts radius adherence through it, by design).
-        block = f"**{number}. {label} (1-5)**\n{SCORING_CRITERIA[key]}"
+        block = judge["criterion_block"].format(number=number, label=label, criterion=SCORING_CRITERIA[key])
         if quality_criteria and quality_criteria.get(key):
-            block += f"\n\nBook-specific requirement: {quality_criteria[key]}"
+            block += judge["book_specific_requirement"].format(requirement=quality_criteria[key])
         return block
 
-    prompt = f"""Evaluate this travel itinerary for "{book_title}" by {author}.
-
-Rate each dimension on a 1-5 scale based on the criteria below:
-
-{_criterion_block('book_relevance', 1, 'BOOK_RELEVANCE')}
-
-{_criterion_block('preference_adherence', 2, 'PREFERENCE_ADHERENCE')}
-
-{_criterion_block('completeness', 3, 'COMPLETENESS')}
-
-{_criterion_block('actionability', 4, 'ACTIONABILITY')}
-
-{_criterion_block('geographical_accuracy', 5, 'GEOGRAPHICAL_ACCURACY')}
-
-{_criterion_block('engagement', 6, 'ENGAGEMENT')}
-
----
-
-**INPUT PROMPT**:
-{input_text}
-
-**USER PREFERENCES**:
-{preferences_json}
-{reference_section}**GENERATED ITINERARY**:
-{itinerary_json}
-
----
-
-Provide scores only (no explanations). Use the structured output format.
-"""
+    criteria = "\n\n".join(
+        _criterion_block(key, number, label)
+        for number, (key, label) in enumerate(judge["dimensions"], start=1)
+    )
+    prompt = judge["prompt"].format(
+        book_title=book_title,
+        author=author,
+        criteria=criteria,
+        input_text=input_text,
+        preferences_json=preferences_json,
+        reference_section=reference_section,
+        itinerary_json=itinerary_json,
+    )
 
     return prompt
 
@@ -295,6 +220,7 @@ async def score_itinerary(
         metadata={
             "scoring_method": "llm_judge",
             "dimensions": list(SCORING_CRITERIA.keys()),
+            "judge_prompt_version": ITINERARY_JUDGE_VERSION,
         },
     )
 
@@ -304,36 +230,11 @@ async def score_itinerary(
         # Prompt-based JSON request instead of response_schema, for broader
         # model compatibility.
         score_preferences = bool(preferences)
-        if score_preferences:
-            json_instruction = """
-
-Respond with ONLY a valid JSON object (no markdown, no explanation) with these exact fields:
-{
-  "book_relevance": <integer 1-5>,
-  "preference_adherence": <integer 1-5>,
-  "completeness": <integer 1-5>,
-  "actionability": <integer 1-5>,
-  "geographical_accuracy": <integer 1-5>,
-  "engagement": <integer 1-5>
-}
-"""
-        else:
-            json_instruction = """
-
-No reader preferences were provided for this case, so do NOT score preference adherence.
-Respond with ONLY a valid JSON object (no markdown, no explanation) with these exact fields:
-{
-  "book_relevance": <integer 1-5>,
-  "completeness": <integer 1-5>,
-  "actionability": <integer 1-5>,
-  "geographical_accuracy": <integer 1-5>,
-  "engagement": <integer 1-5>
-}
-"""
+        json_instruction_text = json_instruction(score_preferences)
 
         response = client.models.generate_content(
             model=model_name,
-            contents=prompt + json_instruction,
+            contents=prompt + json_instruction_text,
             config=types.GenerateContentConfig(
                 temperature=0.0,  # Deterministic scoring
             ),
@@ -413,14 +314,7 @@ class CriteriaCoverage(BaseModel):
     )
 
 
-COVERAGE_RUBRIC = (
-    "Score 1-5 where:\n"
-    "5 = Every listed criterion clearly satisfied\n"
-    "4 = Most criteria satisfied, minor gaps\n"
-    "3 = Roughly half the criteria satisfied\n"
-    "2 = Few criteria satisfied\n"
-    "1 = The listed criteria are essentially unmet"
-)
+COVERAGE_RUBRIC = _COVERAGE_JUDGE["rubric"]
 
 
 def _build_coverage_prompt(
@@ -433,29 +327,17 @@ def _build_coverage_prompt(
     criteria, deliberately separated from the quality judge (MYS-586: one
     number carrying quality AND compliance meant a reader couldn't tell which
     half moved)."""
+    judge = _COVERAGE_JUDGE
     criteria_lines = "\n".join(
-        f"- ({key}) {text}" for key, text in quality_criteria.items()
+        judge["criterion_line"].format(key=key, text=text) for key, text in quality_criteria.items()
     )
-    itinerary_json = json.dumps(itinerary, indent=2)
-    return f"""How fully does this travel itinerary for "{book_title}" by {author} satisfy the following book-specific criteria?
-
-This is a COMPLIANCE check against the listed criteria only — do not judge overall quality, style, or anything not listed.
-
-**CRITERIA**:
-{criteria_lines}
-
-{COVERAGE_RUBRIC}
-
-**GENERATED ITINERARY**:
-{itinerary_json}
-
----
-
-Respond with ONLY a valid JSON object (no markdown, no explanation):
-{{
-  "criteria_coverage": <integer 1-5>
-}}
-"""
+    return judge["prompt"].format(
+        book_title=book_title,
+        author=author,
+        criteria_lines=criteria_lines,
+        rubric=judge["rubric"],
+        itinerary_json=json.dumps(itinerary, indent=2),
+    )
 
 
 @observe(name="llm_score_criteria_coverage", as_type="generation")
@@ -477,7 +359,7 @@ async def score_criteria_coverage(
     get_client().update_current_generation(
         model=model_name,
         input={"book_title": book_title, "criteria_keys": list(quality_criteria.keys())},
-        metadata={"scoring_method": "llm_criteria_coverage"},
+        metadata={"scoring_method": "llm_criteria_coverage", "judge_prompt_version": COVERAGE_JUDGE_VERSION},
     )
 
     try:
