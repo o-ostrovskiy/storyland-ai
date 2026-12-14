@@ -1206,6 +1206,7 @@ Find cities, landmarks, and author-related sites, then group them into practical
                 landmark_discovery=grounding_state.landmark_discovery,
                 author_sites=grounding_state.author_sites,
                 preferences=grounding_state.user_preferences,
+                version=prompt_version,
             )
             composition_message = types.Content(
                 role="user", parts=[types.Part(text=composition_prompt)]

@@ -7,12 +7,15 @@ delivery mechanisms (API, CLI, Streamlit).
 The words are the prompt version's ``messages`` (agents/prompts/vN.json, from
 v13; see ``agents.prompts.prompt_text``), so a change to a user message is a
 prompt-version change. Only the assembly (which parts, in which order, with
-which values) lives here.
+which values) lives here. Every builder takes ``version`` (default: the current
+one), so an eval run with ``--prompt-version`` sends that version's messages,
+not the current version's (Codex on ai#373).
 """
 
 import json
 from typing import List
 
+from agents.prompts import CURRENT_PROMPT_VERSION
 from agents.prompts import prompt_message as _message
 
 #: What the expansion researcher is told when the journey has no places yet.
@@ -24,6 +27,8 @@ def build_discovery_prompt(
     author: str,
     vibe: str | None = None,
     taste_context: dict | None = None,
+    *,
+    version: str = CURRENT_PROMPT_VERSION,
 ) -> str:
     """Build the user prompt for the discovery phase (phase 2).
 
@@ -44,19 +49,19 @@ def build_discovery_prompt(
     ``taste_context`` leaves the prompt byte-identical to a no-taste
     request.
     """
-    prompt = _message("discovery").format(book_title=book_title, author=author)
+    prompt = _message("discovery", version).format(book_title=book_title, author=author)
     if vibe:
-        prompt += _message("discovery_vibe").format(vibe=vibe)
+        prompt += _message("discovery_vibe", version).format(vibe=vibe)
     if taste_context:
         titles = [t for t in (taste_context.get("titles") or []) if t]
         moods = [m for m in (taste_context.get("moods") or []) if m]
         descriptors = []
         if titles:
-            descriptors.append(_message("discovery_taste_books").format(titles=", ".join(titles)))
+            descriptors.append(_message("discovery_taste_books", version).format(titles=", ".join(titles)))
         if moods:
-            descriptors.append(_message("discovery_taste_moods").format(moods=", ".join(moods)))
+            descriptors.append(_message("discovery_taste_moods", version).format(moods=", ".join(moods)))
         if descriptors:
-            prompt += _message("discovery_taste").format(taste_desc="; ".join(descriptors))
+            prompt += _message("discovery_taste", version).format(taste_desc="; ".join(descriptors))
     return prompt
 
 
@@ -69,6 +74,8 @@ def build_composition_prompt(
     landmark_discovery: object | None = None,
     author_sites: object | None = None,
     preferences: dict | None = None,
+    *,
+    version: str = CURRENT_PROMPT_VERSION,
 ) -> str:
     """Build the user prompt for the composition phase (phase 3).
 
@@ -85,12 +92,12 @@ def build_composition_prompt(
     researcher turn.
     """
     sections = [
-        _message("composition_header").format(book_title=book_title, author=author),
-        _message("composition_regions").format(regions_json=json.dumps(selected_regions)),
+        _message("composition_header", version).format(book_title=book_title, author=author),
+        _message("composition_regions", version).format(regions_json=json.dumps(selected_regions)),
     ]
     if book_context:
         sections.append(
-            _message("composition_book_context").format(book_context_json=json.dumps(book_context))
+            _message("composition_book_context", version).format(book_context_json=json.dumps(book_context))
         )
     grounded = {
         "cities": city_discovery,
@@ -104,8 +111,8 @@ def build_composition_prompt(
     # not let readers set it. Bring it back here when that changes.
     del preferences
     if grounded:
-        sections.append(_message("composition_grounded").format(grounded_json=json.dumps(grounded)))
-    sections.append(_message("composition_footer"))
+        sections.append(_message("composition_grounded", version).format(grounded_json=json.dumps(grounded)))
+    sections.append(_message("composition_footer", version))
     return "\n".join(sections)
 
 
@@ -115,6 +122,8 @@ def build_local_atmosphere_prompt(
     location_label: str,
     radius_km: int,
     preferences: dict | None = None,
+    *,
+    version: str = CURRENT_PROMPT_VERSION,
 ) -> str:
     """Build the user prompt for the local-atmosphere flow.
 
@@ -127,25 +136,38 @@ def build_local_atmosphere_prompt(
     prompt. See ``build_composition_prompt``.
     """
     del preferences
-    return _message("local_atmosphere").format(
+    return _message("local_atmosphere", version).format(
         book_title=book_title, author=author, location_label=location_label, radius_km=radius_km
     )
 
 
-def build_expansion_prompt(book_title: str, author: str, parent_city: str, action_prompt: str) -> str:
+def build_expansion_prompt(
+    book_title: str,
+    author: str,
+    parent_city: str,
+    action_prompt: str,
+    *,
+    version: str = CURRENT_PROMPT_VERSION,
+) -> str:
     """The user message of the expansion flow (a suggestion chip's action)."""
-    return _message("expansion").format(
+    return _message("expansion", version).format(
         book_title=book_title, author=author, parent_city=parent_city, action_prompt=action_prompt
     )
 
 
-def build_book_recommendation_prompt(book_title: str, author: str, destinations: str) -> str:
+def build_book_recommendation_prompt(
+    book_title: str,
+    author: str,
+    destinations: str,
+    *,
+    version: str = CURRENT_PROMPT_VERSION,
+) -> str:
     """The user message of the "find books like this" flow."""
-    return _message("book_recommendation").format(
+    return _message("book_recommendation", version).format(
         book_title=book_title, author=author, destinations=destinations
     )
 
 
-def build_place_to_book_prompt(place: str) -> str:
+def build_place_to_book_prompt(place: str, *, version: str = CURRENT_PROMPT_VERSION) -> str:
     """The user message of the place→book flow."""
-    return _message("place_to_book").format(place=place)
+    return _message("place_to_book", version).format(place=place)
