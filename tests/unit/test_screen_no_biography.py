@@ -534,7 +534,28 @@ class TestHighlightsAsEvidence:
     def test_a_one_word_place_in_the_highlights_is_not_enough(self):
         # A biography region must not pass because its text names a city of the work.
         hometown = _described(1, "The director grew up here, an hour from Oslo.", ("Sarpsborg", "Norway"))
-        assert not region_has_evidence(hometown, ["Oslo, Norway"])
+        out, dropped = keep_evidenced_screen_regions({"regions": [hometown]}, "film", {"filming_locations": ["Oslo, Norway"]})
+        assert dropped == 1
+
+    def test_codex_p2_a_hometown_naming_the_story_city_goes(self):
+        # Codex P2 on #372: "grew up in Cincinnati before moving to New York, where the film is set".
+        hometown = _described(
+            1, "The director grew up here before moving to New York City, where the film is set.",
+            ("Cincinnati", "United States"),
+        )
+        new_york = _region(2, ("New York City", "United States"))
+        out, dropped = keep_evidenced_screen_regions(
+            {"regions": [hometown, new_york]}, "film", {"story_locations": ["New York City, United States"]}
+        )
+        assert dropped == 1
+        assert [r["region_id"] for r in out["regions"]] == [2]
+
+    def test_a_described_place_in_another_country_does_not_count(self):
+        hometown = _described(1, "Close to the Desolation Canyon of the film, in spirit.", ("Sarpsborg", "Norway"))
+        out, dropped = keep_evidenced_screen_regions(
+            {"regions": [hometown]}, "film", {"filming_locations": ["Desolation Canyon, United States"]}
+        )
+        assert dropped == 1
 
     def test_highlights_without_an_evidenced_place_do_not_count(self):
         hometown = _described(1, "Kristoffer Borgli's birthplace and early life.", ("Sarpsborg", "Norway"))

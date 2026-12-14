@@ -19,14 +19,10 @@ A region is kept when one of its cities, its ``primary_locality`` or its
 "Dubrovnik Old Town, Croatia"), or an entry's leading place appears in one of
 them ("New York" in "New York City"). A bare country entry ("Norway") keeps a
 region in that country: the sources said no more than that. A region is also
-kept when its own ``highlights`` text names an evidence entry's leading place
-of two or more words (ai-private#143 follow-up, Star Wars 1977 on prod: the
-research listed "Desolation Canyon, United States" and "Elstree Studios, United
-Kingdom", the regions were "Death Valley National Park, USA" and "Borehamwood,
-England", and both regions were dropped although their highlights named those
-very places). One-word heads do not count there, so a biography region's text
-that happens to name a city of the work ("grew up near Oslo") is not enough.
-When there is no
+kept when its own ``highlights`` name an evidence place that no region matches
+directly, of two or more words, in the region's own country
+(``_described_evidence``; Star Wars 1977 lost Death Valley and Elstree on prod
+without it). When there is no
 evidence at all, every region goes and discovery returns its usual empty
 outcome (``NoRegions``) rather than places that are not the work's.
 
@@ -94,7 +90,6 @@ def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
     if not isinstance(region, dict):
         return False
     places, countries, country_codes = _region_terms(region)
-    described = _tokens(region.get("highlights"))
     for entry in evidence:
         parts = [_tokens(part) for part in entry.split(",")]
         parts = [p for p in parts if p]
@@ -104,13 +99,40 @@ def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
         head = parts[0]
         if any(_contains(whole, term) or _contains(term, head) for term in places):
             return True
-        if len(head) >= 2 and _contains(described, head):
-            return True
         if len(parts) == 1 and (
             any(head == country for country in countries)
             # "United Kingdom" and "UK" are one country (Codex P2 on #336).
             or resolve_country_name(entry) in country_codes
         ):
+            return True
+    return False
+
+
+def _described_evidence(region: dict, unclaimed: Iterable[str]) -> bool:
+    """Whether the region's own highlights name an evidence place no region holds.
+
+    ai-private#143 follow-up (Star Wars 1977 on prod): the research named Death
+    Valley by its spots ("Desolation Canyon, United States") and the studio as
+    "Elstree Studios, United Kingdom", so the regions "Death Valley, USA" and
+    "Hertfordshire, England" matched nothing and were dropped, although their
+    highlights named those very places. Three conditions keep this from
+    letting a biography region back in (Codex P2 on #372: "grew up in
+    Cincinnati before moving to New York, where the film is set"):
+    the entry is one that NO region matches directly (New York usually has its
+    own region), its leading place has two or more words, and the entry's
+    country is the region's country.
+    """
+    if not isinstance(region, dict):
+        return False
+    described = _tokens(region.get("highlights"))
+    _, _, country_codes = _region_terms(region)
+    for entry in unclaimed:
+        parts = [p.strip() for p in entry.split(",") if p.strip()]
+        if len(parts) < 2:
+            continue
+        head = _tokens(parts[0])
+        country = resolve_country_name(parts[-1])
+        if len(head) >= 2 and country is not None and country in country_codes and _contains(described, head):
             return True
     return False
 
@@ -159,7 +181,9 @@ def keep_evidenced_screen_regions(
     if not isinstance(regions, list):
         return region_analysis, 0
     evidence = screen_evidence(book_context)
-    kept = [r for r in regions if region_has_evidence(r, evidence)]
+    direct = [r for r in regions if region_has_evidence(r, evidence)]
+    unclaimed = [e for e in evidence if not any(region_has_evidence(r, [e]) for r in regions)]
+    kept = [r for r in regions if r in direct or _described_evidence(r, unclaimed)]
     dropped = len(regions) - len(kept)
     if not dropped:
         return region_analysis, 0
