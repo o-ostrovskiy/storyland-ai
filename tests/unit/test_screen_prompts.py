@@ -274,3 +274,15 @@ def test_researchers_keep_to_this_title_not_its_franchise():
     prompts = for_kind("film")
     for agent in ("book_context_researcher", "city_researcher", "landmark_researcher"):
         assert "ONLY THIS FILM OR SERIES" in getattr(prompts, agent)
+
+
+def test_story_only_stop_never_claims_filming_in_step_6():
+    # ai-private#143: "The film used these spaces" at Sands Point (Gatsby 2013 was shot in Sydney).
+    assert "they never say that the film used, shot, filmed or showed the place" in for_kind("film").trip_composer
+
+
+def test_region_analyzer_keeps_every_listed_place():
+    # ai-private#143 follow-up: a Star Wars 1977 run swapped Death Valley for Van Nuys.
+    text = for_kind("film").region_analyzer
+    assert "a national park, a desert or a salt flat is a city of its own" in text
+    assert "Never replace a listed place with a nearby town" in text
