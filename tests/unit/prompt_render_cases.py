@@ -13,11 +13,18 @@ Not a test module itself (no ``test_`` prefix), so pytest does not collect it.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
-from typing import Callable, Dict
+from typing import Callable, Dict, Iterator
 
 MODEL = "gemini-render-check"
+
+#: The prompt version these renders were captured at. It never moves: a later
+#: version (v14, ...) is a new prompt and may change text, but it must not change
+#: what v13 renders. Every case below renders at this version, never at
+#: ``CURRENT_PROMPT_VERSION``, so a version bump leaves the pin green.
+RENDER_VERSION = "v13"
 
 # Inputs. Titles with braces, quotes and non-ASCII on purpose: a template
 # change from f-strings to str.format must not trip on them.
@@ -49,6 +56,30 @@ def _agent_prompts(out: Dict[str, str]) -> None:
         for kind in ("film", "series"):
             for name, text in dataclasses.asdict(for_kind(kind, version)).items():
                 out[f"for_kind/{kind}/{version}/{name}"] = text
+
+
+@contextlib.contextmanager
+def pinned_version(version: str = RENDER_VERSION) -> Iterator[None]:
+    """Resolve every current-version default to ``version`` while rendering.
+
+    The block helpers (``book_identity_block``, ``book_facts_block``) and the
+    agent factories that call them read ``prompt_text()`` at its default, the
+    current version; they take no version of their own. Inside this block a
+    lookup of the current version reads ``version`` instead, and an explicit
+    other version is left alone. The real code still renders the text.
+    """
+    from unittest import mock
+
+    import agents.prompts as prompts_module
+
+    real = prompts_module.prompt_text
+    current = prompts_module.CURRENT_PROMPT_VERSION
+
+    def prompt_text(v: str = current) -> dict:
+        return real(version if v == current else v)
+
+    with mock.patch.object(prompts_module, "prompt_text", prompt_text):
+        yield
 
 
 def _blocks(out: Dict[str, str]) -> None:
@@ -84,7 +115,7 @@ def _factory_instructions(out: Dict[str, str]) -> None:
             out[f"{prefix}/{agent.name}"] = agent.instruction
 
     for kind in ("book", "film", "series"):
-        prompts = for_kind(kind)
+        prompts = for_kind(kind, RENDER_VERSION)
         for title, author in ((TITLE, AUTHOR), (TITLE, ""), ("", ""), (ODD_TITLE, ODD_AUTHOR)):
             put(f"factory/{kind}/book_context/{title}|{author}", create_book_context_agents(
                 MODEL, google_search, book_title=title, author=author, prompts=prompts, work_kind=kind))
@@ -231,7 +262,9 @@ RENDERERS: Dict[str, Callable[[Dict[str, str]], None]] = {
 
 
 def render_all() -> Dict[str, str]:
+    """Every case, rendered at ``RENDER_VERSION`` whatever version is current."""
     out: Dict[str, str] = {}
-    for render in RENDERERS.values():
-        render(out)
+    with pinned_version(RENDER_VERSION):
+        for render in RENDERERS.values():
+            render(out)
     return out

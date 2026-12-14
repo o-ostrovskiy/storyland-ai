@@ -9,9 +9,11 @@ every judge prompt. The texts that were inline in origin/main (three user
 messages, the rewrite retry line, the judge's answer-format lines) were
 captured from verbatim copies of that code.
 
-This tree must render each of them identically, with v13 current. If a test
-here fails, a prompt changed: that needs a new prompt version and a changelog
-entry, not a new fixture.
+This tree must render each of them identically at v13 (``RENDER_VERSION``),
+whichever version is current: the cases pin v13 explicitly, so a later version
+bump does not touch them. If a test here fails, v13's text changed: that needs a
+new prompt version and a changelog entry, not a new fixture. Which version is
+current is asserted in ``test_place_key.py``, the test a version bump updates.
 """
 
 import json
@@ -41,13 +43,12 @@ def test_every_prompt_renders_byte_identical_to_origin_main(renders):
 
 
 def test_v13_renders_exactly_what_v12_did():
-    """v13 is current, and its agent prompts equal v12's for books, films and series."""
+    """v13's agent prompts equal v12's for books, films and series."""
     import dataclasses
 
-    from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
+    from agents.prompts import load_prompts
     from agents.work_prompts import for_kind
 
-    assert CURRENT_PROMPT_VERSION == "v13"
     assert dataclasses.asdict(load_prompts("v13")) == dataclasses.asdict(load_prompts("v12"))
     for kind in ("film", "series"):
         assert dataclasses.asdict(for_kind(kind, "v13")) == dataclasses.asdict(for_kind(kind, "v12"))
