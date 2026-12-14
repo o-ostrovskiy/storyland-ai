@@ -72,6 +72,7 @@ def test_all_committed_evalsets_declare_expected_flows():
         "screen_v1": "screen",
         "place_recall_v1": "place_recall",
         "book_recommendation_v1": "book_recommendation",
+        "journey_rewrite_v1": "journey_rewrite",
     }
     for path in (REPO_ROOT / "evaluation").glob("*.evalset.json"):
         evalset = json.loads(path.read_text())

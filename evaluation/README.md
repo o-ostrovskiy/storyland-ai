@@ -342,9 +342,44 @@ A live run writes `book_recommendation_outputs_<stamp>.json` (the agent's answer
 `book_recommendation_<stamp>.md` (the table) to `--output-dir`. The manual "Evaluation" workflow runs it with
 `runner: book_recommendation` and always logs to Langfuse.
 
-### Release verdict (place→book, local-atmosphere, expansion, screen, book recommendation, place recall)
+### Journey text rewrite eval
 
-These five runners end with one line, `RELEASE: ALLOWED` or `RELEASE: BLOCKED — <reasons>`, write it into the
+`journey_rewrite_v1` (`flow: journey_rewrite`) checks the text-only rewrite of a saved journey
+(`core/journey_rewrite.py`). The rewrite runs for `POST /api/v1/itinerary/rewrite-text`, and when a fresh composition
+breaks a text rule. It must change only the words a reader reads and keep every town, stop, order and day. The
+evalset holds 8 hand-made saved journeys, built from the cases in `tests/unit/test_journey_rewrite.py` and the QA
+findings named in `core/journey_rewrite.py`:
+
+- a book whose old text has the old prompt language everywhere ("This itinerary", "tailored", a budget tip);
+- a film with a "story happens here" stop whose old text says the film used it, and no travel note;
+- a series with practical tips, a stock opening and "reflects";
+- a book with two towns, a linked source and a source line that cites nothing;
+- a book whose old text gives years (the rewrite may keep them and add no other);
+- a book with a real-model claim that readers make (the hedge must stay);
+- a book with old reading highlights and markdown stars;
+- a fresh composition with stock words in every framing text.
+
+Checks per case, all deterministic (`run_journey_rewrite_eval.py`, no judge): `rewritten` (an answer was accepted
+within 3 calls), `shape_kept`, `identity_kept` (no non-text field of a town or stop changed), `text_clean`
+(`text_problem` finds nothing), `no_new_years`, `highlights_intact` (each highlight is a phrase of its text, and
+no markdown is left), and `attempts`. A case passes when it was rewritten and every check holds. Release gate:
+pass rate at least 0.875 (one refused rewrite in 8 is tolerated; a refused rewrite leaves the old text on the
+page), and the five checks are hard metrics over the rewritten cases.
+
+```bash
+make eval-journey-rewrite OUTPUTS=evaluation/results/journey_rewrite_outputs_<stamp>.json  # re-score, free
+make eval-journey-rewrite ARGS=--live            # run the rewrite first (paid Gemini, about $0.03-0.08)
+python evaluation/tools/run_journey_rewrite_eval.py --live --prompt-version journey_rewrite_v1
+```
+
+A live run makes 8 to 24 calls (up to 3 per case) on the configured model (`gemini-3.1-flash-lite`), each about
+4k input and 1.5k output tokens. It writes `journey_rewrite_outputs_<stamp>.json` (the answers, with the call count
+and a cost estimate from characters / 4) and `journey_rewrite_<stamp>.json` (scores, `prompt_version`,
+`prompt_hash`, `release_gate`). The runner does not write to Langfuse.
+
+### Release verdict (place→book, local-atmosphere, expansion, screen, book recommendation, place recall, journey rewrite)
+
+These runners end with one line, `RELEASE: ALLOWED` or `RELEASE: BLOCKED — <reasons>`, write it into the
 results JSON as `release_gate`, and **exit 1 when blocked** (`evaluation/tools/release_gate.py`, 2026-11-19). Blocked =
 no case evaluated, any case skipped or errored, pass rate below `--min-pass-rate` (default 0.85; the screen runner's
 is 0.0), a hard metric below 1.0 (place→book: `grounding_clean`, a fabricated grounding is never allowed; screen:
@@ -513,13 +548,45 @@ Manual trigger: Go to Actions tab → Evaluation (manual dispatch) → Run workf
 
 ### Prompt Versioning
 
+**Every prompt is versioned (2026-12-13).** No text that a model receives is written in code. Code only chooses
+and joins pieces of text from versioned files:
+
+| Prompt | File | Version constant | Eval |
+|---|---|---|---|
+| Agent instructions, plus the fixed pieces added to them (book identity and book facts headers, same-title rule, book-context reference and search hints, clarity block, tone guardrail) and every flow's user message and the Wikidata records note | `agents/prompts/vN.json` (`agents`, `blocks`, `messages`); v2-v12 read their `blocks`/`messages` from the frozen `legacy_shared.json` | `CURRENT_PROMPT_VERSION` (`agents/prompts.py`) | itinerary, place→book, local atmosphere, expansion, place recall, book recommendation |
+| Film and series overlay | `agents/prompts/screen_vN.json` | `SCREEN_PROMPT_VERSION` (`agents/work_prompts.py`) | screen |
+| Journey text rewrite | `agents/prompts/journey_rewrite_vN.json` | `JOURNEY_REWRITE_PROMPT_VERSION` (`core/journey_rewrite.py`) | journey rewrite |
+| Judges | `evaluation/judges/<name>_vN.json` | `evaluation/tools/judge_prompts.py` | see below |
+
+A published file is never edited. A change is a new file and a bump of the constant, with an entry in
+[`PROMPT_CHANGELOG.md`](PROMPT_CHANGELOG.md). `tests/unit/test_prompt_renders_unchanged.py` pins the SHA-256 of 471
+rendered prompts (agents for books, films and series, user messages, the rewrite prompt and every judge prompt), so a
+change that is meant to move only text between files cannot change a byte a model sees.
+
+**Judge prompts.** Each runner stamps the judges it used into its results JSON and its Langfuse run metadata as
+`judge_prompt_versions` (`{"itinerary_quality": "itinerary_quality_v1@<12-char hash>", ...}`). Compare two runs'
+judge scores only when their judge versions match.
+
+| Judge | File | Used by | Human-label calibration |
+|---|---|---|---|
+| `itinerary_quality` (6 dimensions, 1-5) | `itinerary_quality_v1.json` | `run_scheduled_eval.py`, `run_local_atmosphere_eval.py` | yes: `judge_calibration.py` (see Judge Calibration) |
+| `criteria_coverage` (1-5) | `criteria_coverage_v1.json` | `run_scheduled_eval.py` | needs human labels |
+| `book_recommendation_reasons` (one verdict per reason) | `book_recommendation_reasons_v1.json` | `run_book_recommendation_eval.py` | needs human labels |
+| `place_recall_alias` (same physical place?) | `place_recall_alias_v1.json` | `run_place_recall_eval.py` | needs human labels |
+| `place_recall_filler` (scene, author, adaptation or mood) | `place_recall_filler_v1.json` | `run_place_recall_eval.py` | needs human labels |
+
+"Needs human labels" means that no one has yet compared that judge's answers with a person's. Until someone does,
+its numbers say how the judge sees the output, not how a reader would. `judge_calibration.py` is built around the
+itinerary judge's six Langfuse score dimensions and does not fit these judges without new work. Nothing in the repo
+labels them for now.
+
 Use `--prompt-version <label>` to tag a run in Langfuse before merging a prompt change. Compare against previous runs by filtering on `prompt_version` in the Langfuse Runs view. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](PROMPT_CHANGELOG.md).
 
 Production traces carry the prompt identity too: `LangfusePlugin` sets the trace `version` to `CURRENT_PROMPT_VERSION` and adds `prompt_version` + `prompt_hash` (a 12-char hash of the active `agents/prompts/vN.json` content, which tells an in-place edit apart from the published version) to trace metadata. Filter on those in the Langfuse Traces view to compare production behaviour across prompt changes. Prompts themselves stay in git; the app never reads prompts from Langfuse.
 
 Every discovery and composition trace also names the kind of work it ran for (storyland-ai-private#67): `work_kind` (`book`, `film` or `series`) in trace metadata and a `work_kind:<kind>` tag. A film or series trace adds `screen_prompt_hash`, the 12-char hash of the overlay in use (`agents/prompts/screen_v2.json` since 2026-12-09), so an overlay edit is visible apart from the book prompt version it rides on. To compare screen journeys with book ones, filter the Traces view on the tag; to compare two overlay edits, filter on `screen_prompt_hash`. Other runs (local atmosphere, expansion, book recommendations) carry `work_kind: book`.
 
-**Langfuse mirror (playground only).** `evaluation/tools/sync_prompts_to_langfuse.py` pushes each agent's *effective* instruction (tone guardrail included) for the current version to Langfuse as a text prompt named `storyland-ai/<agent>`, labelled `vN` (never `production`), tagged `git-synced`, with `prompt_version` / `prompt_hash` / `git_sha` / `variables` in its config. Python `{field}` placeholders become Langfuse `{{field}}` variables so they're fillable in the playground. Unchanged prompts are skipped, so re-runs create no new versions.
+**Langfuse mirror (playground only).** `evaluation/tools/sync_prompts_to_langfuse.py` pushes each agent's *effective* instruction (tone guardrail included) for the current version to Langfuse as a text prompt named `storyland-ai/<agent>`, labelled `vN` (never `production`), and the journey-rewrite prompt as `storyland-ai/journey_rewrite`, labelled with its own version (`journey_rewrite_v1`; the title, creator, journey JSON and the optional lines are `{{variables}}`). Each is tagged `git-synced`, with `prompt_version` / `prompt_hash` / `git_sha` / `variables` in its config. Python `{field}` placeholders become Langfuse `{{field}}` variables so they're fillable in the playground. Unchanged prompts are skipped, so re-runs create no new versions.
 
 - `make prompts-sync-dry` — show what would change; `make prompts-sync` — write (needs `LANGFUSE_*` in `.env`).
 - `.github/workflows/prompt-sync.yml` runs it on every push to `main` that touches `agents/prompts/**`, `agents/prompts.py` or `core/guardrails/**` (plus manual dispatch).
@@ -686,6 +753,8 @@ evaluation/
 │   ├── run_expansion_eval.py      # Expansion (suggestion-chip) deterministic eval runner
 │   ├── run_place_recall_eval.py   # Place recall + filler rate vs gold place lists
 │   ├── run_book_recommendation_eval.py  # "Find books like this" eval (Open Library + judged reasons)
+│   ├── run_journey_rewrite_eval.py  # Journey text rewrite eval (deterministic checks)
+│   ├── judge_prompts.py           # Judge prompt versions + loader for evaluation/judges/
 │   ├── place_recall_scorers.py    # Matching and scoring for place_recall_v1
 │   ├── eval_dashboard.py          # Dashboard and reporting
 │   ├── langfuse_eval.py           # Dataset creation pipeline
@@ -698,6 +767,8 @@ evaluation/
 ├── expansion_v1.evalset.json      # Dataset (5 expansion two-step deterministic cases)
 ├── place_recall_v1.evalset.json   # Dataset (17 books, gold lists of real visitable places)
 ├── book_recommendation_v1.evalset.json  # Dataset (10 trips for "Find books like this")
+├── journey_rewrite_v1.evalset.json  # Dataset (8 saved journeys for the text rewrite)
+├── judges/                        # Versioned judge prompts (<name>_vN.json), never edited in place
 ├── place_recall_baseline.md       # Place recall baseline for the production prompt (tracked)
 ├── langfuse_datasets.json         # Dataset registry: every evalset with its flow (tracked)
 ├── calibration/                   # Judge-calibration manifests + agreement reports (tracked)

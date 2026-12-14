@@ -18,6 +18,11 @@
       "flow": "expansion"
     },
     {
+      "evalset_file": "evaluation/journey_rewrite_v1.evalset.json",
+      "dataset_name": "journey_rewrite_v1",
+      "flow": "journey_rewrite"
+    },
+    {
       "evalset_file": "evaluation/local_atmosphere_v1.evalset.json",
       "dataset_name": "local_atmosphere_v1",
       "flow": "local_atmosphere"
