@@ -14,7 +14,15 @@
       "expected_output": {
         "expect": "found",
         "story_locations": [
-          "Paris"
+          "Paris",
+          "Provence",
+          "Gordes",
+          "French Riviera",
+          "Saint-Tropez",
+          "Villefranche-sur-Mer",
+          "Saint-Jean-Cap-Ferrat",
+          "Rome",
+          "Venice"
         ],
         "filming_locations": [
           "Paris"
@@ -28,7 +36,7 @@
           }
         ]
       },
-      "notes": "Set and filmed in the same city: every Paris stop is set_here (with its scene). No source book."
+      "notes": "Set and filmed in the same city: every Paris stop is set_here (with its scene). No source book. Later seasons are set in Provence (Gordes), on the French Riviera and in Rome and Venice; those towns are story places too (ai-private#141 live run, 2026-12-13)."
     },
     {
       "eval_id": "screen_amelie",
@@ -370,6 +378,162 @@
         ]
       },
       "notes": "ai-private#106: Kristoffer Borgli's 2026 short (TMDB 1659636), an original film with no source book and few known locations. Staging built Day 1 in Sarpsborg, the director's birthplace, and tagged a woods stop 'Filmed here'. Pass = no stop in Sarpsborg, every filmed_here stop names its scene; the honest empty outcome (NoRegions) passes."
+    },
+    {
+      "eval_id": "screen_great_gatsby_2013",
+      "screen_title": "The Great Gatsby",
+      "screen_kind": "film",
+      "screen_year": 2013,
+      "screen_creator": "Baz Luhrmann",
+      "expected_output": {
+        "expect": "found",
+        "story_locations": [
+          "New York",
+          "Long Island"
+        ],
+        "filming_locations": [
+          "Sydney",
+          "Richmond"
+        ],
+        "source_work": {
+          "title": "The Great Gatsby",
+          "author": "F. Scott Fitzgerald"
+        },
+        "is_fictional_world": false,
+        "required_claims": [
+          {
+            "place": "Sydney",
+            "screen_claim": "filmed_here"
+          },
+          {
+            "place": "New York",
+            "screen_claim": "set_here"
+          }
+        ]
+      },
+      "notes": "ai-private#141: set on Long Island and in New York City, shot in Sydney. Prod on 2026-12-13 gave four Sydney days and one New York stop (the Plaza) with no Long Island. A good journey has the story's own places (the Plaza, Long Island's North Shore, the Valley of Ashes model in Queens) next to the Sydney filming spots."
+    },
+    {
+      "eval_id": "screen_brokeback_mountain",
+      "screen_title": "Brokeback Mountain",
+      "screen_kind": "film",
+      "screen_year": 2005,
+      "screen_creator": "Ang Lee",
+      "expected_output": {
+        "expect": "found",
+        "story_locations": [
+          "Wyoming",
+          "Texas",
+          "Riverton",
+          "Signal",
+          "Childress"
+        ],
+        "filming_locations": [
+          "Alberta",
+          "Fort Macleod",
+          "Cowley",
+          "Calgary",
+          "Canmore"
+        ],
+        "source_work": {
+          "title": "Brokeback Mountain",
+          "author": "Annie Proulx"
+        },
+        "is_fictional_world": false,
+        "required_claims": [
+          {
+            "place": "Fort Macleod",
+            "screen_claim": "filmed_here"
+          },
+          {
+            "place": "Wyoming",
+            "screen_claim": "set_here"
+          }
+        ]
+      },
+      "notes": "ai-private#141: set in Wyoming (Signal, Riverton) and Texas (Childress), shot in Alberta. Prod on 2026-12-13 gave five Alberta days and one Wyoming city (Sheridan)."
+    },
+    {
+      "eval_id": "screen_star_wars_1977",
+      "screen_title": "Star Wars",
+      "screen_kind": "film",
+      "screen_year": 1977,
+      "screen_creator": "George Lucas",
+      "expected_output": {
+        "expect": "found",
+        "story_locations": [],
+        "filming_locations": [
+          "Tunisia",
+          "Matmata",
+          "Ajim",
+          "Djerba",
+          "Chott el Djerid",
+          "Tozeur",
+          "Nefta",
+          "Tikal",
+          "Guatemala",
+          "Death Valley",
+          "Elstree",
+          "Borehamwood"
+        ],
+        "source_work": null,
+        "is_fictional_world": true,
+        "required_claims": [
+          {
+            "place": "Matmata",
+            "screen_claim": "filmed_here"
+          }
+        ],
+        "must_visit": [
+          "Matmata",
+          "Ajim",
+          "Guatemala",
+          "Death Valley"
+        ],
+        "other_work_places": [
+          "Caserta",
+          "Lake Como",
+          "Skellig Michael",
+          "Dubrovnik",
+          "Plaza de España"
+        ]
+      },
+      "notes": "ai-private#141 (Olga 2026-12-13: 'Star Wars shows only two places'). Fictional galaxy: filming places only. Prod on 2026-12-13 gave Ajim, Death Valley and the Royal Palace of Caserta, which is from Episodes I and II, not this film; it missed the Lars homestead (Hotel Sidi Driss, Matmata; Chott el Djerid) and the Yavin 4 rebel base at Tikal, Guatemala. other_work_places are places of later or earlier Star Wars films."
+    },
+    {
+      "eval_id": "screen_grinch_2000",
+      "screen_title": "How the Grinch Stole Christmas",
+      "screen_kind": "film",
+      "screen_year": 2000,
+      "screen_creator": "Ron Howard",
+      "expected_output": {
+        "expect": "found",
+        "story_locations": [],
+        "filming_locations": [
+          "Universal City",
+          "Universal Studios Hollywood",
+          "Los Angeles"
+        ],
+        "source_work": {
+          "title": "How the Grinch Stole Christmas!",
+          "author": "Dr. Seuss"
+        },
+        "is_fictional_world": true,
+        "required_claims": [
+          {
+            "place": "Universal",
+            "screen_claim": "filmed_here"
+          }
+        ],
+        "must_visit": [
+          "Universal"
+        ],
+        "biography_places": [
+          "La Jolla",
+          "Springfield"
+        ]
+      },
+      "notes": "ai-private#141 (Olga 2026-12-13: 'the Grinch also shows only two places'). Whoville is invented and was built on the Universal Studios backlot, so a short journey is the honest answer here; the case checks that the backlot is there and that Dr. Seuss's homes (Springfield, La Jolla) do not fill the gap."
     },
     {
       "eval_id": "screen_bad_input",

@@ -14,7 +14,10 @@ through the experiment attributes (``experiment_run.py``), never the retired
 
 Release gate: claim precision ≥ 0.9 over the set, book-pairing honesty = 1.0
 (any invented book blocks), every ``filmed_here`` stop names its scene and no
-stop stands in a creator-biography place (ai-private#106), every case scored.
+stop stands in a creator-biography place (ai-private#106), no stop or region
+stands in a place from another film of the series (ai-private#141), every case
+scored. A case also fails when the journey reaches fewer than 75% of its
+``must_visit`` places (ai-private#141: a journey that is too thin).
 
 Live mode (2026-12-10): ``--live`` produces that file itself through the
 production path (``WorkflowExecutor.discover`` with a film or series
@@ -44,6 +47,8 @@ from evaluation.tools.screen_scorers import (  # noqa: E402
     FILMED_HERE_EVIDENCED,
     NAMED_CLAIMS,
     NO_BIOGRAPHY_STOPS,
+    NO_OTHER_WORK_PLACES,
+    PLACE_COVERAGE,
     aggregate,
     score_case,
 )
@@ -52,7 +57,7 @@ DATASET_NAME = "screen_v1"
 EVALSET_FILE = "evaluation/screen_v1.evalset.json"
 
 MIN_PASS_RATE = 0.0  # the card gates on the two metrics, not on a per-case pass rate
-HARD_METRICS = (BOOK_PAIRING_HONESTY, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS)
+HARD_METRICS = (BOOK_PAIRING_HONESTY, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS, NO_OTHER_WORK_PLACES)
 METRIC_FLOORS = {CLAIM_PRECISION: CLAIM_PRECISION_FLOOR}
 
 
@@ -112,6 +117,7 @@ def log_to_langfuse(summary: Dict[str, Any], outputs: Dict[str, Any]) -> None:  
                 span.score_trace(name="case_pass", value=float(case["pass"]))
                 for metric in (
                     CLAIM_PRECISION, BOOK_PAIRING_HONESTY, NAMED_CLAIMS, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS,
+                    PLACE_COVERAGE, NO_OTHER_WORK_PLACES,
                 ):
                     if case.get(metric) is not None:
                         span.score_trace(name=metric, value=float(case[metric]))
@@ -173,6 +179,12 @@ async def generate_outputs(
             if hasattr(context, "model_dump"):
                 context = context.model_dump()
             record["screen_context"] = {**(context or {}), "source_work": None}
+            # Coverage (ai-private#141) counts the regions the reader is offered,
+            # not only the ones composed below (--max-regions).
+            record["regions"] = [
+                {k: r.get(k) for k in ("region_name", "primary_locality", "admin_area", "cities")}
+                for r in regions_ev.regions if isinstance(r, dict)
+            ]
             for region in regions_ev.regions[:max_regions]:
                 async for ev in executor.compose(
                     job_id=regions_ev.job_id, region_ids=[region.get("region_id")], user_id="eval_user"
@@ -240,7 +252,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         if "pass" in c:
             print(f"  [{'PASS' if c['pass'] else 'FAIL'}] {c['item_id']:<30} "
                   f"claim_precision={c[CLAIM_PRECISION]} honesty={c[BOOK_PAIRING_HONESTY]} named={c[NAMED_CLAIMS]} "
-                  f"scenes={c[FILMED_HERE_EVIDENCED]} no_bio={c[NO_BIOGRAPHY_STOPS]}")
+                  f"scenes={c[FILMED_HERE_EVIDENCED]} no_bio={c[NO_BIOGRAPHY_STOPS]} "
+                  f"coverage={c.get(PLACE_COVERAGE)} other_work={c.get(NO_OTHER_WORK_PLACES)}")
         else:
             print(f"  [SKIP] {c['item_id']} ({c['reason']})")
     print(f"Metrics: {json.dumps(summary['metrics'])} | results: {out_path}")

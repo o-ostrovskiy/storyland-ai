@@ -4,6 +4,39 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## screen_v4 — 2026-12-13 (ai-private#141: a film's story places, and no places from other films)
+
+**Why:** Olga, 2026-12-13: a film journey mostly shows where the film was shot, but a film is like a book, and its story happens in real places that are often not where it was filmed. On prod, *The Great Gatsby* (2013) came back as four Sydney days plus one New York stop with no Long Island, and *Brokeback Mountain* as five Alberta days plus one Wyoming town. *Star Wars* (1977) showed two Tunisian towns, Death Valley, and the Royal Palace of Caserta, which was used for Episodes I and II, not for this film. The claims were right; the searches were lopsided. Three of the city researcher's four queries and all of the landmark researcher's asked where the film was shot.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/screen_v4.json` `city_researcher` | Setting cities matter as much as filming cities. It runs "[title] where is it set" and one search per story location, and returns every story city next to the filming cities. A city where the story happens and was also shot is both. |
+| `landmark_researcher` | For each setting city, it searches for the real places that the story names there and for their documented real models (Great Neck and Sands Point for West and East Egg), even where nothing was shot. A spot where a scene was both shot and set is "FILMED and SET". |
+| `book_context_researcher`, `city_researcher`, `landmark_researcher` | Only this title and year: never a sequel, prequel, remake or another film of the franchise. A place that no source ties to this film is left out. |
+| `book_context_formatter` | Every place is written with its city and country. A live run wrote bare "Centennial Park", so `keep_evidenced_screen_regions` found no evidence for the Sydney region and dropped it. |
+| `region_analyzer` (append) | A story city stays a region of its own when nothing was shot there, and the highlight says which places are where the story happens and which are where it was filmed. |
+| `evaluation/screen_v1.evalset.json` | 13 → 17 titles: *The Great Gatsby* (2013) and *Brokeback Mountain* (set in one place, shot in another), *Star Wars* (1977, `must_visit` + `other_work_places`), and *How the Grinch Stole Christmas* (2000, a studio-built world where a short journey is honest). *Emily in Paris* story places now include its later seasons' Provence, Riviera, Rome and Venice towns. |
+| `evaluation/tools/screen_scorers.py`, `run_screen_eval.py` | New metrics `place_coverage` (a case needs at least 0.75 of its `must_visit` places, counting the regions discovery offers) and `no_other_work_places` (hard). Live mode records the discovered regions. |
+
+`SCREEN_PROMPT_VERSION = "screen_v4"`; the film discovery cache re-keys on its own (`screen_prompt_hash`). Books do not read this file.
+
+### Live checks (2026-12-13, `gemini-3.1-flash-lite`, cache off, `--max-regions 3`)
+"Set here" stops out of all stops, summed over the runs. Before = `main` (`screen_v3`). One run is noisy (Amélie on `main` went 7/7, 6/7, 0/8; that is #129), so repeated titles were run three times.
+
+| Title | before | after |
+|---|---|---|
+| The Great Gatsby (2013) | Sydney + 1 New York stop (the Plaza) | Sydney + New York + Long Island (Great Neck, Sands Point) + Louisville offered; one of three runs lost two New York stops to the existing "no source" guard |
+| Brokeback Mountain | Alberta only | Alberta + Wyoming (Wind River Valley, Dubois) in every run |
+| Amélie, 3 runs | 13/22 | 12/25 (the first draft without the "FILMED and SET" line gave 0/28) |
+| Lost in Translation, 3 runs | 15/22 | 10/23 (first draft 4/25) |
+| Before Sunrise, 3 runs | 7/24 | 15/30 |
+| Star Wars (1977) | (prod) Ajim, Death Valley, Caserta | before the franchise line: Skellig Michael, Lake Como, Dubrovnik, Finse, Uyuni offered; after, 2 runs: Tunisia, Death Valley, Borehamwood only. Tikal (Guatemala) still missing: `place_coverage` 0.5 and 0.75 |
+
+Full run on the final prompts before the franchise line: 12/17 cases pass, `claim_precision` 1.0, `book_pairing_honesty` 1.0, `named_claims` 0.83, `place_coverage` 0.875; `RELEASE: BLOCKED` on `no_other_work_places` (Star Wars), which the franchise line then fixed in two repeat runs.
+
+---
+
 ## screen_v3, and the v12 clarity block amended — 2026-12-09 (QA on "Notting Hill")
 
 **Why:** QA on a fresh "Notting Hill" (1999) film journey on main found two text problems.
