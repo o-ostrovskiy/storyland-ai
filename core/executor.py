@@ -1381,6 +1381,7 @@ class WorkflowExecutor:
             result = await rewrite_journey_text(
                 itinerary, title=title or "", creator=author or "",
                 kind=kind if isinstance(kind, str) else "book", generate=generate,
+                travel_note=None,  # a composition has no travel note of its own
             )
         except Exception as exc:  # noqa: BLE001 - never fail a journey here
             logger.warning("compose_text_rewrite_failed", job_id=job_id[:8], error=str(exc)[:200])

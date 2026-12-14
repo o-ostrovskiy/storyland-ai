@@ -76,3 +76,16 @@ def test_the_app_turns_the_check_on():
                              langfuse_host=None, environment="test")
     assert ExecutorConfig.from_config(config).journey_text_check is True
     assert ExecutorConfig(model_name="m", google_api_key="k").journey_text_check is False
+
+
+
+@pytest.mark.asyncio
+async def test_the_composer_rewrite_asks_for_no_travel_note_and_ignores_one():
+    """QA 186 on staging: every retry was refused for a "This journey…" travel
+    note the composed journey does not even have."""
+    answer = {**GOOD_ANSWER, "travel_note": "This journey visits the glen."}
+    generate, calls = _gen(answer)
+    out = await WorkflowExecutor._clean_journey_text(_executor(generate), json.loads(json.dumps(BAD)),
+                                                     "Harry Potter", "J.K. Rowling", "book", "job-1234")
+    assert out["summary_text"].startswith("Harry rides") and len(calls) == 1
+    assert '"travel_note"' not in calls[0] and "travel_note, headline" not in calls[0]
