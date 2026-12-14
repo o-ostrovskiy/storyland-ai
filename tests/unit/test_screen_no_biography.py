@@ -495,3 +495,68 @@ class TestComposeSeam:
         it = {"cities": [_city("Oslo", "Norway", _stop("Akershus", None))], "summary_text": "s"}
         events = await _compose_events(monkeypatch, None, it)
         assert any(isinstance(e, ItineraryReady) for e in events)
+
+
+# ── ai-private#143 follow-up: a region's own highlights can name the evidence ──
+
+_STAR_WARS_RESEARCH = {
+    "story_locations": [],
+    # prod 2026-12-14, trace 8509953d: Death Valley came back as its spots, Elstree without its town
+    "filming_locations": [
+        "Matmata, Tunisia", "Nefta, Tunisia", "Chott el Djerid, Tunisia", "Sidi Bouhlel, Tunisia",
+        "Stovepipe Wells, United States", "Artists Palette, United States", "Desolation Canyon, United States",
+        "Elstree Studios, United Kingdom", "Tikal, Guatemala",
+    ],
+}
+
+
+def _described(region_id, highlights, *cities, admin_area=None, primary=None):
+    return {**_region(region_id, *cities, admin_area=admin_area, primary=primary), "highlights": highlights}
+
+
+class TestHighlightsAsEvidence:
+    def test_the_star_wars_regions_dropped_on_prod_now_stay(self):
+        death_valley = _described(
+            2, "Mesquite Flat Sand Dunes, Artist's Palette, and Desolation Canyon provided the landscape backdrops "
+               "for the planet Tatooine.",
+            ("Death Valley National Park", "USA"), admin_area="California", primary="Death Valley National Park",
+        )
+        elstree = _described(
+            4, "Elstree Studios in Borehamwood housed the interior sets.",
+            ("Borehamwood", "England"), admin_area="Hertfordshire", primary="Borehamwood",
+        )
+        tunisia = _region(1, ("Matmata", "Tunisia"), ("Nefta", "Tunisia"))
+        ra = {"regions": [tunisia, death_valley, elstree]}
+        out, dropped = keep_evidenced_screen_regions(ra, "film", _STAR_WARS_RESEARCH)
+        assert dropped == 0
+        assert [r["region_id"] for r in out["regions"]] == [1, 2, 4]
+
+    def test_a_one_word_place_in_the_highlights_is_not_enough(self):
+        # A biography region must not pass because its text names a city of the work.
+        hometown = _described(1, "The director grew up here, an hour from Oslo.", ("Sarpsborg", "Norway"))
+        out, dropped = keep_evidenced_screen_regions({"regions": [hometown]}, "film", {"filming_locations": ["Oslo, Norway"]})
+        assert dropped == 1
+
+    def test_codex_p2_a_hometown_naming_the_story_city_goes(self):
+        # Codex P2 on #372: "grew up in Cincinnati before moving to New York, where the film is set".
+        hometown = _described(
+            1, "The director grew up here before moving to New York City, where the film is set.",
+            ("Cincinnati", "United States"),
+        )
+        new_york = _region(2, ("New York City", "United States"))
+        out, dropped = keep_evidenced_screen_regions(
+            {"regions": [hometown, new_york]}, "film", {"story_locations": ["New York City, United States"]}
+        )
+        assert dropped == 1
+        assert [r["region_id"] for r in out["regions"]] == [2]
+
+    def test_a_described_place_in_another_country_does_not_count(self):
+        hometown = _described(1, "Close to the Desolation Canyon of the film, in spirit.", ("Sarpsborg", "Norway"))
+        out, dropped = keep_evidenced_screen_regions(
+            {"regions": [hometown]}, "film", {"filming_locations": ["Desolation Canyon, United States"]}
+        )
+        assert dropped == 1
+
+    def test_highlights_without_an_evidenced_place_do_not_count(self):
+        hometown = _described(1, "Kristoffer Borgli's birthplace and early life.", ("Sarpsborg", "Norway"))
+        assert not region_has_evidence(hometown, ["Desolation Canyon, United States"])
