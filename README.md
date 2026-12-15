@@ -324,7 +324,7 @@ storyland-ai/
 │   ├── local_atmosphere_agent.py    # Researcher+formatter for "near me" mode
 │   ├── expansion_agent.py           # Researcher+formatter for place expansion chips
 │   ├── book_recommendation_agent.py # Researcher+formatter for "Find books like this" chip
-│   ├── place_to_book_agent.py        # Researcher+formatter for place→book reverse discovery
+│   ├── place_to_book_agent.py        # Researchers (general + one per group of story kinds) + formatter for place→book
 │   ├── wikidata_nodes.py             # Wikidata lookup + evidence graph nodes for place→book (no model call)
 │   ├── region_analyzer_agent.py     # Geographic region grouping
 │   ├── orchestrator.py              # Two-phase + local-atmosphere + expansion + book-rec + place→book workflows
@@ -343,8 +343,9 @@ storyland-ai/
 │       ├── v11.json              # + expansions stay in the parent city (ai-private#103)
 │       ├── v12.json              # + shared clarity block, no markdown
 │       ├── v13.json              # + plainer book recommendations
-│       ├── v14.json              # Current prompts (CURRENT_PROMPT_VERSION): v13 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v13
-│       ├── legacy_shared.json    # Blocks and messages for v2-v13, frozen as the code held them (never edited)
+│       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
+│       ├── v15.json              # Current prompts (CURRENT_PROMPT_VERSION): v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
+│       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
 │       ├── journey_rewrite_v1.json  # The journey text rewrite prompt (core/journey_rewrite.py)
 │       ├── screen_v1.json        # Film and series overlay, kept for history
 │       ├── screen_v2.json        # Film and series overlay (history)
@@ -415,7 +416,7 @@ Agent prompts include reliability improvements:
 - **Error handling:** `"If the tool returns an error, report it clearly and explain what went wrong"`
 - **Disambiguation:** Book title and author injected into search queries to avoid confusion with similarly-named books
 
-**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v14.json` (`v1.json`–`v13.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v14`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
+**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v15.json` (`v1.json`–`v14.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v15`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
 
 ## Deployment
 

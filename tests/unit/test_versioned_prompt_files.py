@@ -29,9 +29,9 @@ def test_the_current_version_carries_its_own_blocks_and_messages():
     assert JOURNEY_CLARITY_BLOCK == data["blocks"]["clarity_block"]
 
 
-def test_versions_before_v14_read_the_frozen_legacy_text():
+def test_versions_before_v15_read_the_frozen_legacy_text():
     legacy = json.loads((PROMPTS / "legacy_shared.json").read_text(encoding="utf-8"))
-    for n in range(2, 14):
+    for n in range(2, 15):
         assert prompt_text(f"v{n}")["blocks"] == legacy["blocks"]
     assert clarity_block("v11") == READER_CLARITY_RULES == legacy["blocks"]["clarity_block_before_v12"]
     assert clarity_block("v12") == legacy["blocks"]["clarity_block"]
@@ -51,8 +51,8 @@ def test_every_message_template_formats_without_stray_braces():
 
 
 def test_moving_the_text_moved_the_content_hash_once():
-    # v14's agents equal v13's, but the file differs, so the cache version moves once.
-    assert prompt_content_hash("v14") != prompt_content_hash("v13")
+    # v15's agents equal v14's, but the file differs, so the cache version moves once.
+    assert prompt_content_hash("v15") != prompt_content_hash("v14")
 
 
 @pytest.mark.parametrize("name", sorted(JUDGE_VERSIONS))

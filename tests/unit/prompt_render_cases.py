@@ -3,7 +3,7 @@ for a fixed set of inputs (feat/versioned-prompts-evals, 2026-12-13).
 
 ``render_all()`` returns ``{name: rendered text}``. The fixture
 ``fixtures/prompt_renders_origin_main.json`` holds the SHA-256 of each text as
-origin/main rendered it (532041e, and e66a48f for what v13 changed), before the fixed text moved out of the code
+origin/main rendered it (532041e, and e66a48f and 747794e for what v13 and v14 changed), before the fixed text moved out of the code
 into versioned prompt files. ``test_prompt_renders_unchanged.py`` renders the
 same inputs on this tree and asserts every hash is unchanged: the move did not
 change one byte that a model sees.
@@ -21,10 +21,10 @@ from typing import Callable, Dict, Iterator
 MODEL = "gemini-render-check"
 
 #: The prompt version these renders were captured at. It never moves: a later
-#: version (v15, ...) is a new prompt and may change text, but it must not change
-#: what v14 renders. Every case below renders at this version, never at
+#: version (v16, ...) is a new prompt and may change text, but it must not change
+#: what v15 renders. Every case below renders at this version, never at
 #: ``CURRENT_PROMPT_VERSION``, so a version bump leaves the pin green.
-RENDER_VERSION = "v14"
+RENDER_VERSION = "v15"
 
 # Inputs. Titles with braces, quotes and non-ASCII on purpose: a template
 # change from f-strings to str.format must not trip on them.
@@ -48,11 +48,11 @@ def _agent_prompts(out: Dict[str, str]) -> None:
     from agents.prompts import load_prompts
     from agents.work_prompts import for_kind
 
-    for n in range(2, 14):  # v1.json predates half the agents and does not load
+    for n in range(2, 15):  # v1.json predates half the agents and does not load
         version = f"v{n}"
         for name, text in dataclasses.asdict(load_prompts(version)).items():
             out[f"load_prompts/{version}/{name}"] = text
-    for version in ("v10", "v11", "v12", "v13"):
+    for version in ("v10", "v11", "v12", "v13", "v14"):
         for kind in ("film", "series"):
             for name, text in dataclasses.asdict(for_kind(kind, version)).items():
                 out[f"for_kind/{kind}/{version}/{name}"] = text
@@ -105,7 +105,7 @@ def _factory_instructions(out: Dict[str, str]) -> None:
     from agents.discovery_agents import create_author_agents, create_city_agents, create_landmark_agents
     from agents.expansion_agent import create_expansion_agents
     from agents.local_atmosphere_agent import create_local_atmosphere_agents
-    from agents.place_to_book_agent import create_place_to_book_agents
+    from agents.place_to_book_agent import create_place_to_book_agents, create_story_researchers
     from agents.region_analyzer_agent import create_region_analyzer_agent
     from agents.trip_composer_agent import create_trip_composer_agent
     from agents.work_prompts import for_kind
@@ -134,6 +134,7 @@ def _factory_instructions(out: Dict[str, str]) -> None:
         put(f"factory/{kind}/local_atmosphere", create_local_atmosphere_agents(
             MODEL, google_search, "New York, NY 10013", 60, preferences={"budget": "low"}, prompts=prompts))
         put(f"factory/{kind}/place_to_book", create_place_to_book_agents(MODEL, google_search, "Lisbon", prompts=prompts))
+        put(f"factory/{kind}/place_to_book", create_story_researchers(MODEL, google_search, "Lisbon", prompts=prompts))
 
 
 def _user_messages(out: Dict[str, str]) -> None:
@@ -160,6 +161,13 @@ def _user_messages(out: Dict[str, str]) -> None:
             title, author, "Tokyo, Kyoto")
     out["user/place_to_book"] = core_prompts.build_place_to_book_prompt("Lisbon")
     out["user/expansion_no_existing_places"] = core_prompts.NO_EXISTING_PLACES
+
+
+def _no_research(out: Dict[str, str]) -> None:
+    from agents.wikidata_nodes import create_research_node, create_wikidata_evidence_node
+
+    out["place_to_book/no_research"] = create_research_node("Lisbon")._func({})
+    out["place_to_book/no_evidence"] = create_wikidata_evidence_node("Lisbon")._func(None)
 
 
 def _wikidata(out: Dict[str, str]) -> None:
@@ -254,6 +262,7 @@ RENDERERS: Dict[str, Callable[[Dict[str, str]], None]] = {
     "blocks": _blocks,
     "factory_instructions": _factory_instructions,
     "user_messages": _user_messages,
+    "no_research": _no_research,
     "wikidata": _wikidata,
     "journey_rewrite": _journey_rewrite,
     "retry": _retry,

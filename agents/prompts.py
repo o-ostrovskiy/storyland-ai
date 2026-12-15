@@ -96,16 +96,24 @@ from pathlib import Path
 # is agents/book_recommendation_agent.py's clean_book_recommendations. The
 # discovery cache flips on its own (fingerprint); the place2book key moves to
 # place2book:v2:v13:…, a flush this change does not need.
-# v14 (2026-12-15, "every prompt we use must be versioned"): v13 with no change
+# v14 (2026-12-15, storyland-ai-private#142): v13 + place_to_book only. The new
+# place_to_book_story_researcher runs beside the general researcher, once per
+# group of story kinds; the formatter labels each book (kind, classic) and fills
+# pick, moments and kind_lines, which the place page turns into its sections.
+# The story prompt is short on purpose. The first draft put every kind into the
+# general prompt, and flash-lite then answered from memory: it searched in 1 of
+# 12 runs (v13: 9 of 12; the short prompts: 30 of 36). The place2book key moves
+# to place2book:v2:v14:…, which this change needs: a v13 answer has no labels.
+# v15 (2026-12-15, "every prompt we use must be versioned"): v14 with no change
 # to any text a model sees. The fixed text that lived in code (book identity and
 # book facts headers, SAME_TITLE_RULE, the book-context reference and search
 # hints, JOURNEY_CLARITY_BLOCK, the tone guardrail, every flow's user message
-# and the Wikidata records note) moved into v14.json's "blocks" and "messages"
-# (see prompt_text()). Every rendered prompt is byte-identical to v13
+# the place-to-book search phrases and the Wikidata records note) moved into v15.json's "blocks" and "messages"
+# (see prompt_text()). Every rendered prompt is byte-identical to v14
 # (tests/unit/test_prompt_renders_unchanged.py), but the content hash and this
 # source changed, so the discovery and compose caches refill once, and the
-# place2book key moves to place2book:v2:v14:….
-CURRENT_PROMPT_VERSION = "v14"
+# place2book key moves to place2book:v2:v15:….
+CURRENT_PROMPT_VERSION = "v15"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -132,6 +140,9 @@ class AgentPrompts:
     book_recommendation_formatter: str   # template with {book_title}, {author}, {destinations}, {themes}
     place_to_book_researcher: str  # template with {place}
     place_to_book_formatter: str  # template with {place}
+    # From v14: template with {place} and {searches}; "" in older versions, which
+    # run the general researcher alone.
+    place_to_book_story_researcher: str = ""
 
 
 _LEGACY_SHARED = "legacy_shared"
@@ -145,9 +156,9 @@ def prompt_text(version: str = CURRENT_PROMPT_VERSION) -> dict:
     agent instructions (book identity and book facts headers, the same-title
     rule, the book-context reference and search hints, the clarity block, the
     tone guardrail); ``messages`` are the user messages each flow sends and the
-    Wikidata records note. From v14 the version file carries them itself, so a
+    Wikidata records note. From v15 the version file carries them itself, so a
     change to any of them is a new prompt version and moves the content hash
-    (and so the cache) like any other prompt edit. v2-v13 have none of their
+    (and so the cache) like any other prompt edit. v2-v14 have none of their
     own and read ``legacy_shared.json``, the text frozen as the code held it
     when it moved out (2026-12-13), so a pinned old version renders as before.
     """

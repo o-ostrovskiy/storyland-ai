@@ -4,26 +4,53 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
-## v14, journey_rewrite_v1 and versioned judges: every prompt in a versioned file — 2026-12-15
+## v15, journey_rewrite_v1 and versioned judges: every prompt in a versioned file — 2026-12-15
 
 **Why:** Olga, 2026-12-13: "every prompt we use must be versioned, and every prompt must have evals." The agent instructions were already in `vN.json`, but other text that models receive was still written in code: the book identity and book facts headers, the same-title rule, the book-context reference and search hints, the clarity block, the tone guardrail, the user message of every flow, the Wikidata records note, the whole journey-rewrite prompt, and every eval judge prompt. A change to that text had no version, and the rewrite prompt and four of the judges had no eval.
 
-**Numbering:** written as v13 in storyland-ai PR #373, renumbered v14 when #369 (v13, plainer book recommendations) merged first. v14 = v13 + the changes below.
+**Numbering:** written as v13 in storyland-ai PR #373, renumbered twice as other prompt changes merged first: #369 took v13 (plainer book recommendations) and #377 took v14 (place→book sections). v15 = v14 + the changes below.
 
 ### Changes
 | Where | Change |
 |---|---|
-| `agents/prompts/v14.json` | v13's agents unchanged, plus `blocks` (the pieces added to agent instructions) and `messages` (each flow's user message and the Wikidata records note). `agents/prompts.py`, `agents/book_context_agent.py`, `agents/wikidata_nodes.py`, `core/prompts.py`, `core/executor.py`, `core/place_to_book.py` and `core/guardrails/tone_guardrail.py` now only choose and join that text (`prompt_text()`, `prompt_block()`, `prompt_message()`). The expansion, book-recommendation and place→book user messages moved from inline f-strings into `core/prompts.py` builders. |
-| `agents/prompts/legacy_shared.json` | The same blocks and messages as the code held them, plus `READER_CLARITY_RULES`. Versions v2-v13 have none of their own and read this file, so a pinned old version renders as before. Never edited. |
+| `agents/prompts/v15.json` | v14's agents unchanged, plus `blocks` (the pieces added to agent instructions, and the search phrases of the place→book story researchers) and `messages` (each flow's user message, the Wikidata records note and the two lines that say no research was found). `agents/prompts.py`, `agents/book_context_agent.py`, `agents/wikidata_nodes.py`, `core/prompts.py`, `core/executor.py`, `core/place_to_book.py` and `core/guardrails/tone_guardrail.py` now only choose and join that text (`prompt_text()`, `prompt_block()`, `prompt_message()`). The expansion, book-recommendation and place→book user messages moved from inline f-strings into `core/prompts.py` builders. |
+| `agents/prompts/legacy_shared.json` | The same blocks and messages as the code held them, plus `READER_CLARITY_RULES`. Versions v2-v14 have none of their own and read this file, so a pinned old version renders as before. Never edited. |
 | `agents/prompts/journey_rewrite_v1.json` | The journey-rewrite prompt and its retry line (`JOURNEY_REWRITE_PROMPT_VERSION` in `core/journey_rewrite.py`, which logs it on every rewrite). It carries its own copy of the clarity block, so a later agent version does not change it without a new rewrite version. Synced to Langfuse as `storyland-ai/journey_rewrite`. |
 | `evaluation/judges/*_v1.json` | The five judge prompts: `itinerary_quality_v1`, `criteria_coverage_v1`, `book_recommendation_reasons_v1`, `place_recall_alias_v1`, `place_recall_filler_v1` (`evaluation/tools/judge_prompts.py`). Each run stamps `judge_prompt_versions` (version and 12-char hash) into its results JSON and Langfuse run metadata. |
 | `evaluation/tools/run_journey_rewrite_eval.py`, `evaluation/journey_rewrite_v1.evalset.json` | New eval for the rewrite: 8 saved journeys, deterministic checks, a `RELEASE:` verdict; `make eval-journey-rewrite`. |
 
-**No rendered prompt changed.** `tests/unit/test_prompt_renders_unchanged.py` pins the SHA-256 of 528 rendered texts captured from origin/main (532041e; everything v13 changed or added, from e66a48f): every agent instruction of v2-v13 for books, films and series, the instructions the factories build, every user message, the Wikidata note, the rewrite prompt and its retry line, and every judge prompt. All are byte-identical on this tree, and v14 renders exactly what v13 does.
+**No rendered prompt changed.** `tests/unit/test_prompt_renders_unchanged.py` pins the SHA-256 of 619 rendered texts captured from origin/main (532041e; everything v13 and v14 changed or added, from e66a48f and 747794e): every agent instruction of v2-v14 for books, films and series, the instructions the factories build, every user message, the Wikidata note, the rewrite prompt and its retry line, and every judge prompt. All are byte-identical on this tree, and v15 renders exactly what v14 does.
 
-**Cache impact: one refill.** The content hash of the active prompt file (`v13.json` → `v14.json`) and the source of `agents/prompts.py` and `core/prompts.py` changed, so the discovery and compose cache versions move and both caches refill once, from first use after the deploy. The place→book key moves to `place2book:v2:v14:…`, so that cache refills once too. Nothing a reader sees changes: the new entries are built from the same prompts.
+**Cache impact: one refill.** The content hash of the active prompt file (`v14.json` → `v15.json`) and the source of `agents/prompts.py` and `core/prompts.py` changed, so the discovery and compose cache versions move and both caches refill once, from first use after the deploy. The place→book key moves to `place2book:v2:v15:…`, so that cache refills once too. Nothing a reader sees changes: the new entries are built from the same prompts.
 
-**Eval runs:** none. No model was called for this change; the rewrite eval was run only against a fake model in the unit tests. A first live run (`make eval-journey-rewrite ARGS=--live`, about $0.03-0.08) waits for Olga's yes.
+**Eval runs:** the journey-rewrite eval, live on 2026-12-13 with Olga's yes: `RELEASE: ALLOWED`, 7 of 8 journeys, 1.6 tries on average, 13 calls, about $0.01. The refused one (Rebecca) kept "This journey…" in the travel note three times; ai-private#146 owns that. The rewrite prompt has not changed since.
+
+---
+
+## v14 — 2026-12-15 (storyland-ai-private#142)
+
+**Why:** the place page's sections (one book to read, kinds of story, a book for each part of the journey, the classics) existed for Lisbon only, picked by hand. Every other place got one list of mostly classics.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/v14.json` | v13 + place→book only. New `place_to_book_story_researcher`: a short search-first prompt, run three times beside the general researcher (crime and history · nonfiction · love, family and local writers; the search phrases are `STORY_SEARCHES` in `agents/place_to_book_agent.py`). `place_to_book_formatter` labels each book (`kind`, `classic`), fills `pick`, `moments` and `kind_lines`, leaves out guidebooks, and says what a book is about instead of praising it. `place_to_book_researcher` is v13's text unchanged. |
+| `core/place_to_book.py` | Text from a researcher with no search receipt is not evidence (`searched_text`); a run where nobody searched is repeated once and never cached. A list under `TOP_UP_BELOW` (6) books gets one more run and the two are merged. `keep_guide_for` drops a pick, moment or line whose book did not survive the filters. A book with no named author is dropped. |
+
+### What the first draft taught
+The first draft put every kind into the general prompt. `gemini-3.1-flash-lite` then stopped searching and answered from memory, and nothing in the answer showed it. Search receipts per prompt, 12 runs each (6 places × 2):
+
+| prompt | runs that searched |
+|---|---|
+| v13 general | 9 / 12 |
+| v14 first draft (one long prompt) | 1 / 12 |
+| the same with "search first" at the top and bottom | 3 / 12 |
+| short: crime + history · nonfiction · love + family | 8 / 12 · 12 / 12 · 10 / 12 |
+
+### Eval
+`place_to_book_v1` (17 cases, Sochi added), empty cache, `p2b_eval_search_20261215_140154`: 17/17, `grounding_clean`, `no_duplicate_titles` and `authors_correct` 1.0, p50 10.9 s, p95 20.6 s, $0.17. An earlier draft answered Macondo and Wakanda with books (14/16); the "invented place" rule in both new prompts fixed it.
+
+Cache: the discovery cache flips on its own (fingerprint); the place2book key moves to `place2book:v2:v14:…`.
 
 ---
 
