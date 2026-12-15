@@ -113,7 +113,15 @@ from pathlib import Path
 # (tests/unit/test_prompt_renders_unchanged.py), but the content hash and this
 # source changed, so the discovery and compose caches refill once, and the
 # place2book key moves to place2book:v2:v15:….
-CURRENT_PROMPT_VERSION = "v15"
+# v16 (2026-12-15): v15 + one search instead of several in three book
+# researchers. book_context_researcher, city_researcher and author_researcher
+# each run ONE combined google_search query (a second only when the first finds
+# nothing about the work); the two book-context search hints became one query.
+# landmark_researcher, which finds the book's places, is unchanged, and films
+# and series keep their own researchers (screen_v5.json). The discovery cache
+# flips on its own (fingerprint); the place2book key moves to
+# place2book:v2:v16:…, a flush this change does not need.
+CURRENT_PROMPT_VERSION = "v16"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}

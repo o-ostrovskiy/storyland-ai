@@ -1701,6 +1701,21 @@ Prompt v13 changes only `book_recommendation_formatter`: one concrete tie per re
 - "Source book" becomes the bare title, without italics: the reason is plain text.
 - Whether a reason has a real tie and true facts is checked only by the eval's judge, not in code.
 
+## 51. Book Context, Cities and Author Each Search Once (2026-12-15)
+
+### Context
+A book's discovery ran 13.5 `google_search` queries on average (43 live discoveries, 2026-12-11 to 12-15, films included): 3.8 in the book-context researcher, 2.6 in the city researcher, 6.0 in the landmark researcher and 2.9 in the author researcher. Search is billed per query on Gemini 3 models. The prompts asked for this: each listed several queries to try, one per fact. Themes, characters and period were separate searches, and so were the author's birthplace, house, museum and memorials, although one results page usually covers them.
+
+### Decision
+Prompt v16 (v15 + three researchers). `book_context_researcher`, `city_researcher` and `author_researcher` each run one combined query, and a second one only when the first finds nothing about the work. `landmark_researcher` keeps its several searches (ADR #47): the precise addresses come from precise queries, and place recall is what the route depends on. Films and series keep their own researchers (`screen_v5.json`).
+
+### Consequences
+- The limit is an instruction, not a guarantee: the built-in tool has no query cap, so the model can still run more. Count queries from the search receipts after any change here.
+- The prompts require the one search before anything is written. A researcher that skips it leaves its payload unverified (ADR on search receipts), so the change must be judged on skipped searches as well as on the query count.
+- The near-me flow shares `book_context_researcher`, so it searches less too.
+
+---
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |

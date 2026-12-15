@@ -4,6 +4,41 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v16 — 2026-12-15: one search each for book context, cities and author
+
+**Why:** one book's discovery ran 13.5 `google_search` queries on average (43 live discoveries, 2026-12-11 to 12-15, films included). Search is billed per query on Gemini 3 models, and the prompts asked for one query per fact.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/v16.json` | v15 + `book_context_researcher`, `city_researcher` and `author_researcher`: one combined query before writing anything, a second only when the first finds nothing about the work. `blocks.book_context_search_hint` and `blocks.book_context_search_hint_from_history` became one query each. `landmark_researcher` is unchanged (ADR #47), and so are films and series (`screen_v5.json`). |
+
+### Searches per book
+| Researcher | v15, 43 live discoveries (mean) | v16, 5 books |
+|---|---|---|
+| book context | 3.8 | 1, 1, 1, 1, 1 |
+| cities | 2.6 | 1, 1, 1, 1, 1 |
+| author | 2.9 | 1, 1, 1, 1, 1 |
+| landmarks (unchanged) | 6.0 | 7, 8, 10, 10, 4 |
+| **total** | **13.5** | **10.8** |
+
+The live means per researcher count the runs that searched. No researcher skipped its search on v16. The landmark researcher ran more than its live mean here (7.8 against 6.0); five books cannot say whether that is the choice of books or the model making up for the other three.
+
+### Eval
+A smoke run, not the release gate: 4 books of `place_recall_v1` plus *Dune* (an invented world, discovery only), no judge, one run. Same four books in `place_recall_baseline.md` (prompt v12):
+
+| | Baseline (v12) | v16 |
+|---|---|---|
+| Discovery recall, in book | 25/38 | 28/38 |
+| Route recall, in book | 27/38 | 28/38 |
+| Route recall, all gold | 35/54 | 34/54 |
+
+*Dune* still came back with real cities (Tacoma, Florence, San Francisco, Budapest, Aqaba). **Before this ships:** the full 17-book `make eval-place-recall` with its release line.
+
+**Cache impact:** the discovery and compose caches refill once; the place→book key moves to `place2book:v2:v16:…`.
+
+---
+
 ## v15, journey_rewrite_v1 and versioned judges: every prompt in a versioned file — 2026-12-15
 
 **Why:** Olga, 2026-12-13: "every prompt we use must be versioned, and every prompt must have evals." The agent instructions were already in `vN.json`, but other text that models receive was still written in code: the book identity and book facts headers, the same-title rule, the book-context reference and search hints, the clarity block, the tone guardrail, the user message of every flow, the Wikidata records note, the whole journey-rewrite prompt, and every eval judge prompt. A change to that text had no version, and the rewrite prompt and four of the judges had no eval.
