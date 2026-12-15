@@ -35,6 +35,12 @@ import re
 import unicodedata
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
+from evaluation.tools.judge_prompts import (
+    PLACE_RECALL_ALIAS_JUDGE_VERSION,
+    PLACE_RECALL_FILLER_JUDGE_VERSION,
+    load_judge,
+)
+
 IN_BOOK = "IN_BOOK"
 MODEL = "MODEL"
 STAGES = ("discovery", "route")
@@ -236,27 +242,22 @@ def _parse_json(text: str) -> Any:
 
 
 def build_alias_prompt(book: str, unmatched: Sequence[Dict[str, Any]], stops: Sequence[Dict[str, Any]]) -> str:
+    judge = load_judge(PLACE_RECALL_ALIAS_JUDGE_VERSION)
     gold_lines = "\n".join(
-        f'{i}. "{g["name"]}" (also called: {", ".join(g.get("aliases") or []) or "-"}) — {g.get("city", "")}'
+        judge["gold_line"].format(
+            index=i, name=g["name"], aliases=", ".join(g.get("aliases") or []) or judge["no_aliases"],
+            city=g.get("city", ""),
+        )
         for i, g in enumerate(unmatched)
     )
     stop_lines = "\n".join(
-        f'{j}. "{s["name"]}" — {s.get("city", "")}{" — " + s["address"] if s.get("address") else ""}'
+        judge["stop_line"].format(
+            index=j, name=s["name"], city=s.get("city", ""),
+            address=judge["stop_address"].format(address=s["address"]) if s.get("address") else "",
+        )
         for j, s in enumerate(stops)
     )
-    return (
-        f"Book: {book}\n\n"
-        "Below are REFERENCE places (real, visitable places tied to this book) and RETURNED stops "
-        "from a travel itinerary. For each reference place, find the returned stop that is the SAME "
-        "physical place — possibly under another name, a historic name, a fictional name the book "
-        "uses for it, or a building/street that contains it (e.g. 'Herzen House' = 'Griboyedov "
-        "House'; 'Hotel Metropol' contains 'the Piazza restaurant'). A stop in the same city or "
-        "neighborhood that is a DIFFERENT building, street or site is NOT a match. A whole city or "
-        "district matches only a reference place that is itself that city or district.\n\n"
-        f"REFERENCE places:\n{gold_lines}\n\nRETURNED stops:\n{stop_lines}\n\n"
-        'Respond with ONLY a JSON object: {"matches": [{"ref": <reference number>, '
-        '"stop": <returned stop number or null>}]} with one entry per reference place.'
-    )
+    return judge["prompt"].format(book=book, gold_lines=gold_lines, stop_lines=stop_lines)
 
 
 def judge_alias_matches(
@@ -277,24 +278,14 @@ def judge_alias_matches(
 
 
 def build_filler_prompt(book: str, author: str, stops: Sequence[Dict[str, Any]]) -> str:
+    judge = load_judge(PLACE_RECALL_FILLER_JUDGE_VERSION)
     stop_lines = "\n".join(
-        f'{j}. "{s["name"]}" — {s.get("city", "")} — given reason: {s.get("why", "")[:300]}'
+        judge["stop_line"].format(
+            index=j, name=s["name"], city=s.get("city", ""), why=s.get("why", "")[: judge["why_max_chars"]]
+        )
         for j, s in enumerate(stops)
     )
-    return (
-        f'Book: "{book}" by {author}\n\n'
-        "Label each travel stop below by its real link to this book. Use your knowledge of the book, "
-        "not the given reason alone — the reason may overstate the link.\n"
-        '- "scene": the place appears in the book (a scene happens there, a character goes there, or '
-        "it is named in the text), or it is the documented real model of a setting in the book.\n"
-        '- "author": a site from the author\'s life (home, grave, museum, a place they wrote).\n'
-        '- "adaptation": a filming location of a film or series adaptation.\n'
-        '- "mood": none of the above — the stop only shares an atmosphere, period, theme or genre '
-        "with the book (\"evokes\", \"reflects the themes\", \"captures the spirit\").\n\n"
-        f"Stops:\n{stop_lines}\n\n"
-        'Respond with ONLY a JSON object: {"labels": [{"stop": <number>, "label": '
-        '"scene|author|adaptation|mood"}]} with one entry per stop.'
-    )
+    return judge["prompt"].format(book=book, author=author, stop_lines=stop_lines)
 
 
 def judge_stop_labels(judge: JudgeFn, book: str, author: str, stops: Sequence[Dict[str, Any]]) -> List[Optional[str]]:

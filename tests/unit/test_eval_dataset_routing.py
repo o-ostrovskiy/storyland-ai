@@ -12,6 +12,8 @@ Routing is now explicit via each evalset's top-level ``flow`` field.
 import json
 from pathlib import Path
 
+import pytest
+
 from evaluation.tools.langfuse_eval import LangfuseEvalPipeline
 from evaluation.tools.run_scheduled_eval import (
     DEDICATED_RUNNERS,
@@ -72,6 +74,7 @@ def test_all_committed_evalsets_declare_expected_flows():
         "screen_v1": "screen",
         "place_recall_v1": "place_recall",
         "book_recommendation_v1": "book_recommendation",
+        "journey_rewrite_v1": "journey_rewrite",
     }
     for path in (REPO_ROOT / "evaluation").glob("*.evalset.json"):
         evalset = json.loads(path.read_text())
@@ -128,6 +131,33 @@ def test_extract_input_book_recommendation_shape():
     assert LangfuseEvalPipeline._extract_input_from_case(case) == {
         "book_title": "Ali and Nino", "author": "Kurban Said",
         "destinations": ["Baku", "Tbilisi"], "themes": ["love across cultures"],
+    }
+
+
+def test_extract_input_journey_rewrite_keeps_the_saved_journey():
+    # Codex P2 on ai#373: with no rewrite branch the synced input was {"book_title": "", "author": ""},
+    # dropping the saved itinerary, the note, the title, the creator and the kind.
+    evalset = json.loads((Path(__file__).resolve().parents[2] / "evaluation" / "journey_rewrite_v1.evalset.json").read_text())
+    case = evalset["eval_cases"][0]
+    assert LangfuseEvalPipeline._extract_input_from_case(case) == {
+        "itinerary": case["itinerary"],
+        "travel_note": case["travel_note"],
+        "title": case["title"],
+        "creator": case["creator"],
+        "kind": case["kind"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [({}, None), ({"travel_note": None}, None), ({"travel_note": ""}, "")],
+    ids=["absent", "null", "empty"],
+)
+def test_extract_input_journey_rewrite_keeps_no_note_apart_from_an_empty_one(note, expected):
+    """``None`` tells the rewrite prompt to ask for no travel note; ``""`` asks for one (Codex on ai#373)."""
+    case = {"eval_id": "x", "itinerary": {"headline": "H"}, "title": "T", "creator": "C", "kind": "film", **note}
+    assert LangfuseEvalPipeline._extract_input_from_case(case) == {
+        "itinerary": {"headline": "H"}, "travel_note": expected, "title": "T", "creator": "C", "kind": "film",
     }
 
 

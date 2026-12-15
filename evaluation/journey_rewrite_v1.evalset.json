@@ -1,0 +1,372 @@
+{
+  "eval_set_id": "journey_rewrite_v1",
+  "name": "Journey text rewrite eval v1",
+  "description": "The text-only rewrite of a saved journey (core/journey_rewrite.py, POST /api/v1/itinerary/rewrite-text and the composer's text check). 8 hand-made saved journeys built from the cases in tests/unit/test_journey_rewrite.py and the QA findings named in core/journey_rewrite.py: a book, a film with a story-only stop, a series, two towns with a linked and a vague source, years in the old text, a hedged real-model claim, old highlights and markdown, and a fresh composition with a stock opening. Scored by evaluation/tools/run_journey_rewrite_eval.py with deterministic checks only (no judge): shape kept, stop identity kept, text_problem clean, no new years, highlights intact, attempts used.",
+  "version": "1.0",
+  "flow": "journey_rewrite",
+  "eval_cases": [
+    {
+      "eval_id": "rewrite_harry_potter_old_language",
+      "covers": "a book; old prompt language everywhere (This itinerary, tailored, budget, stock words); a tip with a budget line; a travel note",
+      "title": "Harry Potter and the Deathly Hallows",
+      "creator": "J.K. Rowling",
+      "kind": "book",
+      "travel_note": "Two relaxed days that suit a moderate budget.",
+      "itinerary": {
+        "headline": "Explore the wizarding world of the Highlands",
+        "summary_text": "This itinerary, tailored for a moderate budget, explores the stunning Highlands.",
+        "cities": [
+          {
+            "name": "Scottish Highlands",
+            "country": "United Kingdom",
+            "days_suggested": 2,
+            "overview": "Tailored to your preferences, this trip explores iconic sites.",
+            "stops": [
+              {
+                "name": "Glenfinnan Viaduct",
+                "address": "Glenfinnan PH37 4LT, UK",
+                "type": "landmark",
+                "match_type": "historical",
+                "reason": "Vibrant views of the bridge the Hogwarts Express crosses in the films.",
+                "book_hook": null,
+                "notes": "Free to view; fits a moderate budget.",
+                "grounding_source": "Harry Potter film locations, VisitScotland",
+                "time_of_day": "morning"
+              },
+              {
+                "name": "Loch Shiel",
+                "address": "Glenfinnan, UK",
+                "type": "nature",
+                "match_type": "historical",
+                "reason": "A stunning loch that echoes the magic of the Black Lake.",
+                "grounding_source": null,
+                "time_of_day": "afternoon"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "eval_id": "rewrite_gatsby_film_story_only_stop",
+      "covers": "a film; a story-only stop (set_here, no filming_scene) whose old text says the film used it; a filmed_here stop; no travel note (fresh composition)",
+      "title": "The Great Gatsby",
+      "creator": "Baz Luhrmann",
+      "kind": "film",
+      "travel_note": null,
+      "itinerary": {
+        "headline": "See where Gatsby's parties happen",
+        "summary_text": "Nick Carraway rents a cottage next to Gatsby's mansion in West Egg. He crosses the bay to visit Daisy in East Egg.",
+        "cities": [
+          {
+            "name": "Sands Point",
+            "country": "United States",
+            "days_suggested": 1,
+            "overview": "Sands Point is often named as the model for East Egg, where Daisy lives.",
+            "stops": [
+              {
+                "name": "Sands Point Preserve",
+                "address": "127 Middle Neck Rd, Sands Point, NY",
+                "type": "landmark",
+                "match_type": "model",
+                "screen_claim": "set_here",
+                "filming_scene": null,
+                "reason": "The film used these spaces to show the old-money world of East Egg.",
+                "book_hook": "East Egg",
+                "notes": "Open daily; check the preserve's site for hours."
+              }
+            ]
+          },
+          {
+            "name": "Sydney",
+            "country": "Australia",
+            "days_suggested": 1,
+            "overview": "The film's interiors were shot in Sydney.",
+            "stops": [
+              {
+                "name": "Fox Studios Australia",
+                "address": "38 Driver Ave, Moore Park NSW",
+                "type": "landmark",
+                "match_type": "literal",
+                "screen_claim": "filmed_here",
+                "filming_scene": "The party scenes in Gatsby's mansion",
+                "reason": "The party scenes were shot on sound stages here.",
+                "notes": "The studio lot is closed to the public; view it from Driver Avenue."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "eval_id": "rewrite_emily_in_paris_series",
+      "covers": "a series; stops with practical tips; a stock opening that names the journey; mirror words (reflects)",
+      "title": "Emily in Paris",
+      "creator": "Darren Star",
+      "kind": "series",
+      "travel_note": "",
+      "itinerary": {
+        "headline": "Discover Emily's Paris",
+        "summary_text": "This journey follows Emily through the charming streets of Paris.",
+        "cities": [
+          {
+            "name": "Paris",
+            "country": "France",
+            "days_suggested": 1,
+            "overview": "The route explores the Latin Quarter, which reflects Emily's new life.",
+            "stops": [
+              {
+                "name": "Place de l'Estrapade",
+                "address": "Place de l'Estrapade, 75005 Paris",
+                "type": "landmark",
+                "match_type": "literal",
+                "screen_claim": "filmed_here",
+                "filming_scene": "Emily's apartment building and the bakery below it",
+                "reason": "Emily's apartment and the bakery downstairs were filmed on this square.",
+                "book_hook": "Emily's apartment",
+                "notes": "A residential square: visit quietly, early in the morning."
+              },
+              {
+                "name": "Café de Flore",
+                "address": "172 Bd Saint-Germain, 75006 Paris",
+                "type": "cafe",
+                "match_type": "literal",
+                "screen_claim": "filmed_here",
+                "filming_scene": "Emily meets friends at the café",
+                "reason": "A quintessential café that reflects the show's glamour.",
+                "notes": "Expect a line at lunchtime."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "eval_id": "rewrite_night_train_two_towns_linked_source",
+      "covers": "a book; two towns; a linked grounding_source (may say documented); a vague source line the rewrite clears; tips on every stop",
+      "title": "Night Train to Lisbon",
+      "creator": "Pascal Mercier",
+      "kind": "book",
+      "travel_note": "Bern, then Lisbon.",
+      "itinerary": {
+        "headline": "Follow Gregorius from Bern to Lisbon",
+        "summary_text": "Raimund Gregorius walks out of his Bern classroom and takes the night train to Lisbon.",
+        "cities": [
+          {
+            "name": "Bern",
+            "country": "Switzerland",
+            "days_suggested": 1,
+            "overview": "Gregorius teaches classics in Bern.",
+            "stops": [
+              {
+                "name": "Kirchenfeld Bridge",
+                "address": "Kirchenfeldbrücke, 3005 Bern",
+                "type": "landmark",
+                "match_type": "literal",
+                "reason": "Gregorius meets the Portuguese woman on this bridge in the opening chapter.",
+                "book_hook": "the woman on the bridge",
+                "notes": "Walk it from the Casino side toward the Kirchenfeld district.",
+                "grounding_source": "https://en.wikipedia.org/wiki/Night_Train_to_Lisbon"
+              }
+            ]
+          },
+          {
+            "name": "Lisbon",
+            "country": "Portugal",
+            "days_suggested": 2,
+            "overview": "In Lisbon Gregorius searches for the life of Amadeu de Prado.",
+            "stops": [
+              {
+                "name": "Alfama",
+                "address": "Alfama, Lisbon",
+                "type": "neighborhood",
+                "match_type": "vibe",
+                "reason": "Gregorius walks these steep streets while he looks for people who knew Prado.",
+                "notes": "Tram 28 climbs through the district.",
+                "grounding_source": "Documented local history of Lisbon"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "eval_id": "rewrite_the_raven_years_in_old_text",
+      "covers": "a book; the old text gives years (1826, 1845), so the rewrite may keep them and add no other; a model claim stated as fact in the summary",
+      "title": "The Raven",
+      "creator": "Edgar Allan Poe",
+      "kind": "book",
+      "travel_note": "",
+      "itinerary": {
+        "headline": "Visit Poe's Virginia",
+        "summary_text": "Poe published The Raven in 1845. The Richmond museum serves as the model for the poem's chamber.",
+        "cities": [
+          {
+            "name": "Richmond",
+            "country": "United States",
+            "days_suggested": 1,
+            "overview": "Poe grew up in Richmond.",
+            "stops": [
+              {
+                "name": "The Poe Museum",
+                "address": "1914 E Main St, Richmond, VA",
+                "type": "museum",
+                "match_type": "historical",
+                "reason": "Readers often name its rooms as an inspiration for the poem's chamber; it holds Poe's letters and belongings.",
+                "notes": "Closed on Mondays."
+              }
+            ]
+          },
+          {
+            "name": "Charlottesville",
+            "country": "United States",
+            "days_suggested": 1,
+            "overview": "Poe studied here in 1826.",
+            "stops": [
+              {
+                "name": "Edgar Allan Poe's Room, University of Virginia",
+                "address": "13 West Range, Charlottesville, VA",
+                "type": "landmark",
+                "match_type": "historical",
+                "reason": "Poe lived in this room as a student in 1826.",
+                "book_hook": null,
+                "notes": "Seen through a glass door; free."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "eval_id": "rewrite_jane_eyre_hedged_model",
+      "covers": "a book; a stop whose old text attributes a model to readers (the rewrite must keep the hedge); a proof claim without a link",
+      "title": "Jane Eyre",
+      "creator": "Charlotte Brontë",
+      "kind": "book",
+      "travel_note": "Two Yorkshire and Lancashire towns.",
+      "itinerary": {
+        "headline": "Walk Jane's road from Lowood to Thornfield",
+        "summary_text": "Jane Eyre is sent to Lowood school as a girl. Years later she becomes a governess at Thornfield Hall.",
+        "cities": [
+          {
+            "name": "Cowan Bridge",
+            "country": "United Kingdom",
+            "days_suggested": 1,
+            "overview": "Charlotte Brontë went to school here.",
+            "stops": [
+              {
+                "name": "Clergy Daughters' School building",
+                "address": "Cowan Bridge, Lancashire",
+                "type": "landmark",
+                "match_type": "model",
+                "reason": "Charlotte Brontë's school here is the documented model for Lowood.",
+                "book_hook": "Lowood",
+                "notes": "A private house today; view it from the road."
+              }
+            ]
+          },
+          {
+            "name": "Hathersage",
+            "country": "United Kingdom",
+            "days_suggested": 1,
+            "overview": "Brontë visited Hathersage in 1845.",
+            "stops": [
+              {
+                "name": "North Lees Hall",
+                "address": "Hathersage, Hope Valley",
+                "type": "landmark",
+                "match_type": "model",
+                "reason": "Readers often name this hall as a model for Thornfield.",
+                "book_hook": "Thornfield Hall",
+                "notes": "Private: see it from the footpath."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "eval_id": "rewrite_rebecca_old_highlights",
+      "covers": "a book; old reading highlights and markdown stars in the old text (the code re-picks highlights; none may point at text that is gone)",
+      "title": "Rebecca",
+      "creator": "Daphne du Maurier",
+      "kind": "book",
+      "travel_note": "",
+      "itinerary": {
+        "headline": "See **Manderley**'s coast",
+        "summary_text": "The narrator marries **Maxim de Winter** and moves to Manderley, where Rebecca's memory fills every room.",
+        "summary_highlights": [
+          "Maxim de Winter",
+          "breathtaking Cornish coast"
+        ],
+        "cities": [
+          {
+            "name": "Fowey",
+            "country": "United Kingdom",
+            "days_suggested": 1,
+            "overview": "Du Maurier lived near Fowey for most of her life.",
+            "overview_highlights": [
+              "most of her life"
+            ],
+            "stops": [
+              {
+                "name": "Menabilly woods path",
+                "address": "Polkerris, Fowey",
+                "type": "nature",
+                "match_type": "model",
+                "reason": "Readers often name Menabilly, du Maurier's home, as the model for Manderley.",
+                "highlights": [
+                  "Menabilly"
+                ],
+                "book_hook": "Manderley",
+                "notes": "The house is private; the coast path passes near it."
+              },
+              {
+                "name": "Polridmouth Cove",
+                "address": "Polridmouth, Fowey",
+                "type": "beach",
+                "match_type": "model",
+                "reason": "The cove below Menabilly is often linked to the boathouse where Rebecca kept her boat.",
+                "highlights": [
+                  "the boathouse"
+                ],
+                "notes": "Reach it on foot from Menabilly Barton car park."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "eval_id": "rewrite_atlas_shrugged_stock_opening_no_note",
+      "covers": "a book; a fresh composition (no travel note); stock opening and stock words in every framing text (QA 156, 161, 167)",
+      "title": "Atlas Shrugged",
+      "creator": "Ayn Rand",
+      "kind": "book",
+      "travel_note": null,
+      "itinerary": {
+        "headline": "Trace the rugged world of Galt's Gulch",
+        "summary_text": "This journey explores the towering peaks that echo the isolation and grandeur of Galt's Gulch.",
+        "cities": [
+          {
+            "name": "Ouray",
+            "country": "United States",
+            "days_suggested": 1,
+            "overview": "You will see majestic mountains that mirror the novel's themes.",
+            "stops": [
+              {
+                "name": "Ouray town center",
+                "address": "Main St, Ouray, CO",
+                "type": "landmark",
+                "match_type": "model",
+                "reason": "Readers often name the valley around Ouray as a model for Galt's Gulch, the hidden valley where the strikers live.",
+                "book_hook": "Galt's Gulch",
+                "notes": "Main Street is a short walk from the hot springs pool."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

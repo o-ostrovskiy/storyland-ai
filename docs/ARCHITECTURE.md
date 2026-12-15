@@ -1297,7 +1297,7 @@ Place→book results sat in an in-process `TTLCache`, so every deploy or restart
 
 ### Addendum (2026-12-15, ai-private#142): v14, story researchers and section labels
 
-- The graph fans out: the general researcher plus three short story researchers (`STORY_SEARCHES`) → join → `place_to_book_research` (their texts, one block each) → formatter. A prompt version before v14 has no story prompt and runs the general researcher alone.
+- The graph fans out: the general researcher plus three short story researchers (`STORY_SEARCHES`; their search phrases are in the prompt version file) → join → `place_to_book_research` (their texts, one block each) → formatter. A prompt version before v14 has no story prompt and runs the general researcher alone.
 - The answer gains `kind` and `classic` per book, and `pick`, `moments` and `kind_lines`. All are optional, so a cached or older answer stays valid. The place page builds its sections from them.
 - A researcher that did not search is not evidence. The search receipt is the only sign: an answer from memory reads the same.
 - A short list (under 6 books) gets a second run, merged with the first. A small town therefore takes about twice as long on its first search, and then lives 30 days in the cache.

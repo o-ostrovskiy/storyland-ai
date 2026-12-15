@@ -9,7 +9,7 @@ book) failed on the text around real books: bracketed second titles and names
 Two halves, both offline (no Gemini):
   1. ``clean_book_recommendations`` (the code backstop), run by the executor on
      the formatter's output before the reader sees it.
-  2. Prompt v13 (current): the formatter's rules for title, author and reason.
+  2. Prompt v13: the formatter's rules for title, author and reason.
 """
 
 import json
@@ -21,7 +21,7 @@ from agents.book_recommendation_agent import (
     replace_source_book,
     strip_trailing_bracket,
 )
-from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
+from agents.prompts import load_prompts
 from core.events import BookRecommendationsReady
 from core.executor import APP_NAME, WorkflowExecutor
 from core.session_state import SessionStateKeys
@@ -183,7 +183,6 @@ def _agents(version):
 
 
 def test_v13_changes_only_the_recommendation_formatter():
-    assert CURRENT_PROMPT_VERSION in ("v13", "v14")
     v12, v13 = _agents("v12"), _agents("v13")
     assert set(v12) == set(v13)
     assert [name for name in v12 if v12[name] != v13[name]] == ["book_recommendation_formatter"]

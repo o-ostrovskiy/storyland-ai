@@ -45,6 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from common.logging import get_logger
 from evaluation.tools.llm_scorer import _DEFAULT_JUDGE_MODEL
+from evaluation.tools.judge_prompts import judge_prompt_versions
 from evaluation.tools.experiment_run import link_experiment_item
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
 from models.itinerary import ComposerEnvelope
@@ -294,6 +295,7 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
         "dataset_name": DATASET_NAME,
         "evaluation_type": "local_atmosphere",
         "model_under_test": config.model_name,
+        "judge_prompt_versions": judge_prompt_versions(["itinerary_quality"]),
     }
     case_results: List[Dict[str, Any]] = []
 
@@ -470,6 +472,7 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
         "dataset_name": DATASET_NAME,
         "run_name": run_name,
         "model_under_test": config.model_name,
+        "judge_prompt_versions": judge_prompt_versions(["itinerary_quality"]),
         "timestamp": datetime.now().isoformat(),
         "total": len(case_results),
         "evaluated": len(evaluated),

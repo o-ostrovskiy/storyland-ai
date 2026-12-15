@@ -1,0 +1,45 @@
+{
+  "version": "itinerary_quality_v1",
+  "description": "The itinerary judge (evaluation/tools/llm_scorer.py score_itinerary): six 1-5 dimensions, used by run_scheduled_eval.py and run_local_atmosphere_eval.py. v1 is the text as the code held it until 2026-12-13, moved with no change. Human-label calibration: judge_calibration.py.",
+  "criteria": {
+    "book_relevance": "Evaluate if the travel itinerary locations are directly connected to the book's settings, themes, characters, or author. Each suggested place should have a clear and meaningful connection to the literary work. Evaluate connections against your knowledge of the book itself, not against any reference list of locations.\n\nScore 1-5 where:\n5 = All locations strongly connected to book\n4 = Most locations clearly relevant\n3 = Some locations relevant, some generic\n2 = Few relevant locations\n1 = No clear connection to book",
+    "preference_adherence": "Evaluate if the travel recommendations respect the user's stated preferences including budget level, travel pace, accessibility needs, and interest in museums. The response should acknowledge and adapt to these preferences.\n\nScore 1-5 where:\n5 = Perfectly aligned with all preferences\n4 = Respects most preferences well\n3 = Acknowledges some preferences\n2 = Ignores most preferences\n1 = No consideration of preferences",
+    "completeness": "Evaluate if the response includes a comprehensive itinerary with cities, landmarks, and author-related sites. The itinerary should provide enough detail for the traveler to plan their trip. Completeness means the itinerary's own components and plannable detail — not coverage of every location a reference might include.\n\nScore 1-5 where:\n5 = Comprehensive with all components\n4 = Good coverage of main elements\n3 = Basic itinerary, missing some details\n2 = Minimal information\n1 = Incomplete or vague response",
+    "actionability": "Evaluate if the itinerary is practical and actionable with specific places, suggested times of day to visit, and logistical notes. The traveler should be able to use this information to actually plan their trip.\n\nScore 1-5 where:\n5 = Highly detailed and actionable\n4 = Good practical details\n3 = Some actionable information\n2 = Vague suggestions\n1 = No practical details",
+    "geographical_accuracy": "Evaluate if the locations mentioned are real places that can be visited. Cities and landmarks should be correctly associated with their countries. The geographical information should be accurate. Judge the itinerary's own locations for real-world validity: a location is not wrong merely because it differs from a reference, and invented stop labels that are not real visitable places should lower the score.\n\nScore 1-5 where:\n5 = All locations accurate and real\n4 = Minor geographical details off\n3 = Some questionable locations\n2 = Multiple inaccuracies\n1 = Fictional or incorrect locations",
+    "engagement": "Evaluate if the summary and descriptions are engaging and evoke the spirit of the book. The language should capture the literary connection and make the trip feel like a meaningful journey.\n\nScore 1-5 where:\n5 = Highly engaging, captures book's spirit\n4 = Good descriptions, engaging tone\n3 = Adequate but generic descriptions\n2 = Dry or uninspiring\n1 = No literary connection in writing"
+  },
+  "dimensions": [
+    [
+      "book_relevance",
+      "BOOK_RELEVANCE"
+    ],
+    [
+      "preference_adherence",
+      "PREFERENCE_ADHERENCE"
+    ],
+    [
+      "completeness",
+      "COMPLETENESS"
+    ],
+    [
+      "actionability",
+      "ACTIONABILITY"
+    ],
+    [
+      "geographical_accuracy",
+      "GEOGRAPHICAL_ACCURACY"
+    ],
+    [
+      "engagement",
+      "ENGAGEMENT"
+    ]
+  ],
+  "criterion_block": "**{number}. {label} (1-5)**\n{criterion}",
+  "book_specific_requirement": "\n\nBook-specific requirement: {requirement}",
+  "no_preferences": "No preferences specified",
+  "reference_section": "**REFERENCE EXAMPLE** — one valid solution, for context only. Score the generated itinerary on its own merits against the criteria; do NOT penalize valid choices that differ from this example:\n{expected_json}\n",
+  "prompt": "Evaluate this travel itinerary for \"{book_title}\" by {author}.\n\nRate each dimension on a 1-5 scale based on the criteria below:\n\n{criteria}\n\n---\n\n**INPUT PROMPT**:\n{input_text}\n\n**USER PREFERENCES**:\n{preferences_json}\n{reference_section}**GENERATED ITINERARY**:\n{itinerary_json}\n\n---\n\nProvide scores only (no explanations). Use the structured output format.\n",
+  "json_with_preferences": "\n\nRespond with ONLY a valid JSON object (no markdown, no explanation) with these exact fields:\n{\n  \"book_relevance\": <integer 1-5>,\n  \"preference_adherence\": <integer 1-5>,\n  \"completeness\": <integer 1-5>,\n  \"actionability\": <integer 1-5>,\n  \"geographical_accuracy\": <integer 1-5>,\n  \"engagement\": <integer 1-5>\n}\n",
+  "json_without_preferences": "\n\nNo reader preferences were provided for this case, so do NOT score preference adherence.\nRespond with ONLY a valid JSON object (no markdown, no explanation) with these exact fields:\n{\n  \"book_relevance\": <integer 1-5>,\n  \"completeness\": <integer 1-5>,\n  \"actionability\": <integer 1-5>,\n  \"geographical_accuracy\": <integer 1-5>,\n  \"engagement\": <integer 1-5>\n}\n"
+}

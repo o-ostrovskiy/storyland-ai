@@ -1,0 +1,7 @@
+{
+  "version": "place_recall_filler_v1",
+  "description": "The stop-label judge of run_place_recall_eval.py (place_recall_scorers.build_filler_prompt): scene | author | adaptation | mood per stop; filler rate = share of mood. v1 is the text as the code held it until 2026-12-13, moved with no change.",
+  "stop_line": "{index}. \"{name}\" — {city} — given reason: {why}",
+  "why_max_chars": 300,
+  "prompt": "Book: \"{book}\" by {author}\n\nLabel each travel stop below by its real link to this book. Use your knowledge of the book, not the given reason alone — the reason may overstate the link.\n- \"scene\": the place appears in the book (a scene happens there, a character goes there, or it is named in the text), or it is the documented real model of a setting in the book.\n- \"author\": a site from the author's life (home, grave, museum, a place they wrote).\n- \"adaptation\": a filming location of a film or series adaptation.\n- \"mood\": none of the above — the stop only shares an atmosphere, period, theme or genre with the book (\"evokes\", \"reflects the themes\", \"captures the spirit\").\n\nStops:\n{stop_lines}\n\nRespond with ONLY a JSON object: {{\"labels\": [{{\"stop\": <number>, \"label\": \"scene|author|adaptation|mood\"}}]}} with one entry per stop."
+}

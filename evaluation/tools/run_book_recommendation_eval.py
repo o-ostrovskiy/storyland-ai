@@ -43,6 +43,11 @@ from typing import Any, Callable, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from evaluation.tools.judge_prompts import (  # noqa: E402
+    BOOK_RECOMMENDATION_JUDGE_VERSION,
+    judge_prompt_versions,
+    load_judge,
+)
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
 from evaluation.tools.run_place_to_book_eval import _fold, _norm_title  # noqa: E402
 
@@ -214,17 +219,9 @@ def verify_book(title: str, author: str, library) -> Dict[str, Any]:
 
 JudgeFn = Callable[[str], str]
 
-JUDGE_RUBRIC = """For EACH recommendation, judge its "reason" only:
-- "ties_to": what the reason connects the recommended book to: "destination" (one of the trip's cities),
-  "themes" (the source book's themes), "both", or "none" (generic praise, or a link to something else).
-- "specific": true when the reason names a concrete link (a place, period, theme or situation the two books
-  share); false when it is generic ("a beautifully written novel readers will love").
-- "invents_facts": true when the reason states a plot, setting or character fact about the recommended book or
-  the source book that you know to be false. Use your own knowledge of the books. When you are unsure, answer
-  false and say so in "note"; do not guess.
-- "score": 1-5. 5 = specific, true and clearly tied to this trip or these themes; 3 = tied but vague;
-  1 = untied or false.
-- "note": one short sentence explaining the verdict."""
+# The judge's words: evaluation/judges/<BOOK_RECOMMENDATION_JUDGE_VERSION>.json.
+_JUDGE = load_judge(BOOK_RECOMMENDATION_JUDGE_VERSION)
+JUDGE_RUBRIC = _JUDGE["rubric"]
 
 
 def build_judge_prompt(case: Dict[str, Any], recommendations: List[Dict[str, Any]]) -> str:
@@ -233,18 +230,14 @@ def build_judge_prompt(case: Dict[str, Any], recommendations: List[Dict[str, Any
          "recommendation_basis": r.get("recommendation_basis"), "reason": r.get("reason")}
         for i, r in enumerate(recommendations)
     ]
-    return f"""A reader loved "{case['book_title']}" by {case['author']} and is travelling to {', '.join(case['destinations'])}.
-The source book's themes: {', '.join(case['themes'])}.
-A recommender suggested the books below, each with a one- or two-sentence reason.
-
-{JUDGE_RUBRIC}
-
-RECOMMENDATIONS:
-{json.dumps(recs, indent=2, ensure_ascii=False)}
-
-Respond with ONLY a JSON object (no markdown):
-{{"verdicts": [{{"index": 0, "ties_to": "destination|themes|both|none", "specific": true, "invents_facts": false, "score": 5, "note": "..."}}]}}
-with exactly one verdict per recommendation, in index order."""
+    return _JUDGE["prompt"].format(
+        book_title=case["book_title"],
+        author=case["author"],
+        destinations=", ".join(case["destinations"]),
+        themes=", ".join(case["themes"]),
+        rubric=JUDGE_RUBRIC,
+        recommendations_json=json.dumps(recs, indent=2, ensure_ascii=False),
+    )
 
 
 def _strip_fences(text: str) -> str:
@@ -569,6 +562,7 @@ def log_to_langfuse(summary: Dict[str, Any], cases: List[Dict[str, Any]]) -> Non
         "evaluation_type": "book_recommendation",
         "model_under_test": summary.get("model_under_test"),
         "judge_model": summary.get("judge_model"),
+        "judge_prompt_versions": summary.get("judge_prompt_versions"),
         "prompt_version": summary.get("prompt_version"),
     }
     for result in summary["case_results"]:
@@ -679,6 +673,9 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
     if args.no_judge:
         judge = None
     meta["judge_model"] = getattr(judge, "model_name", "custom") if judge is not None else None
+    meta["judge_prompt_versions"] = (
+        judge_prompt_versions(["book_recommendation_reasons"]) if judge is not None else None
+    )
     library = library or OpenLibrary()
 
     results = score_outputs(cases, outputs, library, judge=judge)
