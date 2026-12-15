@@ -47,6 +47,7 @@ from evaluation.tools.judge_prompts import judge_prompt_versions
 #: The judges this runner calls; their prompt versions go into every run's metadata and results.
 JUDGES_USED = ("itinerary_quality", "criteria_coverage")
 from evaluation.tools.experiment_run import link_experiment_item
+from evaluation.tools.research_source import LIVE
 from evaluation.tools.invented_reason import aggregate_invented_reasons, summarize_invented_reasons
 
 try:
@@ -752,6 +753,7 @@ async def run_evaluation_on_dataset(
         "dataset_name": dataset_name,
         "evaluation_type": "scheduled",
         "max_cases": max_cases,
+        "research": LIVE,
         "prompt_version": prompt_version,
         "judge_prompt_versions": judge_prompt_versions(JUDGES_USED),
     }
@@ -1622,6 +1624,7 @@ async def run_all_evaluations(
         json.dump({
             'timestamp': datetime.now().isoformat(),
             'judge_prompt_versions': judge_prompt_versions(JUDGES_USED),
+            'research': LIVE,  # this runner builds its own workflow, without the research store
             'results': results,
             'human_spot_check': human_spot_check,
         }, f, indent=2)

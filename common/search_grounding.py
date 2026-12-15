@@ -50,6 +50,18 @@ from typing import Optional, Tuple
 from urllib.parse import urlparse
 
 
+#: ``LlmResponse.custom_metadata`` key on a researcher's answer replayed from
+#: the research store (ADR #51): its receipts are real, but no query was sent
+#: to Google in this run.
+RESEARCH_REUSED = "storyland_research_reused"
+
+
+def is_reused_research(response: object) -> bool:
+    """True when ``response`` is saved research, not a live model answer."""
+    metadata = getattr(response, "custom_metadata", None)
+    return isinstance(metadata, dict) and metadata.get(RESEARCH_REUSED) is True
+
+
 @dataclass(frozen=True)
 class SearchSource:
     """One web page the model cited as evidence."""

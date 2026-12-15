@@ -59,6 +59,11 @@ class ExecutorConfig:
     # On-disk directory for the "disk" backend (mounted on a docker volume in
     # prod). Ignored by the memory backend.
     cache_dir: Optional[str] = None
+    # Save each researcher's searched answer and the places it found, and reuse
+    # them while the research itself has not changed (ADR #51). Follows
+    # cache_backend / cache_dir / cache_ttl_seconds. Off by default so library
+    # use, unit tests and evals search live; the app turns it on in from_config.
+    research_store_enabled: bool = False
     # Bounded Gemini retry backoff (parity with the eval runner).
     retry_exp_base: float = 2.0
     retry_max_delay: float = 12.0
@@ -91,6 +96,10 @@ class ExecutorConfig:
             cache_max_entries=_config_value(config, "cache_max_entries"),
             cache_backend=_config_value(config, "cache_backend"),
             cache_dir=_config_value(config, "cache_dir"),
+            # CACHE_ENABLED=false turns off every store, this one included.
+            research_store_enabled=bool(
+                _config_value(config, "cache_enabled") and _config_value(config, "research_store_enabled")
+            ),
             retry_exp_base=_config_value(config, "retry_exp_base"),
             retry_max_delay=_config_value(config, "retry_max_delay"),
             retry_attempts=_config_value(config, "retry_attempts"),

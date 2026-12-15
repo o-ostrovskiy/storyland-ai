@@ -46,6 +46,7 @@ from google.adk.apps import App
 from google.adk.runners import Runner
 from google.adk.plugins.logging_plugin import LoggingPlugin
 
+from agents.saved_research import ResearchRun
 from agents.work_prompts import screen_prompt_hash
 from agents.book_recommendation_agent import clean_book_recommendations
 from agents.composer_truncation import COMPOSER_ATTEMPTS, find_composer_truncation
@@ -62,6 +63,7 @@ from common.logging import get_logger
 from models.book import BookMetadata
 from models.work import DEFAULT_WORK_KIND, WorkRef
 from plugins.langfuse_plugin import LangfusePlugin
+from services.research_store import build_research_store
 from services.session_service import create_session_service
 
 from .book_identity import (
@@ -108,6 +110,7 @@ from .cache import TTLCache, build_compose_cache, build_discovery_cache
 from .cache_version import compute_cache_version, compute_compose_cache_version
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
 from .guardrails.screen_regions import keep_evidenced_screen_regions
+from .research_places import build_places
 from .regions import (
     enrich_region_analysis,
     get_valid_region_ids,
@@ -373,6 +376,9 @@ class WorkflowExecutor:
         self._compose_cache_version = compute_compose_cache_version(
             research_key, COMPOSER_MAX_OUTPUT_TOKENS
         )
+        # Researchers' saved findings and places (ADR #51); None when off. Its
+        # keys follow the research, not the namespaces above.
+        self._research_store = build_research_store(config)
         # Per-session locks serializing the check-then-set concurrency guards
         # in expand()/recommend_books() (MYS-401): without this, two
         # overlapping requests for the same job_id can both read their
@@ -405,6 +411,11 @@ class WorkflowExecutor:
     def model(self):
         """Expose the shared LLM model (e.g. for the place→book resolver)."""
         return self._model
+
+    @property
+    def research_store(self):
+        """Saved research findings and places (ADR #51); None when off."""
+        return self._research_store
 
     @property
     def research_model(self):
@@ -900,6 +911,22 @@ class WorkflowExecutor:
             )
 
             langfuse_plugin = self._create_langfuse_plugin(_work_kind(work))
+            prompt = build_discovery_prompt(
+                exact_title, exact_author, vibe, taste_context
+            )
+            research = (
+                ResearchRun(
+                    self._research_store,
+                    # Not a validated request: the same strings the agents get.
+                    WorkRef.model_construct(
+                        kind=_work_kind(work), title=exact_title or "", creator=exact_author or ""
+                    ),
+                    message=prompt,
+                    vibe=vibe,
+                )
+                if self._research_store is not None
+                else None
+            )
             # vibe/taste ride the researcher instructions now (ADR #24:
             # graph-scoped context — branch researchers never see the user
             # prompt that used to carry them).
@@ -912,12 +939,10 @@ class WorkflowExecutor:
                 vibe=vibe,
                 taste_context=taste_context,
                 work_kind=_work_kind(work),
+                research_run=research,
             )
             runner = self._build_runner(discovery_workflow, langfuse_plugin)
 
-            prompt = build_discovery_prompt(
-                exact_title, exact_author, vibe, taste_context
-            )
             message = types.Content(
                 role="user", parts=[types.Part(text=prompt)]
             )
@@ -969,7 +994,16 @@ class WorkflowExecutor:
                     author="system",
                     actions=EventActions(
                         state_delta={
-                            SessionStateKeys.UNVERIFIED_DISCOVERY: unverified
+                            SessionStateKeys.UNVERIFIED_DISCOVERY: unverified,
+                            SessionStateKeys.RESEARCH_SOURCE: {
+                                name: (
+                                    "unsearched" if key in unverified
+                                    else "reused" if research is not None and name in research.reused
+                                    else "live"
+                                )
+                                for name, key in RESEARCHER_PAYLOAD_KEYS.items()
+                                if key in run_state.present_discovery_keys
+                            },
                         }
                     ),
                 ),
@@ -1002,6 +1036,8 @@ class WorkflowExecutor:
                     verdict=identity.kind,
                     suggested_title=identity.suggested_title,
                 )
+                if research is not None:
+                    await research.forget_reused()
                 if identity.kind == "mismatch":
                     message = mismatch_message(
                         identity.suggested_title or "",
@@ -1077,6 +1113,8 @@ class WorkflowExecutor:
             # Mirrors the existing compose() NoRegions guard.
             if not run_state.regions:
                 logger.info("discovery_empty_regions", job_id=job_id[:8])
+                if research is not None:
+                    await research.forget_reused()
                 await self._mark_session_failed(job_id, user_id)
                 for ev in error_events(
                     job_id,
@@ -1095,6 +1133,21 @@ class WorkflowExecutor:
             # state (MYS-172), and compose() keys on region_id, not place_key.
             region_analysis = enrich_region_analysis(run_state.region_analysis)
             regions = region_analysis.get("regions", [])
+
+            # Save the research only here, past the book-identity and region
+            # guards (ADR #51): findings about the wrong book are never kept.
+            if research is not None:
+                await research.save(
+                    lambda: build_places(
+                        research.work,
+                        research.findings,
+                        {
+                            name: session.state.get(key)
+                            for name, key in RESEARCHER_PAYLOAD_KEYS.items()
+                            if key not in unverified
+                        },
+                    )
+                )
 
             # Store on miss: cache only non-empty, schema-validated region
             # sets so a future hit can safely short-circuit the chain. The
@@ -1122,6 +1175,9 @@ class WorkflowExecutor:
                         # hit labels stops exactly as the fresh run did.
                         "unverified_discovery": unverified,
                     },
+                    # None = the usual lifetime. On saved research, only what
+                    # is left of it: reuse must not extend 30 days to 60.
+                    ttl_seconds=research.reused_seconds_left if research is not None else None,
                 )
 
             yield RegionsReady(
@@ -2711,7 +2767,7 @@ class WorkflowExecutor:
 
     async def close(self) -> None:
         """Cleanup resources."""
-        for cache in (self._discovery_cache, self._compose_cache):
+        for cache in (self._discovery_cache, self._compose_cache, self._research_store):
             close = getattr(cache, "close", None)
             if callable(close):
                 close()

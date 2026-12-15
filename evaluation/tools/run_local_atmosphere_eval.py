@@ -48,6 +48,7 @@ from evaluation.tools.llm_scorer import _DEFAULT_JUDGE_MODEL
 from evaluation.tools.judge_prompts import judge_prompt_versions
 from evaluation.tools.experiment_run import link_experiment_item
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
+from evaluation.tools.research_source import LIVE  # noqa: E402
 from models.itinerary import ComposerEnvelope
 
 try:
@@ -469,6 +470,7 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
     evaluated = [c for c in case_results if "pass" in c]
     passed = sum(1 for c in evaluated if c["pass"])
     summary = {
+        "research": LIVE,  # this flow never reads the research store
         "dataset_name": DATASET_NAME,
         "run_name": run_name,
         "model_under_test": config.model_name,

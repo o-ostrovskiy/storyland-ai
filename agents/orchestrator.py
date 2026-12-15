@@ -47,6 +47,7 @@ from .expansion_agent import create_expansion_agents
 from .local_atmosphere_agent import create_local_atmosphere_agents
 from .trip_composer_agent import create_trip_composer_agent
 from .region_analyzer_agent import create_region_analyzer_agent
+from .saved_research import ResearchRun
 from .search_retry import with_search_retry
 from .prompts import AgentPrompts, load_prompts
 from .work_prompts import for_kind
@@ -79,6 +80,7 @@ def create_book_to_place_discovery_workflow(
     work_kind: str = DEFAULT_WORK_KIND,
     research_model=None,
     research_thinking_level: str | None = None,
+    research_run: ResearchRun | None = None,
 ):
     """
     Create the book→place discovery workflow (phase 1 of the primary flow).
@@ -116,6 +118,8 @@ def create_book_to_place_discovery_workflow(
             ``model``.
         research_thinking_level: Optional thinking level ("low", …) for the
             same two researchers only. None sends no thinking config.
+        research_run: Optional saved research for this work (ADR #51). None
+            means every researcher searches live.
         book_title: Exact book title (pre-confirmed by caller)
         author: Exact author name (pre-confirmed by caller)
         prompts: Optional AgentPrompts instance. Loads default version if not provided.
@@ -180,6 +184,13 @@ def create_book_to_place_discovery_workflow(
             researcher.name,
             any_unsearched=work_kind != DEFAULT_WORK_KIND,
         )
+    if research_run is not None:
+        # Last: the key reads each researcher's final instruction, model and
+        # config. The three place researchers read the book context, so their
+        # keys follow that research.
+        research_run.wrap(book_context_researcher)
+        for researcher in (city_researcher, landmark_researcher, author_researcher):
+            research_run.wrap(researcher, after=book_context_researcher.name)
     region_analyzer = create_region_analyzer_agent(
         model, book_title=book_title, author=author, prompts=prompts
     )

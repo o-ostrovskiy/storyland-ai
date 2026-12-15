@@ -48,6 +48,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from evaluation.tools.experiment_run import link_experiment_item  # noqa: E402
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
+from evaluation.tools.research_source import (  # noqa: E402
+    add_research_args,
+    case_research,
+    combine,
+    configure_research,
+)
 
 from common.logging import get_logger
 from models.itinerary import CityStop
@@ -188,7 +194,9 @@ def build_mechanism_section() -> Dict[str, Any]:
     }
 
 
-async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict[str, Any]:
+async def run(
+    max_cases: Optional[int], register: bool, output_dir: str, reuse_research: bool = False
+) -> Dict[str, Any]:
     from common.config import load_config
     from common.logging import configure_logging
 
@@ -219,7 +227,7 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
     )
 
     exec_config = ExecutorConfig.from_config(config)
-    exec_config.cache_enabled = False  # fresh discovery per case, no replay
+    configure_research(exec_config, reuse_research)  # fresh journey per case, no replay
     exec_config.use_database = False   # in-memory sessions
     executor = WorkflowExecutor(exec_config)
 
@@ -358,6 +366,8 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
         "run_name": run_name,
         "model_under_test": config.model_name,
         "timestamp": datetime.now().isoformat(),
+        # The discovery behind each case; the expansion itself always searches.
+        "research": combine(c["research"] for c in case_results if c.get("research")),
         "total": len(case_results),
         "evaluated": len(evaluated),
         "passed": passed,
@@ -397,7 +407,7 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
     print(json.dumps(summary["mechanism"], indent=2))
     print("=" * 72)
     print(f"Result: {passed}/{len(evaluated)} PASS | Langfuse run: {run_name}")
-    print(f"Results saved to {out_path}")
+    print(f"Results saved to {out_path} | discovery research: {summary['research']}")
     summary["_results_path"] = str(out_path)
     return summary
 
@@ -432,6 +442,13 @@ async def _run_case(
                 "reason": error_ev.message if error_ev else "no regions"}
 
     job_id = regions_ev.job_id
+    from core.executor import APP_NAME
+    from core.session_state import SessionStateAccessor
+
+    session = await executor.session_service.get_session(
+        app_name=APP_NAME, user_id="eval_user", session_id=job_id
+    )
+    research = case_research(SessionStateAccessor(session.state).research_source if session else None)
     if region_selection == "all":
         region_ids = [r.get("region_id") for r in regions_ev.regions]
     else:
@@ -480,6 +497,7 @@ async def _run_case(
     checks = check_expansion_case(base_itinerary, expansion, min_new_places)
     return {
         "status": "evaluated",
+        "research": research,
         "job_id": job_id,
         "chip_label": chip.get("label"),
         "chip_matched_keyword": bool(
@@ -506,10 +524,11 @@ def main():
         "--no-register", action="store_true",
         help="Skip refreshing dataset items from the evalset (assume already correct)",
     )
+    add_research_args(parser)
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args()
     summary = asyncio.run(run(max_cases=args.max_cases, register=not args.no_register,
-                              output_dir=args.output_dir))
+                              output_dir=args.output_dir, reuse_research=args.reuse_research))
     path = summary.pop("_results_path", None)
     sys.exit(exit_with_verdict(summary, args.min_pass_rate, results_path=path))
 
