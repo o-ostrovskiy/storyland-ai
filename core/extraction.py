@@ -44,6 +44,8 @@ from core.guardrails.screen_claims import (
     drop_filmed_here_without_filming_scene,
     drop_town_only_screen_stops,
     drop_unclaimed_screen_stops,
+    release_unconfirmed_story_stops,
+    set_here_stops,
     strong_set_here_stops,
 )
 from models.book import BookRecommendationsResult
@@ -1066,6 +1068,7 @@ def extract_itinerary_from_response(
         # ai-private#67: a screen journey's "set here" must carry its evidence.
         # Source-less strong set_here stops go first; those that cite evidence the
         # book-path downgrade then rejects follow it (see core/guardrails/screen_claims.py).
+        composed_set_here = set_here_stops(itinerary_dict, state_accessor.work_kind)
         itinerary_dict = downgrade_unsupported_set_here_claims(
             itinerary_dict, state_accessor.work_kind
         )
@@ -1093,6 +1096,14 @@ def extract_itinerary_from_response(
         envelope_cities_before = [
             {"name": c.get("name")} for c in (itinerary_dict or {}).get("cities") or [] if isinstance(c, dict)
         ]
+        # ai-private#150: a story place whose evidence did not hold up stays in
+        # the journey without a claim, as a book's unconfirmed stop does.
+        unconfirmed = release_unconfirmed_story_stops(
+            itinerary_dict,
+            state_accessor.work_kind,
+            getattr(state_accessor, "book_context", None),
+            composed_set_here,
+        )
         # ai-private#106: "filmed here" needs its scene; a stop without one is
         # dropped, and so is a stop with neither screen claim (ADR #46). A
         # city they empty goes with them.
@@ -1117,7 +1128,7 @@ def extract_itinerary_from_response(
                 getattr(state_accessor, "book_context", None),
             )
             itinerary_dict = drop_unclaimed_screen_stops(
-                itinerary_dict, state_accessor.work_kind
+                itinerary_dict, state_accessor.work_kind, keep=unconfirmed
             )
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
         # QA 2026-12-10 (item 99): one building is one stop.
