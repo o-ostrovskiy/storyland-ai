@@ -47,6 +47,7 @@ from google.adk.runners import Runner
 from google.adk.plugins.logging_plugin import LoggingPlugin
 
 from agents.work_prompts import screen_prompt_hash
+from agents.book_recommendation_agent import clean_book_recommendations
 from agents.composer_truncation import COMPOSER_ATTEMPTS, find_composer_truncation
 from agents.orchestrator import (
     create_book_recommendation_workflow,
@@ -2496,6 +2497,8 @@ class WorkflowExecutor:
             # than an invented book. Fail-open (see filter docstring).
             researcher_text = capture.text_for("book_recommendation_researcher")
             rec_data = filter_grounded_recommendations(rec_data, researcher_text)
+            # ai-private#130: plain titles and cover names, no "source book".
+            rec_data = clean_book_recommendations(rec_data, book_title)
 
             if rec_data is None:
                 await self._clear_book_recs_lock(job_id, user_id)

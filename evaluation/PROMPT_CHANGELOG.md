@@ -4,6 +4,23 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v13 — 2026-12-13 (storyland-ai-private#130)
+
+**Why:** the first book-recommendation eval (Langfuse experiment `bookrec_eval_20261210_164541` on dataset `book_recommendation_v1`, prompt v12, `gemini-3.1-flash-lite`) passed 5 of 10 cases. No book was invented (`no_invented_book` 1.0), but the judge rejected the text around the books: 2 of 50 reasons stated false facts (*Dead Souls* "explores supernatural elements"), 6 of 50 had no concrete tie ("captures the soul of Istanbul", praise of the prose alone), titles and authors carried a bracketed second title or name, and reasons said "your source book".
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/v13.json` | v12 + `book_recommendation_formatter` only. Each reason names ONE concrete tie (a city from the journey, or one named theme or character of the reader's book), states only facts the researcher's notes contain, and calls the reader's book by its title. `title` is the plain published English title and `author` the name on the cover, with no brackets and no second name. The `SOURCE BOOK:` label became `THE READER'S BOOK:`, so the prompt no longer offers the model the phrase it must not write. |
+| `agents/book_recommendation_agent.py` | `clean_book_recommendations`, run by `core/executor.py` on the formatter's output after the grounding filter: drops one trailing bracketed part from `title` and `author` (a bracket inside a title stays; a value that is only a bracket stays, with a warning), and replaces "source book" in `reason` and `description` with the book's title. |
+
+Cache: the discovery cache flips on its own (`agents/prompts.py` source and the v13.json content are fingerprinted); the place2book key moves to `place2book:v2:v13:…`. Recommendations themselves are not cached.
+
+### Eval
+Not run in the PR: it spends Gemini calls, so it is Olga's call. Post-merge check: `python evaluation/tools/run_book_recommendation_eval.py --log-langfuse`; done when the pass rate is ≥ 85% and `no_invented_book` stays 1.0, against the v12 baseline above.
+
+---
+
 ## Region evidence reads the region's highlights; screen_v5 description amended — 2026-12-14 (no version bump)
 
 **Why:** after `screen_v5` shipped, prod's Star Wars (1977) still showed only Tunisia and Tikal. The Langfuse trace (`8509953d…`) shows that the region analyzer returned four regions, including "Death Valley, USA" and "Hertfordshire, England". `keep_evidenced_screen_regions` then dropped those two: the research had written Death Valley as its spots ("Stovepipe Wells", "Artists Palette", "Desolation Canyon, United States") and the studio as "Elstree Studios, United Kingdom", so no region city or admin area matched an evidence entry. That two-region answer was then cached.

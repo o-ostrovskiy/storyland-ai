@@ -26,8 +26,8 @@ from core.reading_highlights import (
 )
 
 
-def test_v12_is_current():
-    assert CURRENT_PROMPT_VERSION == "v12"
+def test_current_is_v13_which_keeps_the_v12_block():
+    assert CURRENT_PROMPT_VERSION == "v13"
 
 
 def test_v12_json_is_v11_plus_the_composer_lines_only():
