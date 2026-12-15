@@ -182,8 +182,8 @@ def _agents(version):
     return json.loads(Path(f"agents/prompts/{version}.json").read_text(encoding="utf-8"))["agents"]
 
 
-def test_v13_is_current_and_changes_only_the_recommendation_formatter():
-    assert CURRENT_PROMPT_VERSION == "v13"
+def test_v13_changes_only_the_recommendation_formatter():
+    assert CURRENT_PROMPT_VERSION in ("v13", "v14")
     v12, v13 = _agents("v12"), _agents("v13")
     assert set(v12) == set(v13)
     assert [name for name in v12 if v12[name] != v13[name]] == ["book_recommendation_formatter"]

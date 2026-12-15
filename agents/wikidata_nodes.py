@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from google.adk.workflow import FunctionNode
 
+from .place_to_book_agent import PLACE_TO_BOOK_RESEARCHERS
+
 if TYPE_CHECKING:  # core imports agents.orchestrator, which imports this module
     from core.wikidata import WikidataLookup, WikidataSource
 
@@ -33,7 +35,7 @@ WIKIDATA_LOOKUP_KEY = "wikidata_lookup"
 
 WIKIDATA_LOOKUP_NODE = "wikidata_lookup"
 WIKIDATA_EVIDENCE_NODE = "wikidata_evidence"
-RESEARCHER_NODE = "place_to_book_researcher"
+RESEARCH_NODE = "place_to_book_research"
 
 # How many Wikidata records reach the formatter. Dublin alone has dozens of
 # works with a P840 statement; the formatter keeps every literal it is given,
@@ -101,6 +103,24 @@ def evidence_text(researcher_text: Optional[str], lookup: Optional["WikidataLook
     return "\n\n".join(parts)
 
 
+def research_text(node_input: Any) -> str:
+    """The researchers' answers from a join's ``{node name: output}`` dict, one
+    block each, in a fixed order. Only the researchers: never the lookup."""
+    if not isinstance(node_input, dict):
+        return ""
+    texts = (node_input.get(name) for name in PLACE_TO_BOOK_RESEARCHERS)
+    return "\n\n".join(t.strip() for t in texts if isinstance(t, str) and t.strip())
+
+
+def create_research_node(place: str) -> FunctionNode:
+    """The node that hands the formatter every researcher's answer (``search``)."""
+
+    def place_to_book_research(node_input: Any) -> str:
+        return research_text(node_input) or f"No research was found for {place}."
+
+    return FunctionNode(func=place_to_book_research, name=RESEARCH_NODE)
+
+
 def create_wikidata_lookup_node(source: "WikidataSource", place: str) -> FunctionNode:
     """The node that asks Wikidata which written works are set in ``place``."""
 
@@ -124,7 +144,7 @@ def create_wikidata_evidence_node(place: str) -> FunctionNode:
 
     def wikidata_evidence(node_input: Any) -> str:
         if isinstance(node_input, dict) and WIKIDATA_LOOKUP_NODE in node_input:
-            researcher = node_input.get(RESEARCHER_NODE)
+            researcher = research_text(node_input)
             lookup = lookup_from(node_input.get(WIKIDATA_LOOKUP_NODE))
         else:
             researcher = None

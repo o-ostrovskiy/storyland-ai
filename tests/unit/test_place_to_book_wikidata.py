@@ -16,6 +16,7 @@ import pytest
 
 import core.wikidata as wikidata
 from agents.orchestrator import PLACE_TO_BOOK_VARIANTS, create_place_to_book_workflow
+from agents.place_to_book_agent import PLACE_TO_BOOK_RESEARCHERS
 from agents.wikidata_nodes import (
     MAX_RECORDS_FOR_FORMATTER,
     WIKIDATA_LOOKUP_KEY,
@@ -43,6 +44,12 @@ def _gs():
     return tool
 
 
+@pytest.fixture(autouse=True)
+def _no_top_up(monkeypatch):
+    """Most tests answer with one book; the second run has its own tests in test_place_to_book.py."""
+    monkeypatch.setattr("core.place_to_book.TOP_UP_BELOW", 0)
+
+
 # --- Graph shapes ----------------------------------------------------------------
 
 
@@ -53,11 +60,8 @@ class TestGraphShapes:
         )
         return [(e.from_node.name, e.to_node.name) for e in wf.graph.edges]
 
-    def test_search_is_unchanged(self):
-        assert self._edges("search") == [
-            ("__START__", "place_to_book_researcher"),
-            ("place_to_book_researcher", "place_to_book_formatter"),
-        ]
+    def test_search_asks_no_wikidata(self):
+        assert not any("wikidata" in name for edge in self._edges("search") for name in edge)
 
     def test_wikidata_has_no_researcher(self):
         assert self._edges("wikidata") == [
@@ -74,7 +78,7 @@ class TestGraphShapes:
         assert ("wikidata_lookup", "place_to_book_join") in edges
         assert ("place_to_book_join", "wikidata_evidence") in edges
         assert ("wikidata_evidence", "place_to_book_formatter") in edges
-        assert len(edges) == 6
+        assert len(edges) == 2 * (len(PLACE_TO_BOOK_RESEARCHERS) + 1) + 2
 
     def test_both_waits_for_both_branches(self):
         from google.adk.workflow import JoinNode
@@ -303,7 +307,11 @@ def _scripted_model(monkeypatch, researcher_text, formatter_candidates, seen_req
         )
         seen_requests.append(text)
         if llm_request.config and llm_request.config.tools:
-            yield _canned(researcher_text)
+            answer = _canned(researcher_text)
+            answer.grounding_metadata = genai_types.GroundingMetadata(
+                web_search_queries=["novels set in Dublin"]
+            )
+            yield answer
         else:
             yield _canned(json.dumps({"candidates": formatter_candidates}))
 
