@@ -43,6 +43,7 @@ from .expansion_agent import create_expansion_agents
 from .local_atmosphere_agent import create_local_atmosphere_agents
 from .trip_composer_agent import create_trip_composer_agent
 from .region_analyzer_agent import create_region_analyzer_agent
+from .search_retry import with_search_retry
 from .prompts import AgentPrompts, load_prompts
 from .work_prompts import for_kind
 from models.work import DEFAULT_WORK_KIND
@@ -167,6 +168,14 @@ def create_book_to_place_discovery_workflow(
             researcher.generate_content_config = _with_thinking_level(
                 researcher.generate_content_config, research_thinking_level
             )
+    # ai-private#150: these two researchers' places are what the stops are built
+    # from, so one that did not search is asked again (agents/search_retry.py).
+    for researcher in (city_researcher, landmark_researcher):
+        researcher.model = with_search_retry(
+            researcher.model,
+            researcher.name,
+            any_unsearched=work_kind != DEFAULT_WORK_KIND,
+        )
     region_analyzer = create_region_analyzer_agent(
         model, book_title=book_title, author=author, prompts=prompts
     )

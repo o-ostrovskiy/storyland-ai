@@ -265,3 +265,66 @@ class TestScreenPromptV2:
         # ADR #46's rules stay: no biography stops, and filmed_here names its scene.
         assert "Never build a stop, a city or a day from the creator's life" in text
         assert 'A "filmed_here" stop MUST name its scene in filming_scene' in text
+
+
+class TestUnconfirmedStoryStopsStay:
+    """Olga, 2026-12-15 (ai-private#150): an unconfirmed place is shown with less
+    certainty, as on a book journey, not removed."""
+
+    def test_the_prod_gatsby_answer_keeps_its_four_stops(self):
+        it = _journey(
+            _city(
+                "New York City",
+                "USA",
+                _stop("The Plaza Hotel", claim="set_here", source="The hotel suite confrontation"),
+                _stop("Queensboro Bridge", claim="set_here", source="The drive to Manhattan"),
+            ),
+            _city(
+                "Long Island",
+                "USA",
+                _stop("Great Neck", claim="set_here", match_type="thematic", source=None),
+                _stop("Port Washington", claim="set_here", match_type="thematic", source=None),
+            ),
+        )
+        # The research that may be used as evidence names none of the places.
+        itinerary, _ = extract_itinerary_from_response(
+            None,
+            _accessor(
+                it,
+                "New York City Long Island Sydney",
+                {
+                    "story_locations": ["Long Island, New York, USA", "New York City, New York, USA"],
+                    "filming_locations": ["Centennial Park, Sydney, Australia"],
+                    "is_fictional_world": False,
+                },
+            ),
+        )
+        assert _names(itinerary) == [
+            ("New York City", "The Plaza Hotel", None),
+            ("New York City", "Queensboro Bridge", None),
+            ("Long Island", "Great Neck", None),
+            ("Long Island", "Port Washington", None),
+        ]
+        for city in itinerary["cities"]:
+            for stop in city["stops"]:
+                assert stop["match_type"] == "vibe"
+                assert stop["grounding_source"] is None
+
+    def _leaves(self, city, context):
+        itinerary, _ = extract_itinerary_from_response(None, _accessor(_journey(city), "nothing here", context))
+        return _names(itinerary)
+
+    def test_outside_the_story_cities_it_is_still_dropped(self):
+        woods = _stop("Woods", claim="set_here", source="Early life")
+        assert self._leaves(_city("Sarpsborg", "Norway", woods), ALTRUIST_CONTEXT) == []
+        beach = _stop("Bagno Antonio", claim="set_here", source="The beach")
+        assert self._leaves(_city("Ischia", "Italy", beach), RIPLEY_CONTEXT) == []
+
+    def test_an_invented_world_keeps_none(self):
+        stop = _stop("The Plaza Hotel", claim="set_here", source="x")
+        context = {**GATSBY_CONTEXT, "is_fictional_world": True}
+        assert self._leaves(_city("New York City", "United States", stop), context) == []
+
+    def test_a_filmed_here_stop_without_its_scene_is_still_dropped(self):
+        stop = _stop("The Plaza Hotel", claim="filmed_here", match_type="vibe", source=None)
+        assert self._leaves(_city("New York City", "United States", stop), GATSBY_CONTEXT) == []

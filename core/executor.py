@@ -294,6 +294,15 @@ def screen_journey_empty_message(work_kind: object) -> str:
 
 
 
+def _screen_places_unverified(work_kind: object, unverified: object) -> bool:
+    """A film or series discovery whose landmarks came without a search (ai-private#150)."""
+    return (
+        work_kind in SCREEN_WORK_KINDS
+        and isinstance(unverified, list)
+        and SessionStateKeys.LANDMARK_DISCOVERY in unverified
+    )
+
+
 def _key_part(value: str) -> str:
     """One `|`-separated cache-key field, escaped so it can't contain a bare `|`."""
     return value.replace("\\", "\\\\").replace("|", "\\|")
@@ -835,6 +844,11 @@ class WorkflowExecutor:
             if self._cache_enabled
             else None
         )
+        if cached_region_analysis and _screen_places_unverified(
+            _work_kind(work), cached_region_analysis.get("unverified_discovery")
+        ):
+            logger.info("discovery_cache_skipped", job_id=job_id[:8], reason="screen_places_unverified")
+            cached_region_analysis = None
         if cached_region_analysis:
             logger.info("discovery_cache_hit", job_id=job_id[:8])
             async for ev in self._emit_cached_discovery(
@@ -1084,7 +1098,14 @@ class WorkflowExecutor:
             # bundle carries the grounding payloads too: on a HIT, compose()
             # reads them from replayed session state (a hit that composed
             # from region names alone was the first PR-3 gate failure).
-            if self._cache_enabled and regions:
+            # ai-private#150: never a film or series whose landmark search did
+            # not run. Its "set here" stops cannot pass the grounding check, so
+            # the entry would serve an empty journey for the whole TTL.
+            if (
+                self._cache_enabled
+                and regions
+                and not _screen_places_unverified(_work_kind(work), unverified)
+            ):
                 await self._discovery_cache.set(
                     cache_key,
                     {

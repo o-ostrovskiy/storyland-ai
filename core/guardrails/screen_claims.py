@@ -33,6 +33,14 @@ New York; the composer once returned New York's three stops with no claim, and
 the whole journey was dropped. A creator's hometown is still dropped: it is
 not one of the research's story locations.
 
+An unconfirmed story place stays, with no claim (Olga, 2026-12-15,
+``release_unconfirmed_story_stops``): a stop the composer called ``set_here``
+in a city of the story, whose evidence did not hold up and which names no
+filmed scene, keeps its place as an unclaimed ``vibe`` stop, the way a book's
+unconfirmed stop does. Before that it was dropped, and *The Great Gatsby*'s New
+York journey came out empty (ai-private#150). Outside the story's cities it is
+still dropped.
+
 Its mirror image (``demote_set_here_in_filming_only_cities``): a ``set_here``
 stop in a city the research lists only as a filming location, and not as a
 city of the story, is downgraded to ``filmed_here``. That is a setting inferred
@@ -44,7 +52,7 @@ Book journeys are untouched here:
 """
 
 import re
-from typing import Iterator, List, Optional
+from typing import Iterable, Iterator, List, Optional
 
 from common.logging import get_logger
 
@@ -151,6 +159,47 @@ def drop_filmed_here_without_filming_scene(
     if dropped:
         logger.info("screen_filmed_here_dropped", dropped=dropped, reason="no_filming_scene")
     return holder
+
+
+def set_here_stops(holder: Optional[dict], work_kind: object) -> List[dict]:
+    """The stops the composer called ``set_here``, taken before any check runs."""
+    if work_kind not in SCREEN_WORK_KINDS:
+        return []
+    return [s for s in _stops(holder, "itinerary") if s.get("screen_claim") == "set_here"]
+
+
+def release_unconfirmed_story_stops(
+    holder: Optional[dict], work_kind: object, book_context: object, composed_set_here: List[dict]
+) -> List[dict]:
+    """Keep an unconfirmed story place as a stop with no claim; return those stops.
+
+    ``composed_set_here`` is ``set_here_stops`` from before the checks. A stop
+    from it qualifies when a check demoted it to ``filmed_here``, it has no
+    ``filming_scene`` (so it would be dropped), and its city is one of the
+    research's ``story_locations``. It loses its claim and keeps the ``vibe``
+    label with no source, so the site shows it without "Story happens here".
+    An invented world has no story city on Earth, so nothing qualifies there.
+    Run it before the two drops and pass the result to
+    ``drop_unclaimed_screen_stops``. Mutates ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict) or not composed_set_here:
+        return []
+    if isinstance(book_context, dict) and book_context.get("is_fictional_world") is True:
+        return []
+    from core.guardrails.screen_regions import city_is_story_location, story_location_evidence
+
+    evidence = story_location_evidence(book_context)
+    released: List[dict] = []
+    for city in holder.get("cities") or []:
+        if not isinstance(city, dict) or not city_is_story_location(city, evidence):
+            continue
+        for stop in city.get("stops") or []:
+            if _unevidenced_filmed_here(stop) and any(stop is s for s in composed_set_here):
+                stop["screen_claim"] = None
+                released.append(stop)
+    if released:
+        logger.info("screen_unconfirmed_stops_kept", count=len(released), reason="story_location")
+    return released
 
 
 def claim_evidenced_setting_stops(
@@ -330,7 +379,9 @@ def drop_town_only_screen_stops(holder: Optional[dict], work_kind: object) -> Op
     return holder
 
 
-def drop_unclaimed_screen_stops(holder: Optional[dict], work_kind: object) -> Optional[dict]:
+def drop_unclaimed_screen_stops(
+    holder: Optional[dict], work_kind: object, keep: Iterable[dict] = ()
+) -> Optional[dict]:
     """Drop every composed stop whose claim is neither ``filmed_here`` nor ``set_here``.
 
     A film or series journey has exactly two kinds of stop (ADR #46,
@@ -345,12 +396,16 @@ def drop_unclaimed_screen_stops(holder: Optional[dict], work_kind: object) -> Op
     arrives unclaimed, and dropping them would empty every expansion on a
     screen journey. The local-atmosphere outing is left alone for the same
     reason (its formatter writes no claim either): ``extract_itinerary_from_response``
-    skips this check when ``flow="local_atmosphere"``. No-op unless ``work_kind`` is film or series. Mutates and
+    skips this check when ``flow="local_atmosphere"``. ``keep`` holds the stops
+    ``release_unconfirmed_story_stops`` chose to keep. No-op unless ``work_kind`` is film or series. Mutates and
     returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS:
         return holder
-    dropped = _drop_stops(holder, "itinerary", _unclaimed)
+    kept = list(keep)
+    dropped = _drop_stops(
+        holder, "itinerary", lambda stop: _unclaimed(stop) and not any(stop is k for k in kept)
+    )
     if dropped:
         logger.info("screen_unclaimed_dropped", dropped=dropped, reason="no_screen_claim")
     return holder
