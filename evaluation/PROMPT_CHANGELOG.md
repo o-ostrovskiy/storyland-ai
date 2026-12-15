@@ -4,6 +4,33 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v14 — 2026-12-15 (storyland-ai-private#142)
+
+**Why:** the place page's sections (one book to read, kinds of story, a book for each part of the journey, the classics) existed for Lisbon only, picked by hand. Every other place got one list of mostly classics.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/v14.json` | v13 + place→book only. New `place_to_book_story_researcher`: a short search-first prompt, run three times beside the general researcher (crime and history · nonfiction · love, family and local writers; the search phrases are `STORY_SEARCHES` in `agents/place_to_book_agent.py`). `place_to_book_formatter` labels each book (`kind`, `classic`), fills `pick`, `moments` and `kind_lines`, leaves out guidebooks, and says what a book is about instead of praising it. `place_to_book_researcher` is v13's text unchanged. |
+| `core/place_to_book.py` | Text from a researcher with no search receipt is not evidence (`searched_text`); a run where nobody searched is repeated once and never cached. A list under `TOP_UP_BELOW` (6) books gets one more run and the two are merged. `keep_guide_for` drops a pick, moment or line whose book did not survive the filters. A book with no named author is dropped. |
+
+### What the first draft taught
+The first draft put every kind into the general prompt. `gemini-3.1-flash-lite` then stopped searching and answered from memory, and nothing in the answer showed it. Search receipts per prompt, 12 runs each (6 places × 2):
+
+| prompt | runs that searched |
+|---|---|
+| v13 general | 9 / 12 |
+| v14 first draft (one long prompt) | 1 / 12 |
+| the same with "search first" at the top and bottom | 3 / 12 |
+| short: crime + history · nonfiction · love + family | 8 / 12 · 12 / 12 · 10 / 12 |
+
+### Eval
+`place_to_book_v1` (17 cases, Sochi added), empty cache, `p2b_eval_search_20261215_140154`: 17/17, `grounding_clean`, `no_duplicate_titles` and `authors_correct` 1.0, p50 10.9 s, p95 20.6 s, $0.17. An earlier draft answered Macondo and Wakanda with books (14/16); the "invented place" rule in both new prompts fixed it.
+
+Cache: the discovery cache flips on its own (fingerprint); the place2book key moves to `place2book:v2:v14:…`.
+
+---
+
 ## v13 — 2026-12-13 (storyland-ai-private#130)
 
 **Why:** the first book-recommendation eval (Langfuse experiment `bookrec_eval_20261210_164541` on dataset `book_recommendation_v1`, prompt v12, `gemini-3.1-flash-lite`) passed 5 of 10 cases. No book was invented (`no_invented_book` 1.0), but the judge rejected the text around the books: 2 of 50 reasons stated false facts (*Dead Souls* "explores supernatural elements"), 6 of 50 had no concrete tie ("captures the soul of Istanbul", praise of the prose alone), titles and authors carried a bracketed second title or name, and reasons said "your source book".

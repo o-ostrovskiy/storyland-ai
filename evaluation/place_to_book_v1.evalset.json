@@ -10,6 +10,13 @@
   },
   "eval_cases": [
     {
+      "eval_id": "p2b_sochi",
+      "place": "Sochi, Russia",
+      "expect": "found",
+      "min_literal": 2,
+      "notes": "ai-private#142: a town with few well-known books still gets a searched answer."
+    },
+    {
       "eval_id": "p2b_lisbon",
       "place": "Lisbon",
       "expect": "found",

@@ -37,8 +37,12 @@ from .discovery_agents import (
     create_author_agents,
 )
 from .book_recommendation_agent import create_book_recommendation_agents
-from .place_to_book_agent import create_place_to_book_agents
-from .wikidata_nodes import create_wikidata_evidence_node, create_wikidata_lookup_node
+from .place_to_book_agent import create_place_to_book_agents, create_story_researchers
+from .wikidata_nodes import (
+    create_research_node,
+    create_wikidata_evidence_node,
+    create_wikidata_lookup_node,
+)
 from .expansion_agent import create_expansion_agents
 from .local_atmosphere_agent import create_local_atmosphere_agents
 from .trip_composer_agent import create_trip_composer_agent
@@ -407,16 +411,19 @@ def create_place_to_book_workflow(
 
     ``search`` (default)::
 
-        START → place_to_book_researcher [google_search]
+        START → ⚡ place_to_book_researcher                [google_search] ─┐
+                   place_to_book_crime_history_researcher  [google_search] ─┤
+                   place_to_book_nonfiction_researcher     [google_search] ─┤
+                   place_to_book_love_family_researcher    [google_search] ─┴→ join
+              → place_to_book_research
               → place_to_book_formatter [output_schema=PlaceToBookCandidates]
               → state["last_place_to_book"]
 
-    ``both``: Wikidata runs beside the researcher, so it adds no latency
-    unless it is the slower of the two::
+    The story researchers exist from prompt v14 (ai-private#142); an older
+    version runs the general researcher alone.
 
-        START → ⚡ place_to_book_researcher ─┐
-                   wikidata_lookup         ─┴→ join → wikidata_evidence
-              → place_to_book_formatter
+    ``both``: the same fan-out with ``wikidata_lookup`` as one more branch, and
+    ``wikidata_evidence`` in place of ``place_to_book_research``.
 
     ``wikidata``: no search at all::
 
@@ -451,19 +458,26 @@ def create_place_to_book_workflow(
         model, google_search_tool, place=place, prompts=prompts
     )
 
-    if variant == "search":
-        edges = [(START, researcher, formatter)]
-    else:
+    if variant == "wikidata":
         lookup = create_wikidata_lookup_node(wikidata_source, place)
-        evidence = create_wikidata_evidence_node(place)
-        if variant == "wikidata":
-            edges = [(START, lookup, evidence, formatter)]
+        edges = [(START, lookup, create_wikidata_evidence_node(place), formatter)]
+    else:
+        branches = [
+            researcher,
+            *create_story_researchers(model, google_search_tool, place=place, prompts=prompts),
+        ]
+        if variant == "both":
+            branches.append(create_wikidata_lookup_node(wikidata_source, place))
+            evidence = create_wikidata_evidence_node(place)
+        else:
+            evidence = create_research_node(place)
+        if len(branches) == 1:  # a prompt version older than v14
+            edges = [(START, researcher, formatter)]
         else:
             join = JoinNode(name="place_to_book_join")
             edges = [
-                (START, (researcher, lookup)),
-                (researcher, join),
-                (lookup, join),
+                (START, tuple(branches)),
+                *((branch, join) for branch in branches),
                 (join, evidence, formatter),
             ]
 

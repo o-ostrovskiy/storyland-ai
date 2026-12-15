@@ -96,7 +96,15 @@ from pathlib import Path
 # is agents/book_recommendation_agent.py's clean_book_recommendations. The
 # discovery cache flips on its own (fingerprint); the place2book key moves to
 # place2book:v2:v13:…, a flush this change does not need.
-CURRENT_PROMPT_VERSION = "v13"
+# v14 (2026-12-15, storyland-ai-private#142): v13 + place_to_book only. The new
+# place_to_book_story_researcher runs beside the general researcher, once per
+# group of story kinds; the formatter labels each book (kind, classic) and fills
+# pick, moments and kind_lines, which the place page turns into its sections.
+# The story prompt is short on purpose. The first draft put every kind into the
+# general prompt, and flash-lite then answered from memory: it searched in 1 of
+# 12 runs (v13: 9 of 12; the short prompts: 30 of 36). The place2book key moves
+# to place2book:v2:v14:…, which this change needs: a v13 answer has no labels.
+CURRENT_PROMPT_VERSION = "v14"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -123,6 +131,9 @@ class AgentPrompts:
     book_recommendation_formatter: str   # template with {book_title}, {author}, {destinations}, {themes}
     place_to_book_researcher: str  # template with {place}
     place_to_book_formatter: str  # template with {place}
+    # From v14: template with {place} and {searches}; "" in older versions, which
+    # run the general researcher alone.
+    place_to_book_story_researcher: str = ""
 
 
 #: storyland-ai-private#12: two works can share a title (Jerri Holan's
