@@ -12,6 +12,8 @@ Routing is now explicit via each evalset's top-level ``flow`` field.
 import json
 from pathlib import Path
 
+import pytest
+
 from evaluation.tools.langfuse_eval import LangfuseEvalPipeline
 from evaluation.tools.run_scheduled_eval import (
     DEDICATED_RUNNERS,
@@ -146,10 +148,16 @@ def test_extract_input_journey_rewrite_keeps_the_saved_journey():
     }
 
 
-def test_extract_input_journey_rewrite_without_a_note():
-    case = {"eval_id": "x", "itinerary": {"headline": "H"}, "title": "T", "creator": "C", "kind": "film"}
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [({}, None), ({"travel_note": None}, None), ({"travel_note": ""}, "")],
+    ids=["absent", "null", "empty"],
+)
+def test_extract_input_journey_rewrite_keeps_no_note_apart_from_an_empty_one(note, expected):
+    """``None`` tells the rewrite prompt to ask for no travel note; ``""`` asks for one (Codex on ai#373)."""
+    case = {"eval_id": "x", "itinerary": {"headline": "H"}, "title": "T", "creator": "C", "kind": "film", **note}
     assert LangfuseEvalPipeline._extract_input_from_case(case) == {
-        "itinerary": {"headline": "H"}, "travel_note": "", "title": "T", "creator": "C", "kind": "film",
+        "itinerary": {"headline": "H"}, "travel_note": expected, "title": "T", "creator": "C", "kind": "film",
     }
 
 

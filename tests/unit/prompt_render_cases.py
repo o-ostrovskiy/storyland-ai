@@ -3,7 +3,7 @@ for a fixed set of inputs (feat/versioned-prompts-evals, 2026-12-13).
 
 ``render_all()`` returns ``{name: rendered text}``. The fixture
 ``fixtures/prompt_renders_origin_main.json`` holds the SHA-256 of each text as
-origin/main (532041e) rendered it, before the fixed text moved out of the code
+origin/main rendered it (532041e, and e66a48f for what v13 changed), before the fixed text moved out of the code
 into versioned prompt files. ``test_prompt_renders_unchanged.py`` renders the
 same inputs on this tree and asserts every hash is unchanged: the move did not
 change one byte that a model sees.
@@ -21,10 +21,10 @@ from typing import Callable, Dict, Iterator
 MODEL = "gemini-render-check"
 
 #: The prompt version these renders were captured at. It never moves: a later
-#: version (v14, ...) is a new prompt and may change text, but it must not change
-#: what v13 renders. Every case below renders at this version, never at
+#: version (v15, ...) is a new prompt and may change text, but it must not change
+#: what v14 renders. Every case below renders at this version, never at
 #: ``CURRENT_PROMPT_VERSION``, so a version bump leaves the pin green.
-RENDER_VERSION = "v13"
+RENDER_VERSION = "v14"
 
 # Inputs. Titles with braces, quotes and non-ASCII on purpose: a template
 # change from f-strings to str.format must not trip on them.
@@ -48,11 +48,11 @@ def _agent_prompts(out: Dict[str, str]) -> None:
     from agents.prompts import load_prompts
     from agents.work_prompts import for_kind
 
-    for n in range(2, 13):  # v1.json predates half the agents and does not load
+    for n in range(2, 14):  # v1.json predates half the agents and does not load
         version = f"v{n}"
         for name, text in dataclasses.asdict(load_prompts(version)).items():
             out[f"load_prompts/{version}/{name}"] = text
-    for version in ("v10", "v11", "v12"):
+    for version in ("v10", "v11", "v12", "v13"):
         for kind in ("film", "series"):
             for name, text in dataclasses.asdict(for_kind(kind, version)).items():
                 out[f"for_kind/{kind}/{version}/{name}"] = text

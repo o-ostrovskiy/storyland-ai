@@ -1,6 +1,6 @@
 {
   "version": "legacy_shared",
-  "description": "The fixed text that versions v2-v12 used from code, frozen when it moved out of the code (2026-12-13). Those version files have no blocks or messages of their own, so they read them here; v13 and later carry their own. clarity_block_before_v12 is READER_CLARITY_RULES, which v2-v11 append. Never edit: a pinned old version must render as it did.",
+  "description": "The fixed text that versions v2-v13 used from code, frozen when it moved out of the code (2026-12-13). Those version files have no blocks or messages of their own, so they read them here; v14 and later carry their own. clarity_block_before_v12 is READER_CLARITY_RULES, which v2-v11 append. Never edit: a pinned old version must render as it did.",
   "blocks": {
     "same_title_rule": "The title and the author together name this work. Another work may share this title: use only places tied to this title by this author, and leave out any place that belongs to a different work with the same title.",
     "book_identity": "BOOK IDENTITY (explicit — the conversation may not contain it):\nTitle: \"{book_title}\"\nAuthor: {author}\n{same_title_rule}\n\n",

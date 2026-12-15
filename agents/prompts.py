@@ -85,16 +85,27 @@ from pathlib import Path
 # plain-verb rule on the headline and summary_text). The
 # discovery cache flips on its own (this source and v12.json are fingerprinted);
 # the place2book key moves to place2book:v2:v12:….
-# v13 (2026-12-13, "every prompt we use must be versioned"): v12 with no change
+# v13 (2026-12-13, storyland-ai-private#130): v12 + book_recommendation_formatter
+# only. The first book-recommendation eval (bookrec_eval_20261210_164541, v12,
+# flash-lite: 5/10 pass, no invented book) failed on the reasons: false plot
+# facts, generic praise with no tie, bracketed second titles and names, and
+# "source book" in reader text. Each reason now names one concrete tie (a
+# destination city, or a named theme or character of the reader's book) and
+# states only what the researcher found; title and author are the plain English
+# title and the cover name; the book is called by its title. The code backstop
+# is agents/book_recommendation_agent.py's clean_book_recommendations. The
+# discovery cache flips on its own (fingerprint); the place2book key moves to
+# place2book:v2:v13:…, a flush this change does not need.
+# v14 (2026-12-15, "every prompt we use must be versioned"): v13 with no change
 # to any text a model sees. The fixed text that lived in code (book identity and
 # book facts headers, SAME_TITLE_RULE, the book-context reference and search
 # hints, JOURNEY_CLARITY_BLOCK, the tone guardrail, every flow's user message
-# and the Wikidata records note) moved into v13.json's "blocks" and "messages"
-# (see prompt_text()). Every rendered prompt is byte-identical to v12
+# and the Wikidata records note) moved into v14.json's "blocks" and "messages"
+# (see prompt_text()). Every rendered prompt is byte-identical to v13
 # (tests/unit/test_prompt_renders_unchanged.py), but the content hash and this
 # source changed, so the discovery and compose caches refill once, and the
-# place2book key moves to place2book:v2:v13:….
-CURRENT_PROMPT_VERSION = "v13"
+# place2book key moves to place2book:v2:v14:….
+CURRENT_PROMPT_VERSION = "v14"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -134,9 +145,9 @@ def prompt_text(version: str = CURRENT_PROMPT_VERSION) -> dict:
     agent instructions (book identity and book facts headers, the same-title
     rule, the book-context reference and search hints, the clarity block, the
     tone guardrail); ``messages`` are the user messages each flow sends and the
-    Wikidata records note. From v13 the version file carries them itself, so a
+    Wikidata records note. From v14 the version file carries them itself, so a
     change to any of them is a new prompt version and moves the content hash
-    (and so the cache) like any other prompt edit. v2-v12 have none of their
+    (and so the cache) like any other prompt edit. v2-v13 have none of their
     own and read ``legacy_shared.json``, the text frozen as the code held it
     when it moved out (2026-12-13), so a pinned old version renders as before.
     """

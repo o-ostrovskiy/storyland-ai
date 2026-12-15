@@ -4,24 +4,43 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
-## v13, journey_rewrite_v1 and versioned judges: every prompt in a versioned file — 2026-12-13
+## v14, journey_rewrite_v1 and versioned judges: every prompt in a versioned file — 2026-12-15
 
 **Why:** Olga, 2026-12-13: "every prompt we use must be versioned, and every prompt must have evals." The agent instructions were already in `vN.json`, but other text that models receive was still written in code: the book identity and book facts headers, the same-title rule, the book-context reference and search hints, the clarity block, the tone guardrail, the user message of every flow, the Wikidata records note, the whole journey-rewrite prompt, and every eval judge prompt. A change to that text had no version, and the rewrite prompt and four of the judges had no eval.
+
+**Numbering:** written as v13 in storyland-ai PR #373, renumbered v14 when #369 (v13, plainer book recommendations) merged first. v14 = v13 + the changes below.
 
 ### Changes
 | Where | Change |
 |---|---|
-| `agents/prompts/v13.json` | v12's agents unchanged, plus `blocks` (the pieces added to agent instructions) and `messages` (each flow's user message and the Wikidata records note). `agents/prompts.py`, `agents/book_context_agent.py`, `agents/wikidata_nodes.py`, `core/prompts.py`, `core/executor.py`, `core/place_to_book.py` and `core/guardrails/tone_guardrail.py` now only choose and join that text (`prompt_text()`, `prompt_block()`, `prompt_message()`). The expansion, book-recommendation and place→book user messages moved from inline f-strings into `core/prompts.py` builders. |
-| `agents/prompts/legacy_shared.json` | The same blocks and messages as the code held them, plus `READER_CLARITY_RULES`. Versions v2-v12 have none of their own and read this file, so a pinned old version renders as before. Never edited. |
+| `agents/prompts/v14.json` | v13's agents unchanged, plus `blocks` (the pieces added to agent instructions) and `messages` (each flow's user message and the Wikidata records note). `agents/prompts.py`, `agents/book_context_agent.py`, `agents/wikidata_nodes.py`, `core/prompts.py`, `core/executor.py`, `core/place_to_book.py` and `core/guardrails/tone_guardrail.py` now only choose and join that text (`prompt_text()`, `prompt_block()`, `prompt_message()`). The expansion, book-recommendation and place→book user messages moved from inline f-strings into `core/prompts.py` builders. |
+| `agents/prompts/legacy_shared.json` | The same blocks and messages as the code held them, plus `READER_CLARITY_RULES`. Versions v2-v13 have none of their own and read this file, so a pinned old version renders as before. Never edited. |
 | `agents/prompts/journey_rewrite_v1.json` | The journey-rewrite prompt and its retry line (`JOURNEY_REWRITE_PROMPT_VERSION` in `core/journey_rewrite.py`, which logs it on every rewrite). It carries its own copy of the clarity block, so a later agent version does not change it without a new rewrite version. Synced to Langfuse as `storyland-ai/journey_rewrite`. |
 | `evaluation/judges/*_v1.json` | The five judge prompts: `itinerary_quality_v1`, `criteria_coverage_v1`, `book_recommendation_reasons_v1`, `place_recall_alias_v1`, `place_recall_filler_v1` (`evaluation/tools/judge_prompts.py`). Each run stamps `judge_prompt_versions` (version and 12-char hash) into its results JSON and Langfuse run metadata. |
 | `evaluation/tools/run_journey_rewrite_eval.py`, `evaluation/journey_rewrite_v1.evalset.json` | New eval for the rewrite: 8 saved journeys, deterministic checks, a `RELEASE:` verdict; `make eval-journey-rewrite`. |
 
-**No rendered prompt changed.** `tests/unit/test_prompt_renders_unchanged.py` pins the SHA-256 of 471 rendered texts captured from origin/main (532041e): every agent instruction of v2-v12 for books, films and series, the instructions the factories build, every user message, the Wikidata note, the rewrite prompt and its retry line, and every judge prompt. All are byte-identical on this tree, and v13 renders exactly what v12 does.
+**No rendered prompt changed.** `tests/unit/test_prompt_renders_unchanged.py` pins the SHA-256 of 528 rendered texts captured from origin/main (532041e; everything v13 changed or added, from e66a48f): every agent instruction of v2-v13 for books, films and series, the instructions the factories build, every user message, the Wikidata note, the rewrite prompt and its retry line, and every judge prompt. All are byte-identical on this tree, and v14 renders exactly what v13 does.
 
-**Cache impact: one refill.** The content hash of the active prompt file (`v12.json` → `v13.json`) and the source of `agents/prompts.py` and `core/prompts.py` changed, so the discovery and compose cache versions move and both caches refill once, from first use after the deploy. The place→book key moves to `place2book:v2:v13:…`, so that cache refills once too. Nothing a reader sees changes: the new entries are built from the same prompts.
+**Cache impact: one refill.** The content hash of the active prompt file (`v13.json` → `v14.json`) and the source of `agents/prompts.py` and `core/prompts.py` changed, so the discovery and compose cache versions move and both caches refill once, from first use after the deploy. The place→book key moves to `place2book:v2:v14:…`, so that cache refills once too. Nothing a reader sees changes: the new entries are built from the same prompts.
 
 **Eval runs:** none. No model was called for this change; the rewrite eval was run only against a fake model in the unit tests. A first live run (`make eval-journey-rewrite ARGS=--live`, about $0.03-0.08) waits for Olga's yes.
+
+---
+
+## v13 — 2026-12-13 (storyland-ai-private#130)
+
+**Why:** the first book-recommendation eval (Langfuse experiment `bookrec_eval_20261210_164541` on dataset `book_recommendation_v1`, prompt v12, `gemini-3.1-flash-lite`) passed 5 of 10 cases. No book was invented (`no_invented_book` 1.0), but the judge rejected the text around the books: 2 of 50 reasons stated false facts (*Dead Souls* "explores supernatural elements"), 6 of 50 had no concrete tie ("captures the soul of Istanbul", praise of the prose alone), titles and authors carried a bracketed second title or name, and reasons said "your source book".
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/v13.json` | v12 + `book_recommendation_formatter` only. Each reason names ONE concrete tie (a city from the journey, or one named theme or character of the reader's book), states only facts the researcher's notes contain, and calls the reader's book by its title. `title` is the plain published English title and `author` the name on the cover, with no brackets and no second name. The `SOURCE BOOK:` label became `THE READER'S BOOK:`, so the prompt no longer offers the model the phrase it must not write. |
+| `agents/book_recommendation_agent.py` | `clean_book_recommendations`, run by `core/executor.py` on the formatter's output after the grounding filter: drops one trailing bracketed part from `title` and `author` (a bracket inside a title stays; a value that is only a bracket stays, with a warning), and replaces "source book" in `reason` and `description` with the book's title. |
+
+Cache: the discovery cache flips on its own (`agents/prompts.py` source and the v13.json content are fingerprinted); the place2book key moves to `place2book:v2:v13:…`. Recommendations themselves are not cached.
+
+### Eval
+Not run in the PR: it spends Gemini calls, so it is Olga's call. Post-merge check: `python evaluation/tools/run_book_recommendation_eval.py --log-langfuse`; done when the pass rate is ≥ 85% and `no_invented_book` stays 1.0, against the v12 baseline above.
 
 ---
 

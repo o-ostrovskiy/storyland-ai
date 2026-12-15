@@ -224,7 +224,8 @@ class LangfuseEvalPipeline:
             # journey-rewrite path: the saved journey and its work, as run_journey_rewrite_eval.py sends them.
             return {
                 'itinerary': case['itinerary'],
-                'travel_note': case.get('travel_note') or '',
+                # None means "no travel note": the rewrite prompt then asks for none, unlike an empty note.
+                'travel_note': case.get('travel_note'),
                 'title': case.get('title', ''),
                 'creator': case.get('creator', ''),
                 'kind': case.get('kind', 'book'),

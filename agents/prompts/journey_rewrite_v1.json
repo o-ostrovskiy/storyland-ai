@@ -1,6 +1,6 @@
 {
   "version": "journey_rewrite_v1",
-  "description": "The text-only rewrite of a saved journey (POST /api/v1/itinerary/rewrite-text and the composer's text check, core/journey_rewrite.py). v1 is the prompt as the code held it until 2026-12-13, moved out of the code with no change: rendered prompts are byte-identical (tests/unit/test_prompt_renders_unchanged.py). The clarity block is this file's own copy of the agent prompts' v12/v13 block, so a later agent prompt version does not change the rewrite prompt without a new version here.",
+  "description": "The text-only rewrite of a saved journey (POST /api/v1/itinerary/rewrite-text and the composer's text check, core/journey_rewrite.py). v1 is the prompt as the code held it until 2026-12-13, moved out of the code with no change: rendered prompts are byte-identical (tests/unit/test_prompt_renders_unchanged.py). The clarity block is this file's own copy of the agent prompts' v12-v14 block, so a later agent prompt version does not change the rewrite prompt without a new version here.",
   "creator_word": {
     "book": "by",
     "film": "directed by",

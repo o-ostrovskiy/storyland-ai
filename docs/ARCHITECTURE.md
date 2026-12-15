@@ -1680,6 +1680,19 @@ A film journey mostly showed where the film was shot. The Great Gatsby (2013) ca
 
 A "set here" stop with no filmed scene is a place where the story happens and nothing was shot. Its text must say so. `core/journey_rewrite.FILMED_CLAIM` treats filming wording on such a stop ("The film used these spaces…" at Sands Point, for a Gatsby shot in Sydney) as a text problem, and the existing text-only rewrite fixes it with the same stops. It is deliberately not part of the claim guards in `core/guardrails/screen_claims.py`: those demote a "set here" stop whose text describes filming to "filmed here", and a demoted stop with no scene is dropped, which would remove a true story place for a wrong sentence. `screen_v5` also tells the region analyzer to keep every listed filming and story place as a city of some region (Death Valley had been swapped for Van Nuys). The region evidence check also reads a region's own highlights for a multi-word evidence place that no region holds and that lies in the region's country, because the research may name a park by its spots ("Desolation Canyon") and a studio without its town ("Elstree Studios"); without that, prod dropped the Death Valley and Hertfordshire regions of Star Wars (1977).
 
+## 50. Book Recommendations Name One Tie, Use Plain Names, and Never Say "Source Book" (2026-12-13)
+
+### Context
+The first book-recommendation eval (`bookrec_eval_20261210_164541`, prompt v12, flash-lite) passed 5 of 10 cases with no invented book. The failures were in the reader-facing text: false plot facts in two reasons, generic reasons with no tie to the journey or the book, titles and authors with a bracketed second title or name ("Pascal Mercier (Peter Bieri)"), and "your source book" in reasons (storyland-ai-private#130).
+
+### Decision
+Prompt v13 changes only `book_recommendation_formatter`: one concrete tie per reason (a journey city, or a named theme or character of the reader's book), no fact the researcher did not find, the plain English title and the cover name, and the book called by its title. A code backstop, `clean_book_recommendations` in `agents/book_recommendation_agent.py`, runs in `core/executor.py` after `filter_grounded_recommendations`: it drops one trailing bracketed part from `title` and `author` and replaces "source book" in `reason` and `description`. It runs after the grounding filter, so the filter still checks the formatter's own words against the researcher's.
+
+### Trade-offs
+- The cleanup cannot tell a bracketed original-language title from a bracketed part of the real title that ends the title. A title that ends in a bracket loses it; a title that is only a bracket is left as it was.
+- "Source book" becomes the bare title, without italics: the reason is plain text.
+- Whether a reason has a real tie and true facts is checked only by the eval's judge, not in code.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |

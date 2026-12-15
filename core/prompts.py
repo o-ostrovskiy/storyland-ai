@@ -5,7 +5,7 @@ Extracted from api/streaming.py to eliminate duplication across
 delivery mechanisms (API, CLI, Streamlit).
 
 The words are the prompt version's ``messages`` (agents/prompts/vN.json, from
-v13; see ``agents.prompts.prompt_text``), so a change to a user message is a
+v14; see ``agents.prompts.prompt_text``), so a change to a user message is a
 prompt-version change. Only the assembly (which parts, in which order, with
 which values) lives here. Every builder takes ``version`` (default: the current
 one), so an eval run with ``--prompt-version`` sends that version's messages,
