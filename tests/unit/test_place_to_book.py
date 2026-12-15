@@ -287,7 +287,7 @@ def _make_resolver(
     formatter output_key, exactly as the real run does. The researcher event
     carries search receipts (``grounding_metadata.web_search_queries``): run
     N uses ``queries_per_run[N]`` (the last entry repeats), default one book
-    search.
+    search. An entry can be a whole ``GroundingMetadata`` instead of queries.
     """
     import core.place_to_book as p2b
     from services.session_service import create_session_service
@@ -334,7 +334,9 @@ def _make_resolver(
                 invocation_id="r",
                 author="place_to_book_researcher",
                 content=types.Content(role="model", parts=[types.Part(text=researcher_text)]),
-                grounding_metadata=types.GroundingMetadata(web_search_queries=queries)
+                grounding_metadata=queries
+                if isinstance(queries, types.GroundingMetadata)
+                else types.GroundingMetadata(web_search_queries=queries)
                 if queries
                 else None,
             )
@@ -1247,6 +1249,20 @@ class TestSearchedEvidence:
             captured_queries={"place_to_book_nonfiction_researcher": ["nonfiction books about Dublin"]},
         )
         assert searched_text(capture) == "Found: Dublin, a history."
+
+    async def test_a_receipt_with_sources_and_no_queries_is_a_search(self, monkeypatch):
+        """Gemini can name the pages it used and leave the queries out."""
+        runs = []
+        sources = types.GroundingMetadata(
+            grounding_chunks=[types.GroundingChunk(web=types.GroundingChunkWeb(title="Bath", uri="https://example.org/bath"))]
+        )
+        resolver = _make_resolver(
+            monkeypatch, "Persuasion is set in Bath.",
+            [_candidate("Persuasion", match_type="literal", maps_to="Bath")],
+            run_counter=runs, queries_per_run=[sources],
+        )
+        result = await resolver.resolve("Bath")
+        assert result.found is True and [c.title for c in result.candidates] == ["Persuasion"]
 
     async def test_books_with_no_search_run_once_more_and_are_never_cached(self, monkeypatch):
         cache, runs = _SpyCache(), []

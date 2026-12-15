@@ -385,7 +385,7 @@ def searched_text(capture: RunCapture) -> str:
         text = capture.text_for(name)
         if not text:
             continue
-        if capture.queries_for(name):
+        if capture.searched(name):
             texts.append(text)
         else:
             logger.warning("place_to_book_researcher_did_not_search", agent=name)
@@ -713,7 +713,12 @@ class PlaceToBookResolver:
 
     async def _top_up(self, place: str, books: List[dict], guide: dict) -> Tuple[List[dict], dict]:
         """One more run for a short list: its new books go after ``books``. The
-        first answer is good on its own, so a failed second run costs nothing."""
+        first answer is good on its own, so a failed second run costs nothing.
+
+        Each run's formatter writes its guide from its own books, so two short runs
+        that reach 6 books together have no moments. That is accepted: the page
+        leaves the section out below three moments, and another model call for
+        every small town is not worth it (ai#377 review)."""
         try:
             raw, more, researcher_text, _queries, lookup = await self._run_pipeline(place)
         except Exception as exc:  # noqa: BLE001 - keep the answer we have
