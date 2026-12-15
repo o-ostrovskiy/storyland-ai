@@ -9,7 +9,7 @@ from google.adk.agents import LlmAgent
 from models.book import BookContext
 from models.screen import ScreenResearch
 from models.work import DEFAULT_WORK_KIND
-from agents.prompts import SAME_TITLE_RULE, AgentPrompts, book_identity_block, load_prompts
+from agents.prompts import AgentPrompts, book_identity_block, load_prompts, prompt_block
 
 
 def create_book_context_agents(
@@ -47,43 +47,30 @@ def create_book_context_agents(
     # Otherwise (eval workflow), instruct the agent to read from prior context.
     normalized_title = (book_title or "").strip()
     normalized_author = (author or "").strip()
+    # The words are the prompt version's blocks (agents/prompts/vN.json); only
+    # the choice between them is made here.
+    block = prompt_block
     if normalized_title:
         if normalized_author:
             # storyland-ai-private#12: the author is what separates two works
             # with the same title, so the researcher is told so.
-            book_ref = f'BOOK: "{normalized_title}" by {normalized_author}\n{SAME_TITLE_RULE}'
+            book_ref = block("book_context_ref_with_author").format(
+                title=normalized_title, author=normalized_author, same_title_rule=block("same_title_rule")
+            )
             title_author_query = f"{normalized_title} {normalized_author}"
         else:
-            book_ref = f'BOOK: "{normalized_title}"'
+            book_ref = block("book_context_ref").format(title=normalized_title)
             title_author_query = normalized_title
-        search_hint = (
-            f'Search queries to use:\n'
-            f'- "{title_author_query} setting location"\n'
-            f'- "{title_author_query} time period historical context"\n'
-            f'- "{title_author_query} themes analysis"'
-        )
+        search_hint = block("book_context_search_hint").format(query=title_author_query)
         if work_kind != DEFAULT_WORK_KIND:
             kind_word = "series" if work_kind == "series" else "film"
-            book_ref = f'{kind_word.upper()}: "{normalized_title}"' + (
-                f" (created by {normalized_author})" if normalized_author else ""
+            book_ref = block("screen_context_ref").format(kind_upper=kind_word.upper(), title=normalized_title) + (
+                block("screen_context_ref_creator").format(author=normalized_author) if normalized_author else ""
             )
-            search_hint = (
-                f'Search queries to use:\n'
-                f'- "{normalized_title} {kind_word} filming locations"\n'
-                f'- "{normalized_title} {kind_word} where is it set"\n'
-                f'- "{normalized_title} {kind_word} based on book"'
-            )
+            search_hint = block("screen_context_search_hint").format(title=normalized_title, kind=kind_word)
     else:
-        book_ref = (
-            "BOOK: Read the book title and author from the book_metadata "
-            "provided by the previous agent in the conversation history."
-        )
-        search_hint = (
-            "Search queries to use (substitute the actual title and author):\n"
-            '- "<title> <author> setting location"\n'
-            '- "<title> <author> time period historical context"\n'
-            '- "<title> <author> themes analysis"'
-        )
+        book_ref = block("book_context_ref_from_history")
+        search_hint = block("book_context_search_hint_from_history")
 
     book_context_researcher = LlmAgent(
         name="book_context_researcher",

@@ -66,11 +66,27 @@ class TestBuildPayloads:
         assert "{{place}}" in place["prompt"]
 
 
+class TestRewritePayload:
+    def test_the_rewrite_prompt_is_labelled_with_its_own_version(self):
+        from core.journey_rewrite import JOURNEY_REWRITE_PROMPT_VERSION, journey_rewrite_prompt_hash
+
+        payload = sync_mod.build_rewrite_payload()
+        assert payload["name"] == "storyland-ai/journey_rewrite"
+        assert payload["labels"] == [JOURNEY_REWRITE_PROMPT_VERSION]
+        assert payload["config"]["prompt_hash"] == journey_rewrite_prompt_hash()
+        assert payload["config"]["variables"] == [
+            "avoid", "by", "creator", "journey_json", "title", "travel_note_field", "work",
+        ]
+        assert payload["prompt"].startswith("You rewrite the reader-facing text of a saved travel journey for the {{work}}")
+
+
 class TestSync:
     def test_first_run_creates_every_prompt(self):
         client = FakeClient()
         result = sync_mod.sync(client)
-        assert len(result["created"]) == len(AgentPrompts.__dataclass_fields__)
+        # every agent, plus the journey-rewrite prompt
+        assert len(result["created"]) == len(AgentPrompts.__dataclass_fields__) + 1
+        assert "storyland-ai/journey_rewrite" in result["created"]
         assert result["unchanged"] == []
 
     def test_second_run_is_a_noop(self):

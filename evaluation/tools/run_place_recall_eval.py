@@ -42,6 +42,7 @@ from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from evaluation.tools.judge_prompts import judge_prompt_versions  # noqa: E402
 from evaluation.tools.place_recall_scorers import (  # noqa: E402
     STAGES,
     JudgeFn,
@@ -269,6 +270,7 @@ def build_summary(
                       "places still unmatched (aliases, historic and fictional names)",
             "filler_rate": "pinned judge labels each stop scene | author | adaptation | mood; filler = mood",
             "judge_model": meta.get("judge_model"),
+            "judge_prompt_versions": meta.get("judge_prompt_versions"),
             "stages": list(STAGES),
             "pass_rule": "none — a measurement; compare runs on the pooled numbers",
         },
@@ -348,6 +350,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         meta["judge_model"] = judge.model_name
     else:
         meta["judge_model"] = None
+    meta["judge_prompt_versions"] = (
+        judge_prompt_versions(["place_recall_alias", "place_recall_filler"]) if judge is not None else None
+    )
 
     results = score_outputs(cases, outputs, judge=judge)
     if judge is not None:  # pragma: no cover - live only

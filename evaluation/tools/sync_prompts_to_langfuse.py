@@ -14,6 +14,11 @@ Langfuse serves it. Python ``{placeholder}`` fields are rewritten as Langfuse
 whose content already matches the version-labelled copy is skipped, so re-runs
 create no new Langfuse versions.
 
+The journey-rewrite prompt (``core/journey_rewrite.py``, its own version file
+``agents/prompts/journey_rewrite_vN.json``) is synced too, as
+``storyland-ai/journey_rewrite`` labelled with its version: the fixed text, with
+the per-request parts (title, creator, the journey JSON, ...) as variables.
+
 Usage:
     python -m evaluation.tools.sync_prompts_to_langfuse            # sync current version
     python -m evaluation.tools.sync_prompts_to_langfuse --dry-run  # show what would change
@@ -85,6 +90,52 @@ def build_payloads(version: str = CURRENT_PROMPT_VERSION) -> list[dict[str, Any]
     return payloads
 
 
+def build_rewrite_payload() -> dict[str, Any]:
+    """The journey-rewrite prompt as one Langfuse text prompt. No network.
+
+    The fixed text of the current rewrite version, with each per-request part
+    as a ``{{variable}}``: ``travel_note_field`` is the "travel_note, " field
+    name or nothing, ``avoid`` the line naming the old text's banned words or
+    nothing, and ``journey_json`` the saved journey's texts.
+    """
+    from core.journey_rewrite import (
+        JOURNEY_REWRITE_PROMPT_VERSION,
+        journey_rewrite_prompt_hash,
+        rewrite_prompt_text,
+    )
+
+    text = rewrite_prompt_text(JOURNEY_REWRITE_PROMPT_VERSION)
+    var = {name: "{{" + name + "}}" for name in ("work", "title", "by", "creator")}
+    template = (
+        text["intro"].format(**var)
+        + text["keep_before_fields"]
+        + "{{travel_note_field}}"
+        + text["keep_after_fields"]
+        + text["rules"].format(work=var["work"])
+        + "{{avoid}}"
+        + text["clarity_block"]
+        + text["return_shape"]
+        + "{{journey_json}}"
+    )
+    sha = _git_sha()
+    prompt_hash = journey_rewrite_prompt_hash()
+    return {
+        "name": f"{PROMPT_NAME_PREFIX}journey_rewrite",
+        "prompt": template,
+        "type": "text",
+        "labels": [JOURNEY_REWRITE_PROMPT_VERSION],
+        "tags": ["git-synced"],
+        "config": {
+            "source": "git",
+            "prompt_version": JOURNEY_REWRITE_PROMPT_VERSION,
+            "prompt_hash": prompt_hash,
+            "git_sha": sha,
+            "variables": sorted(set(re.findall(r"\{\{([a-z_]+)\}\}", template))),
+        },
+        "commit_message": f"sync from git {sha} ({JOURNEY_REWRITE_PROMPT_VERSION}, {prompt_hash})",
+    }
+
+
 def _current_text(client, name: str, label: str) -> str | None:
     """The prompt text under ``label``, or None if that prompt/label doesn't exist."""
     from langfuse.api import NotFoundError
@@ -98,15 +149,15 @@ def _current_text(client, name: str, label: str) -> str | None:
 def sync(client, version: str = CURRENT_PROMPT_VERSION, dry_run: bool = False) -> dict[str, list[str]]:
     """Create a Langfuse prompt version for every agent whose text changed."""
     result: dict[str, list[str]] = {"created": [], "unchanged": []}
-    for payload in build_payloads(version):
+    for payload in build_payloads(version) + [build_rewrite_payload()]:
         name = payload["name"]
-        if _current_text(client, name, version) == payload["prompt"]:
+        if _current_text(client, name, payload["labels"][0]) == payload["prompt"]:
             result["unchanged"].append(name)
             continue
         if not dry_run:
             client.create_prompt(**payload)
         result["created"].append(name)
-        logger.info("prompt_synced", name=name, version=version, dry_run=dry_run)
+        logger.info("prompt_synced", name=name, version=payload["labels"][0], dry_run=dry_run)
     return result
 
 

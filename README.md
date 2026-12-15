@@ -20,6 +20,7 @@ The eval harness in [`evaluation/`](evaluation/README.md) runs the pipeline on f
 | Place → books | `place_to_book_v1` (16 places) | Pass or fail: a minimum number of `literal` books per place, an empty answer for invented places (Macondo, Wakanda), no book listed twice, the expected author for each named book. |
 | "Find books like this" | `book_recommendation_v1` (10 trips) | Pass or fail: 3 to 5 books, never the source book, no book twice, every book found in Open Library under the named author. A judge checks that each reason ties the book to the trip or the source book's themes without invented facts. One invented book blocks the release. |
 | Near me, suggestion chips, film and series claims | `local_atmosphere_v1` (8), `expansion_v1` (5), `screen_v1` (15) | Pass-or-fail checks; "near me" is also scored by the judge. |
+| Journey text rewrite | `journey_rewrite_v1` (8 saved journeys) | Pass or fail, no judge: the same towns, stops and days, no non-text field changed, no broken text rule, no new year, highlights that match their text. |
 
 Runs are on demand, not on a schedule, because each one spends Gemini quota. The place → books, near-me, chips, film and "Find books like this" runners end with `RELEASE: ALLOWED` or `RELEASE: BLOCKED`, and a change to the AI quotes that line before it ships; the book → trip runner has no release gate yet. Results by prompt version are in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md): the latest published run, prompt v5 on 2026-11-21, passed 16 of 16 place → books cases (v6 changed only the book-identity step and publishes no eval run). Runs made in GitHub Actions attach their results JSON to the run ([Evaluation (manual dispatch)](https://github.com/o-ostrovskiy/storyland-ai/actions/workflows/scheduled-eval.yml)). The judge's scores move by up to ±0.40 between identical runs, so they catch large regressions, not small ones.
 
@@ -89,7 +90,7 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 - **Discovery Agents** - Parallel search for cities, landmarks, and author sites. Since prompt v8 the landmark researcher looks for every real place the book names or that a source documents as a model for one, each with its address and scene, and allows a mood-only place only for a city with fewer than 3 scene-backed places (labeled `mood_only`)
 - **Region Analyzer** - Groups cities by geographic proximity using LLM world knowledge
 - **Trip Composer** - Creates the itinerary for the selected region(s). Since prompt v9 it keeps every `in_book` and `model` place in a selected city (adding days instead of capping a city at 3–7 stops), ranks author sites next, experiences after and `mood_only` places last, and each stop's reason names its scene or character. A code step (`core/route_backfill.py`) then puts back any `in_book`/`model` place of a route city that the composer still left out (`source: "backfilled"`), built from the discovery record
-- **Reader-facing text** - since prompt v12 every agent that writes text a reader sees (trip composer, local-atmosphere, expansion, book-recommendation and place→book formatters, city and landmark formatters, region analyzer, films and series included) gets ONE shared block, `JOURNEY_CLARITY_BLOCK` in `agents/prompts.py`, appended at load time: Olga's "write for human understanding" rules (main point first, short familiar words, no noun stacks, no stock travel phrases, keep every fact and hedge) and plain text with no markdown. `core/reading_highlights.py` also strips any `**`/`*`/`__` the model still writes, because the page does its own bolding from the `*_highlights` lists
+- **Reader-facing text** - since prompt v12 every agent that writes text a reader sees (trip composer, local-atmosphere, expansion, book-recommendation and place→book formatters, city and landmark formatters, region analyzer, films and series included) gets ONE shared block, `JOURNEY_CLARITY_BLOCK` (the prompt version's `blocks.clarity_block`, read in `agents/prompts.py`), appended at load time: Olga's "write for human understanding" rules (main point first, short familiar words, no noun stacks, no stock travel phrases, keep every fact and hedge) and plain text with no markdown. `core/reading_highlights.py` also strips any `**`/`*`/`__` the model still writes, because the page does its own bolding from the `*_highlights` lists
 - **Reader preferences** - parked since 2026-12-08 (prompt v10): the API still accepts `preferences` and keeps them in `user:preferences`, but no prompt receives them, because the model echoed them back as "moderate pace" / "moderate budget" and the site does not let readers set them. The separate reader-profile agent was removed in MYS-436
 - **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30). Wikidata (`core/wikidata.py`, P840 "narrative location") is a second source behind a `variant` switch: `search` (production), `wikidata`, `both`; Wikidata candidates carry their work and place QIDs (ADR #42); an eval run can reach Wikidata over HTTP (default) or the Wikidata MCP server (`run_place_to_book_eval.py --transport http|mcp`, ADR #43)
 - **Local Atmosphere Pipeline** - Single-phase researcher → formatter that finds nearby places (within ~80 km of the user) whose mood and aesthetic evoke the book, for readers who can't travel to the actual setting
@@ -341,8 +342,12 @@ storyland-ai/
 │       ├── v9.json               # + composer keeps the book's places (ai-private#108)
 │       ├── v10.json              # + no reader preferences, no brochure phrases
 │       ├── v11.json              # + expansions stay in the parent city (ai-private#103)
-│       ├── v13.json              # v12 + plainer book recommendations
-│       ├── v14.json              # Current prompts (CURRENT_PROMPT_VERSION): v13 + place→book sections (kind, classic, pick, moments)
+│       ├── v12.json              # + shared clarity block, no markdown
+│       ├── v13.json              # + plainer book recommendations
+│       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
+│       ├── v15.json              # Current prompts (CURRENT_PROMPT_VERSION): v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
+│       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
+│       ├── journey_rewrite_v1.json  # The journey text rewrite prompt (core/journey_rewrite.py)
 │       ├── screen_v1.json        # Film and series overlay, kept for history
 │       ├── screen_v2.json        # Film and series overlay (history)
 │       ├── screen_v3.json        # Film and series overlay (history)
@@ -412,7 +417,7 @@ Agent prompts include reliability improvements:
 - **Error handling:** `"If the tool returns an error, report it clearly and explain what went wrong"`
 - **Disambiguation:** Book title and author injected into search queries to avoid confusion with similarly-named books
 
-**Versioned prompts** — all agent instructions live in `agents/prompts/v14.json` (`v1.json`–`v13.json` kept for history). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v14`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
+**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v15.json` (`v1.json`–`v14.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v15`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
 
 ## Deployment
 
@@ -461,7 +466,8 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 | Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py` |
 | Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_to_book_eval.py` |
 | Quality & guardrails | `test_llm_scorer.py`, `test_tone_guardrail.py`, `test_recommendation_floor.py`, `test_judge_calibration.py`, `test_spot_check.py` |
-| Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py` |
+| Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py`, `test_journey_rewrite_eval.py` |
+| Prompt versioning | `test_prompt_renders_unchanged.py` (471 rendered prompts pinned to origin/main), `test_versioned_prompt_files.py`, `test_sync_prompts_to_langfuse.py` |
 | Observability | `test_sentry.py`, `test_langfuse_plugin_concurrency.py`, `test_langfuse_export_guard.py`, `test_langfuse_pricing.py`, `test_langfuse_unpriced_model.py`, `test_search_grounding.py`, `test_langfuse_search_grounding.py`, `test_discovery_grounding_audit.py`, `test_unverified_discovery_downgrade.py`, `test_latency_report.py` |
 | Sessions & ops | `test_services.py`, `test_session_retention.py` |
 

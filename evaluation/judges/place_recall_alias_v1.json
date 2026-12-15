@@ -1,0 +1,9 @@
+{
+  "version": "place_recall_alias_v1",
+  "description": "The alias-match judge of run_place_recall_eval.py (place_recall_scorers.build_alias_prompt): which returned stop is the same physical place as a gold place the name match missed. v1 is the text as the code held it until 2026-12-13, moved with no change.",
+  "gold_line": "{index}. \"{name}\" (also called: {aliases}) — {city}",
+  "no_aliases": "-",
+  "stop_line": "{index}. \"{name}\" — {city}{address}",
+  "stop_address": " — {address}",
+  "prompt": "Book: {book}\n\nBelow are REFERENCE places (real, visitable places tied to this book) and RETURNED stops from a travel itinerary. For each reference place, find the returned stop that is the SAME physical place — possibly under another name, a historic name, a fictional name the book uses for it, or a building/street that contains it (e.g. 'Herzen House' = 'Griboyedov House'; 'Hotel Metropol' contains 'the Piazza restaurant'). A stop in the same city or neighborhood that is a DIFFERENT building, street or site is NOT a match. A whole city or district matches only a reference place that is itself that city or district.\n\nREFERENCE places:\n{gold_lines}\n\nRETURNED stops:\n{stop_lines}\n\nRespond with ONLY a JSON object: {{\"matches\": [{{\"ref\": <reference number>, \"stop\": <returned stop number or null>}}]}} with one entry per reference place."
+}

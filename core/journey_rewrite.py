@@ -15,11 +15,13 @@ tips included (QA 155), or opens with the stock "This journey…" (QA 156).
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
-from agents.prompts import JOURNEY_CLARITY_BLOCK
 from common.logging import get_logger
 from core.reading_highlights import (
     apply_reading_highlights,
@@ -29,6 +31,27 @@ from core.reading_highlights import (
 )
 
 logger = get_logger("storyland.core.journey_rewrite")
+
+#: The rewrite prompt's version: agents/prompts/<version>.json holds every fixed
+#: word of it (2026-12-13, "every prompt we use must be versioned"). A wording
+#: change is a new file and a bump here, with an entry in
+#: evaluation/PROMPT_CHANGELOG.md and a run of ``make eval-journey-rewrite``.
+JOURNEY_REWRITE_PROMPT_VERSION = "journey_rewrite_v1"
+_PROMPTS_DIR = Path(__file__).resolve().parents[1] / "agents" / "prompts"
+
+
+@lru_cache(maxsize=None)
+def rewrite_prompt_text(version: str = JOURNEY_REWRITE_PROMPT_VERSION) -> dict:
+    """The fixed text of a rewrite prompt version. Raises FileNotFoundError for an unknown version."""
+    return json.loads((_PROMPTS_DIR / f"{version}.json").read_text(encoding="utf-8"))
+
+
+def journey_rewrite_prompt_hash(version: str = JOURNEY_REWRITE_PROMPT_VERSION) -> str:
+    """Short hash of the version file's content; '' if unreadable, never raises."""
+    try:
+        return hashlib.sha1((_PROMPTS_DIR / f"{version}.json").read_bytes()).hexdigest()[:12]
+    except OSError:
+        return ""
 
 #: The old prompts' language, which no rewritten text may keep.
 OLD_LANGUAGE = re.compile(
@@ -163,12 +186,19 @@ def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list
 
 
 def build_prompt(
-    itinerary: dict, title: str, creator: str, kind: str, travel_note: Optional[str] = ""
+    itinerary: dict,
+    title: str,
+    creator: str,
+    kind: str,
+    travel_note: Optional[str] = "",
+    version: str = JOURNEY_REWRITE_PROMPT_VERSION,
 ) -> str:
     """``travel_note=None``: the journey has no travel note of its own (a fresh
-    composition), so the prompt neither shows nor asks for one."""
+    composition), so the prompt neither shows nor asks for one. The words come
+    from the ``version`` file; this function only assembles them."""
+    text = rewrite_prompt_text(version)
     work = "film" if kind == "film" else "series" if kind == "series" else "book"
-    by = "directed by" if work == "film" else "created by" if work == "series" else "by"
+    by = text["creator_word"][work]
     skeleton = {
         **({} if travel_note is None else {"travel_note": travel_note or ""}),
         "headline": itinerary.get("headline") or "",
@@ -196,51 +226,23 @@ def build_prompt(
             if isinstance(c, dict)
         ],
     }
+    avoid = old_phrases(itinerary, travel_note or "", title)
     return (
-        f'You rewrite the reader-facing text of a saved travel journey for the {work} "{title}" {by} {creator}.\n\n'
-        "Keep every town, every stop, their order, their names and the days exactly as given: do not add, "
-        "drop, rename or move anything. Rewrite only these texts: "
-        + ("" if travel_note is None else "travel_note, ")
-        + "headline, summary_text, each "
-        "town's overview, and each stop's reason, book_hook and notes.\n"
-        f"- Each stop's reason says, in one or two sentences, which scene, character or moment of the {work} "
-        "belongs to this place, or for a real model what it stands for. Concrete names, not mood words.\n"
-        "- book_hook is one short line that names that tie; leave it empty if the stop had none.\n"
-        "- notes is one practical tip for the visit (opening hours, tickets, how to get there, what to look "
-        "for); leave it empty if the stop had none. Never mention budget, price level or pace in it.\n"
-        "- The headline starts with a plain verb (Follow, See, Walk, Visit) and is under 90 characters.\n"
-        f"- summary_text is 2 or 3 sentences about the {work} itself, with its characters or its author as the "
-        "subjects. Sentence 1 is the first move: who goes where, or what happens in the first place (\"Gregorius "
-        "walks out of his Bern classroom…\"). Sentences 2 and 3 name the places that follow and what happens there "
-        "(\"Nick then crosses the bay to…\"). summary_text never uses the words journey, trip, route, itinerary "
-        "or tour. In the other texts, no sentence starts with \"This journey\" or \"The route\". Never write "
-        "\"You will see\".\n"
-        "- Never write \"This itinerary\", \"Tailored for\", \"your preference\", budget, pace or travel style, "
-        "in any field. Say \"journey\", never \"trip\".\n"
-        "- Plain, concrete words: say what is physically there or what happens in the story. Never use stock "
-        "travel words (rugged, towering, grandeur, lush, bustling, stunning, iconic, charming, nestled, vibrant, "
-        "hidden gem, rich history) or real, actual, genuine, authentic, truly. Never say a place reflects, echoes, "
-        "mirrors, evokes, represents, symbolizes or embodies a theme; say which scene happens there.\n"
-        "- Never call a tie \"documented\", \"confirmed\" or \"proven\" unless that stop's grounding_source is "
-        "a link. Otherwise say only what is known, the way the old text says it (\"readers often name it as the "
-        "model for…\").\n"
-        "- Add no date, year or event the old text does not give.\n"
-        "- summary_text is made of statements about the story, never commands to the reader (not \"Follow…\", "
-        "\"See…\", \"Visit…\").\n"
-        "- Keep every fact the old text states about a place; add no fact you are not sure of.\n"
-        "- A stop whose screen_claim is \"set_here\" and whose filming_scene is empty is a place where the story "
-        "happens, not where the film was shot: never say the film used, shot, filmed or showed it, even if the old "
-        "text did. Say which scene of the story happens there.\n"
-        + (
-            "- The old text below uses these banned words; none of them may appear in your answer, in any "
-            f"field: {', '.join(repr(p) for p in avoid)}.\n"
-            if (avoid := old_phrases(itinerary, travel_note or "", title))
-            else ""
-        )
-        + JOURNEY_CLARITY_BLOCK
-        + "\n\nReturn only JSON with exactly the same structure and the same number of towns and stops:\n"
+        text["intro"].format(work=work, title=title, by=by, creator=creator)
+        + text["keep_before_fields"]
+        + ("" if travel_note is None else text["travel_note_field"])
+        + text["keep_after_fields"]
+        + text["rules"].format(work=work)
+        + (text["avoid"].format(phrases=", ".join(repr(p) for p in avoid)) if avoid else "")
+        + text["clarity_block"]
+        + text["return_shape"]
         + json.dumps(skeleton, ensure_ascii=False)
     )
+
+
+def retry_prompt(prompt: str, last: Exception | str, version: str = JOURNEY_REWRITE_PROMPT_VERSION) -> str:
+    """The prompt again, with why the last answer was refused."""
+    return rewrite_prompt_text(version)["retry"].format(prompt=prompt, reason=str(last)[:200])
 
 
 def merge(itinerary: dict, answer: dict) -> tuple[dict, str]:
@@ -426,6 +428,7 @@ async def rewrite_journey_text(
     generate: Generate,
     travel_note: Optional[str] = "",
     attempts: int = 3,
+    version: str = JOURNEY_REWRITE_PROMPT_VERSION,
 ) -> dict:
     """``{"itinerary", "travel_note"}`` with new text and the same stops.
 
@@ -442,13 +445,11 @@ async def rewrite_journey_text(
     """
     if not isinstance(itinerary, dict) or not itinerary.get("cities"):
         raise RewriteError("no journey to rewrite")
-    prompt = build_prompt(itinerary, title, creator, kind, travel_note)
+    prompt = build_prompt(itinerary, title, creator, kind, travel_note, version=version)
     last: Optional[Exception] = None
     for attempt in range(attempts):
         try:
-            ask = prompt if last is None else (
-                f"{prompt}\n\nYour previous answer was refused: {str(last)[:200]}. Write it again without that."
-            )
+            ask = prompt if last is None else retry_prompt(prompt, last, version)
             new, note = merge(itinerary, _json_of(await generate(ask)))
             if travel_note is None:
                 note = ""
@@ -461,7 +462,7 @@ async def rewrite_journey_text(
             added = new_years(itinerary, travel_note or "", new, note)
             if added:
                 raise RewriteError(f"new fact: the year {added[0]} is not in the old text; leave it out")
-            logger.info("journey_text_rewritten", attempt=attempt + 1)
+            logger.info("journey_text_rewritten", attempt=attempt + 1, prompt_version=version)
             return {"itinerary": new, "travel_note": note}
         except (RewriteError, json.JSONDecodeError, ValueError) as exc:
             last = exc

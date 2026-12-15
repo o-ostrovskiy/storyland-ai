@@ -7,7 +7,7 @@ grading, moralizing about, or inferring the identity of the **reader** or their
 taste. It is purely downside-protective (cf. the Dec-2024 Fable AI blow-up where
 an "explained" AI graded users' reading taste with bigoted commentary).
 
-Two layers, one source of truth (this module):
+Two layers:
 
 1. ``READER_TONE_GUARDRAIL`` — a system-instruction clause + prohibited-pattern
    list appended to every explanation-producing agent prompt (see
@@ -40,27 +40,12 @@ logger = get_logger("storyland.core.guardrails.tone")
 
 # System-instruction clause (primary control). Appended to every
 # explanation-producing agent prompt so the model never writes reader-directed
-# judgement in the first place. Same module feeds the deterministic checker
-# below, so the prompt and the check stay in lock-step.
-READER_TONE_GUARDRAIL = (
-    "\n\n## READER-SAFETY GUARDRAIL (explanation tone)\n"
-    "Every explanation you write — the \"why it fits\" / reason / overview / "
-    "summary text — must describe ONLY why the place or book fits: its scenes, "
-    "themes, history, mood, geography, or atmosphere. You must NEVER "
-    "characterize, psychoanalyze, grade, rank, moralize about, or infer the "
-    "identity, demographics, intelligence, politics, or worth of the reader or "
-    "their taste.\n"
-    "Prohibited — never write anything like these:\n"
-    "- Verdicts on the reader's taste or character (\"your taste is…\", "
-    "\"this says a lot about you\", \"you seem like…\").\n"
-    "- Labels or inferences about who the reader is (\"as a sophisticated "
-    "reader…\", \"readers like you…\", \"you're the kind of person who…\").\n"
-    "- Any praise, criticism, or moral judgement aimed at the reader rather than "
-    "the book<->place fit.\n"
-    "Keep the focus on the book and the place. Second person is fine ONLY to "
-    "describe what the reader will see or experience at the place — never to "
-    "judge the reader."
-)
+# judgement in the first place. The text is versioned with the agent prompts
+# (``blocks.tone_guardrail`` in agents/prompts/vN.json, 2026-12-13); this name
+# is the current version's text, for callers that read it.
+from agents.prompts import prompt_block  # noqa: E402
+
+READER_TONE_GUARDRAIL = prompt_block("tone_guardrail")
 
 
 # Deterministic checker (secondary, zero-spend safety net).

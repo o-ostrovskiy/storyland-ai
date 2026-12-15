@@ -49,6 +49,7 @@ from google.genai import types
 from agents.orchestrator import PLACE_TO_BOOK_VARIANTS, create_place_to_book_workflow
 from agents.place_to_book_agent import PLACE_TO_BOOK_RESEARCHERS
 from agents.prompts import CURRENT_PROMPT_VERSION
+from core.prompts import build_place_to_book_prompt
 from agents.wikidata_nodes import WIKIDATA_LOOKUP_KEY, lookup_from, records_grounding_text
 from common.logging import get_logger
 from models.place_to_book import (
@@ -809,7 +810,7 @@ class PlaceToBookResolver:
         langfuse_plugin = self._create_langfuse_plugin()
         runner = self._build_runner(workflow, langfuse_plugin)
 
-        prompt = f"What should I read before travelling to {place}?"
+        prompt = build_place_to_book_prompt(place)
         message = types.Content(role="user", parts=[types.Part(text=prompt)])
 
         # Drain via the shared harness pump; no agent_steps means no progress
