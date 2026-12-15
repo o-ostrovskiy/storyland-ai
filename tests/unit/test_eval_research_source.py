@@ -1,4 +1,4 @@
-"""ADR #51: an eval on saved research says so, and never passes as a test of research."""
+"""ADR #52: an eval on saved research says so, and never passes as a test of research."""
 
 from types import SimpleNamespace
 

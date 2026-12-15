@@ -477,7 +477,7 @@ class LangfusePlugin(BasePlugin):
             return None
 
         if is_reused_research(llm_response):
-            # ADR #51: no model call and no query happened. Zero usage is the
+            # ADR #52: no model call and no query happened. Zero usage is the
             # truth here, not the missing-usage fault warned about below, and
             # an empty query list keeps trace-based search counts honest.
             try:

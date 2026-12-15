@@ -10,7 +10,7 @@ Blocked when:
   * the pass rate is below ``min_pass_rate``;
   * a hard metric (one where any miss is a release blocker, e.g. fabricated grounding) is below 1.0;
   * the run reused saved research although the gate measures research
-    (``needs_live_research``, ADR #51);
+    (``needs_live_research``, ADR #52);
   * a floored metric (``metric_floors``, e.g. the screen path's claim precision ≥ 0.9) is below its floor.
 
 Paid evals stay manual; this only makes their result unambiguous.

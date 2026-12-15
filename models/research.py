@@ -1,4 +1,4 @@
-"""What the research store keeps (ADR #51): findings and places.
+"""What the research store keeps (ADR #52): findings and places.
 
 ``SavedFinding`` is one researcher's searched answer for one work. It is raw
 model text plus its search receipts, kept only so the same search is not paid
@@ -23,9 +23,13 @@ class ResearchSource(BaseModel):
 
 
 class ResearchSupport(BaseModel):
-    """A passage of the researcher's answer and the pages that back it."""
+    """A passage of the researcher's answer and the pages that back it.
 
-    text: str
+    Positions, not text: for a table row Google marks only the closing ``|``.
+    """
+
+    start: int = Field(description="First byte of the passage in SavedFinding.text, UTF-8")
+    end: int = Field(description="Byte after the passage")
     sources: List[int] = Field(description="Indexes into SavedFinding.sources")
 
 
@@ -61,7 +65,8 @@ class PlaceEntity(BaseModel):
         default=None,
         description=(
             "How the place belongs to the work. Landmarks: in_book, model, experience, "
-            "scenic_stop, route_point, mood_only (a film or series: in_work instead of in_book). "
+            "scenic_stop, route_point, mood_only (a film or series: in_work instead of in_book, plus "
+            "related_to_setting). "
             "Others: setting (city), author_site, filming_location, story_location"
         ),
     )
@@ -75,7 +80,7 @@ class PlaceEntity(BaseModel):
     scene: Optional[str] = Field(default=None, description="The scene, character or link to the work, one sentence")
     sources: List[ResearchSource] = Field(
         default_factory=list,
-        description="Pages behind the passages that name this place; empty when the receipts do not say",
+        description="Pages behind the line or list item that names this place; empty when the receipts do not say",
     )
     agent: str = Field(description="The researcher that found it")
     model: str = Field(description="The model that researcher ran on")

@@ -51,7 +51,7 @@ from urllib.parse import urlparse
 
 
 #: ``LlmResponse.custom_metadata`` key on a researcher's answer replayed from
-#: the research store (ADR #51): its receipts are real, but no query was sent
+#: the research store (ADR #52): its receipts are real, but no query was sent
 #: to Google in this run.
 RESEARCH_REUSED = "storyland_research_reused"
 

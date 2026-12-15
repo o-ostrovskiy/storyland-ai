@@ -1,4 +1,4 @@
-"""ADR #51: the research store.
+"""ADR #52: the research store.
 
 Offline. The whole discovery graph runs on a scripted model, so these tests
 count real researcher calls: a composer-only change keeps the research, a
@@ -28,7 +28,7 @@ from core.session_state import SessionStateAccessor
 from core.types import ExecutorConfig
 from models.research import PlaceEntity, SavedFinding
 from models.work import WorkRef
-from services.research_store import MAX_TTL_SECONDS, ResearchStore
+from services.research_store import MAX_TTL_SECONDS, ResearchStore, build_research_store
 from services.session_service import create_session_service
 
 BOOK = WorkRef(kind="book", title="Ulysses", creator="James Joyce")
@@ -65,7 +65,7 @@ def _answer(text, searched=True, **fields):
     metadata = types.GroundingMetadata(
         web_search_queries=["q1", "q2"],
         grounding_chunks=[types.GroundingChunk(web=types.GroundingChunkWeb(title="joyce.ie", uri="https://r/1"))],
-        grounding_supports=[types.GroundingSupport(segment=types.Segment(text=text), grounding_chunk_indices=[0])],
+        grounding_supports=[types.GroundingSupport(segment=types.Segment(end_index=len(text.encode())), grounding_chunk_indices=[0])],
     )
     return LlmResponse(
         content=types.Content(role="model", parts=[types.Part(text=text)]),
@@ -355,6 +355,45 @@ def _finding(agent, **fields):
     return SavedFinding(**{**IDENTITY, "agent": agent, "key": agent, "text": "t", **fields})
 
 
+def test_sources_come_from_the_row_or_list_item_that_names_the_place():
+    row = "| **Café Sweny** | 1 Lincoln Place |"
+    item = "*   **Joyce Tower**\n    *   **Type:** Museum"
+    text = f"Intro.\n{row}\n| **Davy Byrnes** | Duke Street |\n{item}\n*   **Grave**\n    *   Zurich"
+
+    def at(fragment):
+        start = text.encode().index(fragment.encode())
+        return types.Segment(start_index=start, end_index=start + len(fragment.encode()))
+
+    # What Gemini marks in a table row is only its last cell border.
+    bar = text.encode().index(row.encode()) + len(row.encode()) - 1
+    response = _answer(text)
+    response.grounding_metadata = types.GroundingMetadata(
+        web_search_queries=["q"],
+        grounding_chunks=[
+            types.GroundingChunk(web=types.GroundingChunkWeb(title=t, uri=f"https://r/{t}")) for t in "abc"
+        ],
+        grounding_supports=[
+            types.GroundingSupport(segment=s, grounding_chunk_indices=[i])
+            for i, s in enumerate([types.Segment(start_index=bar, end_index=bar + 1), at("**Type:** Museum"), at("Zurich")])
+        ],
+    )
+    finding = finding_from_responses([response], **IDENTITY)
+    marks = [{"name": n, "city": "Dublin", "connection": "x"} for n in ("Café Sweny", "Joyce Tower", "Davy Byrnes")]
+    places = build_places(BOOK, {"landmark_researcher": finding}, {"landmark_researcher": {"landmarks": marks}})
+    assert {p.name: [s.title for s in p.sources] for p in places} == {
+        "Café Sweny": ["a"], "Joyce Tower": ["b"], "Davy Byrnes": [],
+    }
+
+
+def test_a_disk_that_cannot_be_opened_falls_back_to_memory(tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("not a directory")
+    config = ExecutorConfig(
+        model_name="m", google_api_key="k", research_store_enabled=True, cache_backend="disk", cache_dir=str(blocker)
+    )
+    assert build_research_store(config) is not None
+
+
 def test_film_locations_are_places_and_book_settings_are_not():
     context = {"filming_locations": ["Centennial Park, Sydney, Australia"], "story_locations": ["New York City, USA"]}
     findings = {"book_context_researcher": _finding("book_context_researcher")}
@@ -374,6 +413,8 @@ def test_bad_entries_are_dropped_and_unknown_facts_stay_null():
     findings = {"landmark_researcher": _finding("landmark_researcher")}
     (plaza,) = build_places(FILM, findings, {"landmark_researcher": payload})
     assert (plaza.name, plaza.role, plaza.label) == ("Plaza", "in_work", "mentioned in book")
+    museum = {"name": "Museum", "city": "Vienna", "connection": "x", "landmark_type": "suggested for atmosphere"}
+    assert build_places(FILM, findings, {"landmark_researcher": {"landmarks": [museum]}})[0].role == "mood_only"
     assert plaza.country is None and plaza.address is None and plaza.sources == []
     assert build_places(FILM, findings, {"landmark_researcher": "raw model text"}) == []
 

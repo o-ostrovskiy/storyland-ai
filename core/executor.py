@@ -376,7 +376,7 @@ class WorkflowExecutor:
         self._compose_cache_version = compute_compose_cache_version(
             research_key, COMPOSER_MAX_OUTPUT_TOKENS
         )
-        # Researchers' saved findings and places (ADR #51); None when off. Its
+        # Researchers' saved findings and places (ADR #52); None when off. Its
         # keys follow the research, not the namespaces above.
         self._research_store = build_research_store(config)
         # Per-session locks serializing the check-then-set concurrency guards
@@ -414,7 +414,7 @@ class WorkflowExecutor:
 
     @property
     def research_store(self):
-        """Saved research findings and places (ADR #51); None when off."""
+        """Saved research findings and places (ADR #52); None when off."""
         return self._research_store
 
     @property
@@ -1135,7 +1135,7 @@ class WorkflowExecutor:
             regions = region_analysis.get("regions", [])
 
             # Save the research only here, past the book-identity and region
-            # guards (ADR #51): findings about the wrong book are never kept.
+            # guards (ADR #52): findings about the wrong book are never kept.
             if research is not None:
                 await research.save(
                     lambda: build_places(

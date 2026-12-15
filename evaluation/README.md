@@ -385,8 +385,31 @@ no case evaluated, any case skipped or errored, pass rate below `--min-pass-rate
 is 0.0), a hard metric below 1.0 (place→book: `grounding_clean`, a fabricated grounding is never allowed; screen:
 `book_pairing_honesty`, an invented book; book recommendation: `no_invented_book`, a recommended book Open Library
 cannot find), or a floored metric under its floor (`metric_floors`; screen:
-`claim_precision` < 0.9). They stay manual (they spend Gemini); a ship that
+`claim_precision` < 0.9), or, for place recall and screen, research that was not `live` (see below). They stay manual (they spend Gemini); a ship that
 depends on an AI change quotes the `RELEASE:` line. The itinerary runner (`run_scheduled_eval.py`) is not gated yet.
+
+### Live or reused research
+
+Every results JSON carries `research`, so a run that reused saved research is never read as a test of research (ADR #52):
+
+| Value | Meaning |
+|---|---|
+| `live` | Every researcher was asked again in this run |
+| `reused` | Every researcher's findings came from the research store |
+| `mixed` | Some researchers were reused and some were asked again |
+| `unrecorded` | The outputs file does not say (saved before 2026-12-15, when reuse did not exist) |
+| `none` | The flow has no research step (journey rewrite) |
+
+The label comes from what the run did, not from the flag. The place recall and screen outputs files also keep it per case, with each researcher's own value in `research_source`.
+
+Live search is the default. The place recall, screen and expansion runners take `--reuse-research`, for a change to a **writing** prompt only (composer, region analyzer, formatters):
+
+```bash
+make eval-place-recall ARGS="--reuse-research"   # the first run searches and saves; the next one searches nothing
+python evaluation/tools/run_screen_eval.py --live --reuse-research
+```
+
+Saved research lives in `evaluation/results/research_store/` (gitignored) for at most 30 days. A researcher whose prompt, model or thinking level changed is searched again even with the flag. The journey caches stay off, so the current writing prompts always run. **The place recall and screen gates end `RELEASE: BLOCKED` on `reused` or `mixed`,** because both measure what the research finds. The expansion gate only carries the label: its own researcher always searches.
 
 ### Which model runs where
 
@@ -755,6 +778,7 @@ evaluation/
 │   ├── run_book_recommendation_eval.py  # "Find books like this" eval (Open Library + judged reasons)
 │   ├── run_journey_rewrite_eval.py  # Journey text rewrite eval (deterministic checks)
 │   ├── judge_prompts.py           # Judge prompt versions + loader for evaluation/judges/
+│   ├── research_source.py         # live / reused label and the --reuse-research flag
 │   ├── place_recall_scorers.py    # Matching and scoring for place_recall_v1
 │   ├── eval_dashboard.py          # Dashboard and reporting
 │   ├── langfuse_eval.py           # Dataset creation pipeline

@@ -1,4 +1,4 @@
-"""SQLite store for researchers' findings and the places they found (ADR #51).
+"""SQLite store for researchers' findings and the places they found (ADR #52).
 
 Two tables in one file, ``<CACHE_DIR>/research/research.db``:
 

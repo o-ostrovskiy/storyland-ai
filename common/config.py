@@ -97,7 +97,7 @@ class Config:
     # effective backend is logged at boot.
     cache_backend: str
     cache_dir: str
-    # Saved researcher findings and places (ADR #51), under cache_dir/research.
+    # Saved researcher findings and places (ADR #52), under cache_dir/research.
     research_store_enabled: bool
     # Bounded Gemini retry backoff (keeps worst-case schedule < workflow_timeout).
     retry_exp_base: float

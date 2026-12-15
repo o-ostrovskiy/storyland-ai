@@ -1,4 +1,4 @@
-"""Reuse a researcher's searched answer instead of searching again (ADR #51).
+"""Reuse a researcher's searched answer instead of searching again (ADR #52).
 
 ``ResearchRun`` belongs to one discovery. ``wrap`` gives each researcher a
 research key and a model that first looks for a saved finding under it:
@@ -200,16 +200,20 @@ def finding_from_responses(responses: List[LlmResponse], **identity: str) -> Opt
         for r in responses
     ):
         return None
-    text = "".join(
-        p.text for r in responses for p in (r.content.parts if r.content and r.content.parts else [])
-        if p.text and not p.thought
-    )
+    text = ""
+    part_starts: List[Dict[int, int]] = []  # per response: part index -> its first byte in ``text``
+    for response in responses:
+        part_starts.append({})
+        for index, part in enumerate((response.content.parts if response.content else None) or []):
+            if part.text and not part.thought:
+                part_starts[-1][index] = len(text.encode("utf-8"))
+                text += part.text
     receipts = [m for m in map(extract_search_metadata, responses) if m is not None]
     if not receipts or not text.strip():
         return None
     sources: List[ResearchSource] = []
     supports: List[ResearchSupport] = []
-    for response in responses:
+    for response, starts in zip(responses, part_starts):
         metadata = response.grounding_metadata
         offset = len(sources)
         chunks = (metadata.grounding_chunks if metadata else None) or []
@@ -217,10 +221,13 @@ def finding_from_responses(responses: List[LlmResponse], **identity: str) -> Opt
             web = chunk.web
             sources.append(ResearchSource(title=(web and web.title) or "", uri=(web and web.uri) or ""))
         for support in (metadata.grounding_supports if metadata else None) or []:
-            passage = support.segment.text if support.segment else None
+            segment = support.segment
+            base = starts.get(segment.part_index or 0) if segment else None
             backing = [offset + i for i in support.grounding_chunk_indices or [] if 0 <= i < len(chunks)]
-            if passage and backing:
-                supports.append(ResearchSupport(text=passage, sources=backing))
+            if base is not None and segment.end_index and backing:
+                supports.append(ResearchSupport(
+                    start=base + (segment.start_index or 0), end=base + segment.end_index, sources=backing
+                ))
     return SavedFinding(
         text=text,
         queries=list(dict.fromkeys(q for m in receipts for q in m.queries)),

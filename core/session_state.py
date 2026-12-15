@@ -44,7 +44,7 @@ class SessionStateKeys:
     # this run (MYS-816). Written by discover(), read by grounding_research_text.
     UNVERIFIED_DISCOVERY = "unverified_discovery"
     # Researcher name -> "live" | "reused" | "unsearched" for a fresh discovery
-    # (ADR #51). The eval runners read it, so a run on saved research never
+    # (ADR #52). The eval runners read it, so a run on saved research never
     # reads as a test of research. A Discovery cache hit does not carry it.
     RESEARCH_SOURCE = "research_source"
     USER_PREFERENCES = "user:preferences"
@@ -192,7 +192,7 @@ class SessionStateAccessor:
 
     @property
     def research_source(self) -> dict:
-        """How each researcher's findings were obtained (ADR #51); {} if unrecorded."""
+        """How each researcher's findings were obtained (ADR #52); {} if unrecorded."""
         value = self._state.get(SessionStateKeys.RESEARCH_SOURCE)
         return value if isinstance(value, dict) else {}
 

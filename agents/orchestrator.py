@@ -118,7 +118,7 @@ def create_book_to_place_discovery_workflow(
             ``model``.
         research_thinking_level: Optional thinking level ("low", …) for the
             same two researchers only. None sends no thinking config.
-        research_run: Optional saved research for this work (ADR #51). None
+        research_run: Optional saved research for this work (ADR #52). None
             means every researcher searches live.
         book_title: Exact book title (pre-confirmed by caller)
         author: Exact author name (pre-confirmed by caller)

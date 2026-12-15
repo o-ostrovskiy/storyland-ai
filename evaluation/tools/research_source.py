@@ -1,4 +1,4 @@
-"""Was this eval's research live, or reused from the research store? (ADR #51)
+"""Was this eval's research live, or reused from the research store? (ADR #52)
 
 Live search is the default everywhere. ``--reuse-research`` lets a run that
 tests a WRITING prompt skip the searches. Every results file carries

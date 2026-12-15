@@ -1,8 +1,8 @@
-"""Turn validated discovery output into place entities (ADR #51).
+"""Turn validated discovery output into place entities (ADR #52).
 
 Reads only what the formatters wrote under their Pydantic schemas, item by
 item; the researchers' raw text is used for one thing, finding which pages
-back a passage that names the place. Payloads of a researcher that did not
+back the line or list item that names the place. Payloads of a researcher that did not
 search are skipped, so every entity has a search behind it.
 
 A book's ``primary_locations`` are not saved: that list may hold an invented
@@ -13,7 +13,7 @@ places by schema (``models/screen.py``), so they are.
 from __future__ import annotations
 
 import hashlib
-from typing import Dict, Iterator, List, Mapping, Optional, Type
+from typing import Dict, Iterator, List, Mapping, Optional, Tuple, Type
 
 from pydantic import BaseModel, ValidationError
 
@@ -46,14 +46,38 @@ def _landmark_role(label: Optional[str], kind: str) -> Optional[str]:
     role = "_".join(label.strip().lower().split())
     if role in ("in_book", "mentioned_in_book"):
         return "in_book" if kind == DEFAULT_WORK_KIND else "in_work"
+    if role == "suggested_for_atmosphere":
+        return "mood_only"
     return role
 
 
+def _passages_about(name: str, text: str) -> List[Tuple[int, int]]:
+    """Byte ranges of the lines that name the place, each with its indented
+    sub-items: a table row, a sentence, or a list entry with its details."""
+    lines, start = [], 0
+    for line in text.split("\n"):
+        end = start + len(line.encode("utf-8"))
+        lines.append((start, end, len(line) - len(line.lstrip()), line))
+        start = end + 1
+    ranges = []
+    for i, (start, end, indent, line) in enumerate(lines):
+        if name.casefold() not in line.casefold():
+            continue
+        for _, next_end, next_indent, next_line in lines[i + 1:]:
+            if not next_line.strip() or next_indent <= indent:
+                break
+            end = next_end
+        ranges.append((start, end))
+    return ranges
+
+
 def _backing(name: str, finding: SavedFinding) -> List[ResearchSource]:
-    """Pages behind the passages that name the place."""
-    needle = name.casefold()
+    """Pages behind the passages about the place. No guess: an answer whose
+    receipts mark no such passage gives none."""
+    ranges = _passages_about(name, finding.text)
     indexes = dict.fromkeys(
-        i for s in finding.supports if needle in s.text.casefold() for i in s.sources
+        i for s in finding.supports for i in s.sources
+        if any(start <= s.start and s.end <= end for start, end in ranges)
     )
     return [finding.sources[i] for i in indexes if finding.sources[i].uri]
 
