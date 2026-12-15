@@ -21,6 +21,54 @@ from agents.prompts import AgentPrompts, load_prompts
 PLACE_TO_BOOK_OUTPUT_KEY = "last_place_to_book"
 
 
+# The story researchers (ai-private#142): one short search-first prompt per group
+# of kinds. Search phrases only; the prompt text is in the versioned JSON.
+STORY_SEARCHES = {
+    "place_to_book_crime_history_researcher": (
+        "crime novels set in {place}",
+        "spy thriller set in {place}",
+        "historical novels set in {place}",
+    ),
+    "place_to_book_nonfiction_researcher": (
+        "nonfiction books about {place} history",
+        "memoir {place} book",
+        "travel writing {place} book",
+    ),
+    "place_to_book_love_family_researcher": (
+        "love story novel set in {place}",
+        "family saga set in {place}",
+        "contemporary novels by writers from {place}",
+    ),
+}
+
+GENERAL_RESEARCHER = "place_to_book_researcher"
+# Every node whose text can be evidence for a book.
+PLACE_TO_BOOK_RESEARCHERS = (GENERAL_RESEARCHER, *STORY_SEARCHES)
+
+
+def create_story_researchers(
+    model, google_search_tool, place: str, prompts: AgentPrompts | None = None
+) -> list[LlmAgent]:
+    """The per-kind researchers that run beside the general one; [] for a prompt
+    version older than v14, which has no story prompt."""
+    if prompts is None:
+        prompts = load_prompts()
+    if not prompts.place_to_book_story_researcher:
+        return []
+    return [
+        LlmAgent(
+            name=name,
+            model=model,
+            tools=[google_search_tool],
+            instruction=prompts.place_to_book_story_researcher.format(
+                place=place,
+                searches="\n".join(f'- "{q.format(place=place)}"' for q in searches),
+            ),
+        )
+        for name, searches in STORY_SEARCHES.items()
+    ]
+
+
 def create_place_to_book_agents(
     model,
     google_search_tool,
@@ -50,7 +98,7 @@ def create_place_to_book_agents(
     formatter_instruction = prompts.place_to_book_formatter.format(place=place)
 
     researcher = LlmAgent(
-        name="place_to_book_researcher",
+        name=GENERAL_RESEARCHER,
         model=model,
         tools=[google_search_tool],
         instruction=researcher_instruction,

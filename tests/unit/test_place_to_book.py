@@ -37,7 +37,8 @@ from core.place_to_book import (
     filter_grounded_candidates,
     enforce_label_invariants,
 )
-from agents.prompts import CURRENT_PROMPT_VERSION
+from agents.place_to_book_agent import PLACE_TO_BOOK_RESEARCHERS
+from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
 from core.cache import TTLCache
 from core.disk_cache import DiskTTLCache
 from core.session_state import SessionStateAccessor, SessionStateKeys
@@ -241,10 +242,28 @@ class TestFactories:
         assert isinstance(wf, Workflow)
         assert wf.name == "place_to_book_workflow"
         chain = [(e.from_node.name, e.to_node.name) for e in wf.graph.edges]
-        assert chain == [
+        for name in PLACE_TO_BOOK_RESEARCHERS:
+            assert ("__START__", name) in chain and (name, "place_to_book_join") in chain
+        assert chain[-2:] == [
+            ("place_to_book_join", "place_to_book_research"),
+            ("place_to_book_research", "place_to_book_formatter"),
+        ]
+        assert len(chain) == 2 * len(PLACE_TO_BOOK_RESEARCHERS) + 2
+
+    def test_a_prompt_version_before_v14_runs_the_general_researcher_alone(self, mock_google_search_tool):
+        wf = create_place_to_book_workflow(
+            "gemini-2.0-flash", mock_google_search_tool, place="Dublin", prompts=load_prompts("v13")
+        )
+        assert [(e.from_node.name, e.to_node.name) for e in wf.graph.edges] == [
             ("__START__", "place_to_book_researcher"),
             ("place_to_book_researcher", "place_to_book_formatter"),
         ]
+
+
+@pytest.fixture(autouse=True)
+def _no_top_up(monkeypatch):
+    """Most tests answer with one book; TestTopUp turns the second run back on."""
+    monkeypatch.setattr("core.place_to_book.TOP_UP_BELOW", 0)
 
 
 # Resolver (Gemini chain stubbed — no network)
@@ -583,13 +602,17 @@ class TestResolverCaptureUnderRealGraph:
                 ),
             )
 
-        async def scripted(self, *args, **kwargs):
+        async def scripted(self, llm_request, *args, **kwargs):
             calls.append(1)
-            if len(calls) == 1:
-                # Researcher: grounded evidence names ONE real title only.
-                yield _canned(
+            if llm_request.config and llm_request.config.tools:
+                # Researchers: grounded evidence names ONE real title only.
+                answer = _canned(
                     "Grounded research: The Book of Disquiet by Pessoa is set in Lisbon."
                 )
+                answer.grounding_metadata = genai_types.GroundingMetadata(
+                    web_search_queries=["novels set in Lisbon"]
+                )
+                yield answer
             else:
                 # Formatter: returns the grounded title AND an invented one.
                 yield _canned(_json.dumps({
@@ -1066,9 +1089,9 @@ class TestNoBookSearchGuard:
         real = resolver._run_pipeline
 
         async def first_empty(place):
-            candidates, text, queries, lookup = await real(place)
+            candidates, guide, text, queries, lookup = await real(place)
             calls.append(queries)
-            return ([], text, queries, lookup) if len(calls) == 1 else (candidates, text, queries, lookup)
+            return ([], guide, text, queries, lookup) if len(calls) == 1 else (candidates, guide, text, queries, lookup)
 
         monkeypatch.setattr(resolver, "_run_pipeline", first_empty)
         result = await resolver.resolve("Luga")
@@ -1110,9 +1133,9 @@ class TestNoBookSearchGuard:
         calls = []
 
         async def second_malformed(place):
-            candidates, text, queries, lookup = await real(place)
+            candidates, guide, text, queries, lookup = await real(place)
             calls.append(1)
-            return (candidates, text, queries, lookup) if len(calls) == 1 else (None, text, queries, lookup)
+            return (candidates, guide, text, queries, lookup) if len(calls) == 1 else (None, guide, text, queries, lookup)
 
         monkeypatch.setattr(resolver, "_run_pipeline", second_malformed)
         result = await resolver.resolve("Luga")
@@ -1191,9 +1214,9 @@ class TestRunCountersAddUp:
         calls = []
 
         async def first_empty(place):
-            candidates, text, queries, lookup = await real(place)
+            candidates, guide, text, queries, lookup = await real(place)
             calls.append(1)
-            return ([], text, queries, lookup) if len(calls) == 1 else (candidates, text, queries, lookup)
+            return ([], guide, text, queries, lookup) if len(calls) == 1 else (candidates, guide, text, queries, lookup)
 
         monkeypatch.setattr(resolver, "_run_pipeline", first_empty)
         await resolver.resolve("Luga")
@@ -1207,3 +1230,133 @@ class TestRunCountersAddUp:
         await resolver.resolve("Luga")  # cache hit: no run
         assert resolver.last_run["search_queries"] == 0
         assert resolver.last_run["token_usage"] is None
+
+
+class TestSearchedEvidence:
+    """ai-private#142: a researcher that answered from memory is not evidence."""
+
+    def test_text_of_a_researcher_that_did_not_search_is_left_out(self):
+        from core.place_to_book import searched_text
+        from core.run_harness import RunCapture
+
+        capture = RunCapture(
+            captured_texts={
+                "place_to_book_researcher": ["From memory: Ulysses."],
+                "place_to_book_nonfiction_researcher": ["Found: Dublin, a history."],
+            },
+            captured_queries={"place_to_book_nonfiction_researcher": ["nonfiction books about Dublin"]},
+        )
+        assert searched_text(capture) == "Found: Dublin, a history."
+
+    async def test_books_with_no_search_run_once_more_and_are_never_cached(self, monkeypatch):
+        cache, runs = _SpyCache(), []
+        resolver = _make_resolver(
+            monkeypatch, "Persuasion is set in Bath.",
+            [_candidate("Persuasion", match_type="literal", maps_to="Bath")],
+            run_counter=runs, cache=cache, queries_per_run=[None],
+        )
+        result = await resolver.resolve("Bath")
+        assert result.found is False and len(runs) == 2 and cache.writes == []
+
+    async def test_the_second_run_searches_and_its_books_are_kept(self, monkeypatch):
+        runs = []
+        resolver = _make_resolver(
+            monkeypatch, "Persuasion is set in Bath.",
+            [_candidate("Persuasion", match_type="literal", maps_to="Bath")],
+            run_counter=runs, queries_per_run=[None, _BOOK_SEARCH],
+        )
+        result = await resolver.resolve("Bath")
+        assert [c.title for c in result.candidates] == ["Persuasion"] and len(runs) == 2
+
+
+class TestGuide:
+    """The pick, the moments and the kind lines point only at books that survived."""
+
+    BOOKS = [
+        {"title": "The Siege", "author": "Helen Dunmore", "kind": "history"},
+        {"title": "White Nights", "author": "Fyodor Dostoevsky", "kind": "love"},
+    ]
+
+    def _keep(self, **guide):
+        from core.place_to_book import keep_guide_for
+
+        return keep_guide_for(guide, self.BOOKS)
+
+    def test_a_dropped_book_never_comes_back_through_the_pick_or_a_moment(self):
+        out = self._keep(
+            pick={"title": "Invented", "why": "w"},
+            moments=[{"moment": "ride_home", "title": "Invented", "why": "w"}],
+        )
+        assert out["pick"] is None and out["moments"] == []
+
+    def test_titles_take_the_candidates_spelling(self):
+        out = self._keep(pick={"title": "the siege", "why": "w"})
+        assert out["pick"]["title"] == "The Siege"
+
+    def test_a_title_cut_before_its_subtitle_still_finds_the_one_book(self):
+        from core.place_to_book import keep_guide_for
+
+        books = [{"title": "The Sochi Project: An Atlas of War"}, {"title": "Paris Noir"}, {"title": "Paris Nights"}]
+        def pick(title):
+            return keep_guide_for({"pick": {"title": title, "why": "w"}}, books)["pick"]
+
+        assert pick("The Sochi Project")["title"] == "The Sochi Project: An Atlas of War"
+        assert pick("Paris") is None, "two books start with it"
+
+    def test_a_moment_and_a_book_are_used_once(self):
+        out = self._keep(moments=[
+            {"moment": "ride_home", "title": "The Siege", "why": "a"},
+            {"moment": "ride_home", "title": "White Nights", "why": "b"},
+            {"moment": "in_a_cafe", "title": "The Siege", "why": "c"},
+        ])
+        assert [(m["moment"], m["title"]) for m in out["moments"]] == [("ride_home", "The Siege")]
+
+    def test_a_line_needs_a_book_of_its_kind(self):
+        out = self._keep(kind_lines=[{"kind": "crime", "line": "x"}, {"kind": "love", "line": "y"}])
+        assert out["kind_lines"] == [{"kind": "love", "line": "y"}]
+
+    @pytest.mark.parametrize("author", ["Unspecified", "unknown", "", "Various Authors", "Createspace Independent Publishing Platform"])
+    def test_a_book_with_no_named_author_is_dropped(self, author):
+        from core.place_to_book import drop_unnamed_authors
+
+        assert drop_unnamed_authors([{"title": "T", "author": author}, self.BOOKS[0]]) == [self.BOOKS[0]]
+
+
+class TestTopUp:
+    """ai-private#142: a short list gets one more run, and the two are merged."""
+
+    TEXT = "Persuasion and Northanger Abbey are set in Bath."
+
+    def _resolver(self, monkeypatch, second):
+        monkeypatch.setattr("core.place_to_book.TOP_UP_BELOW", 6)
+        runs = []
+        resolver = _make_resolver(
+            monkeypatch, self.TEXT, [_candidate("Persuasion", match_type="literal", maps_to="Bath")],
+            run_counter=runs,
+        )
+        real = resolver._run_pipeline
+
+        async def run(place):
+            first = await real(place)
+            return first if len(runs) == 1 else second(first)
+
+        monkeypatch.setattr(resolver, "_run_pipeline", run)
+        return resolver, runs
+
+    async def test_new_books_are_added_once(self, monkeypatch):
+        more = [
+            _candidate("persuasion", match_type="literal", maps_to="Bath"),
+            _candidate("Northanger Abbey", match_type="literal", maps_to="Bath"),
+            _candidate("Wholly Fabricated Nonsense", match_type="literal", maps_to="Bath"),
+        ]
+        resolver, runs = self._resolver(monkeypatch, lambda first: (more, *first[1:]))
+        result = await resolver.resolve("Bath")
+        assert [c.title for c in result.candidates] == ["Persuasion", "Northanger Abbey"]
+        assert len(runs) == 2
+
+    async def test_a_failed_second_run_keeps_the_first_answer(self, monkeypatch):
+        def boom(first):
+            raise RuntimeError("503")
+
+        resolver, _ = self._resolver(monkeypatch, boom)
+        assert [c.title for c in (await resolver.resolve("Bath")).candidates] == ["Persuasion"]

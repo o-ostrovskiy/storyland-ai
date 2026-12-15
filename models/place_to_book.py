@@ -21,6 +21,15 @@ from pydantic import BaseModel, Field, field_validator
 
 MatchType = Literal["literal", "vibe"]
 
+# What kind of story a book is: the place page has one section per kind
+# (ai-private#142).
+BookKind = Literal["crime", "history", "nonfiction", "love", "family", "fantasy", "novel"]
+
+# The part of a journey a book suits.
+JourneyMoment = Literal[
+    "before_booking", "on_the_way", "in_a_cafe", "rainy_evening", "one_sitting", "ride_home"
+]
+
 
 class PlaceBookCandidate(BaseModel):
     """A single place→book candidate from the reverse-routing pipeline."""
@@ -46,6 +55,12 @@ class PlaceBookCandidate(BaseModel):
             "Real location the story maps to (literal matches only). "
             "MUST be null for vibe matches."
         ),
+    )
+    kind: Optional[BookKind] = Field(
+        default=None, description="What kind of story it is; null when unknown"
+    )
+    classic: bool = Field(
+        default=False, description="True for a book that most readers already know"
     )
 
 
@@ -83,6 +98,28 @@ class PlaceBookCandidateWithReceipts(PlaceBookCandidate):
     )
 
 
+class PlaceBookPick(BaseModel):
+    """The one book to read if the reader reads only one."""
+
+    title: str = Field(description="A title from the candidates list, spelled the same")
+    why: str = Field(description="1-2 sentences: what the book is like, what of the place it shows")
+
+
+class PlaceBookMoment(BaseModel):
+    """A book for one part of the journey."""
+
+    moment: JourneyMoment = Field(description="The part of the journey")
+    title: str = Field(description="A title from the candidates list, spelled the same")
+    why: str = Field(description="One short sentence about the book")
+
+
+class PlaceBookKindLine(BaseModel):
+    """One sentence on what the books of a kind show of the place."""
+
+    kind: BookKind
+    line: str = Field(description="At most 12 words")
+
+
 class PlaceToBookCandidates(BaseModel):
     """Formatter output: the labelled candidate list for a place.
 
@@ -96,6 +133,15 @@ class PlaceToBookCandidates(BaseModel):
             "Grounded, labelled book candidates for the place; "
             "empty when none can be grounded (never pad with invented books)"
         ),
+    )
+    pick: Optional[PlaceBookPick] = Field(
+        default=None, description="The one book to read; null when there are no candidates"
+    )
+    moments: List[PlaceBookMoment] = Field(
+        default_factory=list, description="A book for each part of the journey; may be empty"
+    )
+    kind_lines: List[PlaceBookKindLine] = Field(
+        default_factory=list, description="One line per kind that has 2 or more candidates"
     )
 
 
@@ -119,6 +165,15 @@ class PlaceToBookResult(BaseModel):
     candidates: List[PlaceBookCandidateWithReceipts] = Field(
         default_factory=list,
         description="Labelled candidates; empty when not found",
+    )
+    pick: Optional[PlaceBookPick] = Field(
+        default=None, description="The one book to read; null when there are no candidates"
+    )
+    moments: List[PlaceBookMoment] = Field(
+        default_factory=list, description="A book for each part of the journey; may be empty"
+    )
+    kind_lines: List[PlaceBookKindLine] = Field(
+        default_factory=list, description="One line per kind that has 2 or more candidates"
     )
 
     @field_validator("candidates", mode="before")

@@ -47,6 +47,7 @@ from google.adk.tools import google_search
 from google.genai import types
 
 from agents.orchestrator import PLACE_TO_BOOK_VARIANTS, create_place_to_book_workflow
+from agents.place_to_book_agent import PLACE_TO_BOOK_RESEARCHERS
 from agents.prompts import CURRENT_PROMPT_VERSION
 from agents.wikidata_nodes import WIKIDATA_LOOKUP_KEY, lookup_from, records_grounding_text
 from common.logging import get_logger
@@ -82,6 +83,10 @@ _CACHE_KEY_PREFIX = "place2book:v2:"
 # same as journeys) and mirrors the BE place→book hit TTL; a prompt-version bump
 # still empties it through the key.
 PLACE_TO_BOOK_TTL_SECONDS = 30 * 24 * 60 * 60
+# A found answer with fewer books than this gets one more run, and the two are
+# merged (ai-private#142). Each run of a place with few well-known books finds a
+# different few of them: Sochi gave 2 to 5 per run on 2026-12-15.
+TOP_UP_BELOW = 6
 # Mirrors the BE not-found TTL: a miss is worth re-checking sooner, so a place
 # with no books can get results later.
 _NOT_FOUND_TTL_SECONDS = 60 * 60
@@ -182,6 +187,74 @@ def extract_place_to_book_from_state(state_accessor) -> Optional[List[dict]]:
     return validate_place_to_book_candidates(state_accessor.last_place_to_book)
 
 
+def extract_guide_from_state(state_accessor) -> dict:
+    """The formatter's ``pick``, ``moments`` and ``kind_lines`` (ai-private#142),
+    or {} when its answer is missing or malformed."""
+    import json
+
+    value = state_accessor.last_place_to_book
+    try:
+        value = json.loads(value) if isinstance(value, str) else value
+        validated = PlaceToBookCandidates.model_validate(value)
+    except Exception:  # noqa: BLE001 - the candidates path already reports a bad answer
+        return {}
+    return validated.model_dump(include={"pick", "moments", "kind_lines"})
+
+
+def _title_finder(candidates: List[dict]):
+    """Title → the candidate's own spelling, or None. A title the formatter cut
+    short ("The Sochi Project" for "The Sochi Project: An Atlas of …") still
+    finds its book when exactly one title starts with it."""
+    titles = {_title_key(c.get("title")): c.get("title") for c in candidates}
+
+    def find(title: Optional[str]) -> Optional[str]:
+        key = _title_key(title)
+        if not key:
+            return None
+        if key in titles:
+            return titles[key]
+        longer = [own for own_key, own in titles.items() if own_key.startswith(f"{key} ")]
+        return longer[0] if len(longer) == 1 else None
+
+    return find
+
+
+def keep_guide_for(guide: dict, candidates: List[dict]) -> dict:
+    """Keep only what points at a book that survived the grounding filters.
+
+    ``pick`` and ``moments`` name books by title. A title that was dropped (or
+    that the formatter made up) must not come back through them, so each is
+    matched by title key and rewritten to the candidate's own spelling. A moment
+    and a book are used once each. A ``kind_lines`` entry needs a surviving book
+    of that kind.
+    """
+    find = _title_finder(candidates)
+    pick = guide.get("pick")
+    if pick is not None:
+        title = find(pick.get("title"))
+        pick = {**pick, "title": title} if title and (pick.get("why") or "").strip() else None
+
+    moments: List[dict] = []
+    used_moments: set = set()
+    used_titles: set = set()
+    for m in guide.get("moments") or []:
+        title = find(m.get("title"))
+        if not title or not (m.get("why") or "").strip():
+            continue
+        if m["moment"] in used_moments or title in used_titles:
+            continue
+        used_moments.add(m["moment"])
+        used_titles.add(title)
+        moments.append({**m, "title": title})
+
+    kinds = {c.get("kind") for c in candidates}
+    lines: dict = {}
+    for entry in guide.get("kind_lines") or []:
+        if entry["kind"] in kinds and (entry.get("line") or "").strip():
+            lines.setdefault(entry["kind"], entry)
+    return {"pick": pick, "moments": moments, "kind_lines": list(lines.values())}
+
+
 def filter_grounded_candidates(
     candidates: Optional[List[dict]], researcher_text: str
 ) -> List[dict]:
@@ -234,6 +307,24 @@ def enforce_label_invariants(candidates: List[dict]) -> List[dict]:
     return cleaned
 
 
+# What a model writes when the results name no author, and publishers that
+# self-published listings show in the author field.
+_NO_AUTHOR = re.compile(
+    r"^\W*$|\b(unspecified|unknown|anonymous author|not (given|listed|specified)|n/?a"
+    r"|various( authors)?|createspace|independent(ly)? publish(ing|ed))\b",
+    re.IGNORECASE,
+)
+
+
+def drop_unnamed_authors(candidates: List[dict]) -> List[dict]:
+    """Drop a candidate whose author is missing or is not a person: the catalog
+    check downstream cannot confirm such a book (Sochi, 2026-12-15)."""
+    kept = [c for c in candidates if not _NO_AUTHOR.search(c.get("author") or "")]
+    if len(kept) != len(candidates):
+        logger.info("place_to_book_dropped_without_author", dropped=len(candidates) - len(kept))
+    return kept
+
+
 def _fold(text: Optional[str]) -> str:
     """Casefolded text with accents removed, so "José" and "Jose" (precomposed or
     combining) compare equal."""
@@ -278,6 +369,27 @@ _BOOK_QUERY = re.compile(
     r"|роман|книг|литератур|повест",
     re.IGNORECASE,
 )
+
+
+def searched_text(capture: RunCapture) -> str:
+    """The text of the researchers that really searched.
+
+    A model sometimes skips google_search and answers from memory (measured
+    2026-12-15: 3 of 12 runs of the v13 prompt). Its answer reads the same, so the
+    search receipts are the only way to tell. Text with no search behind it is
+    not evidence for a book: a title that only such a researcher named is dropped
+    by the grounding filter.
+    """
+    texts = []
+    for name in PLACE_TO_BOOK_RESEARCHERS:
+        text = capture.text_for(name)
+        if not text:
+            continue
+        if capture.queries_for(name):
+            texts.append(text)
+        else:
+            logger.warning("place_to_book_researcher_did_not_search", agent=name)
+    return "\n\n".join(texts)
 
 
 def searched_for_books(queries: List[str]) -> bool:
@@ -526,9 +638,17 @@ class PlaceToBookResolver:
             self.last_run["cached"] = True
             return cached
 
-        raw_candidates, researcher_text, queries, lookup = await self._run_pipeline(place)
+        raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
         evidence = self._evidence(researcher_text, lookup, place)
         cleaned = self._clean(raw_candidates, evidence)
+
+        if raw_candidates is not None and not queries and not evidence.strip() and self.variant != "wikidata":
+            # No researcher searched, so neither the books nor an empty answer says
+            # anything about the place: run once more for real evidence.
+            logger.warning("place_to_book_no_search", place=normalized, attempt=1)
+            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
+            evidence = self._evidence(researcher_text, lookup, place)
+            cleaned = self._clean(raw_candidates, evidence)
 
         # Under ``wikidata`` an empty answer is never a decided "no books":
         # either no record came back, or the formatter returned only titles no
@@ -548,7 +668,7 @@ class PlaceToBookResolver:
             logger.warning(
                 "place_to_book_no_book_search", place=normalized, queries=queries, attempt=1
             )
-            raw_candidates, researcher_text, queries, lookup = await self._run_pipeline(place)
+            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
             evidence = self._evidence(researcher_text, lookup, place)
             cleaned = self._clean(raw_candidates, evidence)
             if not cleaned and (raw_candidates is None or not evidence.strip()):
@@ -563,6 +683,9 @@ class PlaceToBookResolver:
                     "place_to_book_no_book_search", place=normalized, queries=queries, attempt=2
                 )
 
+        if cleaned and len(cleaned) < TOP_UP_BELOW and self.variant == "search":
+            cleaned, guide = await self._top_up(place, cleaned, guide)
+
         if cleaned and self.variant != "search":
             cleaned = attach_receipts(cleaned, researcher_text, lookup)
 
@@ -573,6 +696,7 @@ class PlaceToBookResolver:
                 found=True,
                 message=None,
                 candidates=[PlaceBookCandidateWithReceipts(**c) for c in cleaned],
+                **keep_guide_for(guide, cleaned),
             )
         else:
             result = self._not_found(place, normalized)
@@ -587,6 +711,23 @@ class PlaceToBookResolver:
         )
         return result
 
+    async def _top_up(self, place: str, books: List[dict], guide: dict) -> Tuple[List[dict], dict]:
+        """One more run for a short list: its new books go after ``books``. The
+        first answer is good on its own, so a failed second run costs nothing."""
+        try:
+            raw, more, researcher_text, _queries, lookup = await self._run_pipeline(place)
+        except Exception as exc:  # noqa: BLE001 - keep the answer we have
+            logger.warning("place_to_book_top_up_failed", error=str(exc))
+            return books, guide
+        found = self._clean(raw, self._evidence(researcher_text, lookup, place))
+        merged = drop_repeated_titles([*books, *found])
+        logger.info("place_to_book_topped_up", before=len(books), after=len(merged))
+        return merged, {
+            "pick": guide.get("pick") or more.get("pick"),
+            "moments": [*(guide.get("moments") or []), *(more.get("moments") or [])],
+            "kind_lines": [*(guide.get("kind_lines") or []), *(more.get("kind_lines") or [])],
+        }
+
     def _evidence(self, researcher_text: str, lookup: Optional[WikidataLookup], place: str) -> str:
         """What the grounding filter checks titles against: the researcher's
         text, plus the Wikidata records' titles and authors when this variant
@@ -598,18 +739,19 @@ class PlaceToBookResolver:
         return "\n\n".join(t for t in (researcher_text, records_grounding_text(lookup)) if t)
 
     def _clean(self, raw_candidates: Optional[List[dict]], evidence: str) -> List[dict]:
-        # The grounding filter fails open on empty evidence (a capture miss in
-        # ``search`` is not proof of fabrication). Under ``wikidata`` there is
-        # no researcher, so empty evidence means no record supports any title:
-        # drop them all, and ``resolve`` answers "couldn't check" (ai#327).
-        if self.variant == "wikidata" and not evidence.strip():
+        # The grounding filter fails open on empty evidence. Under ``wikidata``
+        # there is no researcher, so empty evidence means no record supports any
+        # title: drop them all, and ``resolve`` answers "couldn't check" (ai#327).
+        # The other variants drop them too: an empty evidence text means that no
+        # researcher searched (``searched_text``).
+        if not evidence.strip():
             if raw_candidates:
                 logger.warning(
-                    "place_to_book_unsupported_by_wikidata", dropped=len(raw_candidates)
+                    "place_to_book_unsupported", variant=self.variant, dropped=len(raw_candidates)
                 )
             return []
         grounded = filter_grounded_candidates(raw_candidates, evidence)
-        return drop_repeated_titles(enforce_label_invariants(grounded))
+        return drop_repeated_titles(enforce_label_invariants(drop_unnamed_authors(grounded)))
 
     async def _read_cache(self, key: str, normalized: str) -> Optional[PlaceToBookResult]:
         """The cached answer, or None. An entry that can't be read is a miss:
@@ -640,9 +782,9 @@ class PlaceToBookResolver:
 
     async def _run_pipeline(
         self, place: str
-    ) -> Tuple[Optional[List[dict]], str, List[str], Optional[WikidataLookup]]:
-        """Run the pipeline once; return (candidate dicts, researcher text,
-        researcher search queries, Wikidata lookup). Candidates are None when
+    ) -> Tuple[Optional[List[dict]], dict, str, List[str], Optional[WikidataLookup]]:
+        """Run the pipeline once; return (candidate dicts, the formatter's
+        guide (pick, moments, kind lines), researcher text, researcher search queries, Wikidata lookup). Candidates are None when
         the formatter's answer is missing or malformed; the lookup is None
         when this variant did not ask Wikidata."""
         job_id = str(uuid.uuid4())
@@ -676,7 +818,7 @@ class PlaceToBookResolver:
                 message=message,
                 agent_steps={},
                 capture=capture,
-                capture_authors=("place_to_book_researcher",),
+                capture_authors=PLACE_TO_BOOK_RESEARCHERS,
             ):
                 pass
         finally:
@@ -693,19 +835,22 @@ class PlaceToBookResolver:
             app_name=APP_NAME, user_id=user_id, session_id=job_id
         )
         candidates: Optional[List[dict]] = None
+        guide: dict = {}
         lookup: Optional[WikidataLookup] = None
         if refreshed is not None:
             run_state = SessionStateAccessor(refreshed.state)
             candidates = extract_place_to_book_from_state(run_state)
+            guide = extract_guide_from_state(run_state)
             lookup = lookup_from(refreshed.state.get(WIKIDATA_LOOKUP_KEY))
 
-        queries = capture.queries_for("place_to_book_researcher")
+        queries = [q for name in PLACE_TO_BOOK_RESEARCHERS for q in capture.queries_for(name)]
         self.last_run["search_queries"] = self.last_run.get("search_queries", 0) + len(queries)
         self.last_run["wikidata_status"] = lookup.status if lookup is not None else None
         self.last_run["wikidata_works"] = len(lookup.works) if lookup is not None else 0
         return (
             candidates,
-            capture.text_for("place_to_book_researcher"),
+            guide,
+            searched_text(capture),
             queries,
             lookup,
         )

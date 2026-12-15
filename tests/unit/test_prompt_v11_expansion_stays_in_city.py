@@ -22,7 +22,7 @@ def _agents(version: str) -> dict:
 
 def test_v11_rules_are_still_current():
     # v12 (2026-12-09) adds the clarity block on top; v11's expansion rules carry over.
-    assert CURRENT_PROMPT_VERSION in ("v11", "v12", "v13")
+    assert CURRENT_PROMPT_VERSION in ("v11", "v12", "v13", "v14")
 
 
 def test_v11_is_v10_plus_the_two_expansion_agents_only():
