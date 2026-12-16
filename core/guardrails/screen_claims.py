@@ -168,6 +168,45 @@ def set_here_stops(holder: Optional[dict], work_kind: object) -> List[dict]:
     return [s for s in _stops(holder, "itinerary") if s.get("screen_claim") == "set_here"]
 
 
+def clear_scenes_filmed_elsewhere(
+    holder: Optional[dict], work_kind: object, book_context: object
+) -> List[dict]:
+    """Clear ``filming_scene`` on a ``set_here`` stop nothing was filmed at; return those stops.
+
+    The case (ai-private#155): *The Great Gatsby* (2013) was shot in Sydney, and
+    prod said that scenes "were filmed" at the Plaza Hotel and on the Queensboro
+    Bridge. The composer had filled ``filming_scene`` on two story places. When
+    the research's filming locations are all elsewhere
+    (``screen_regions.filmed_elsewhere``), the line is false and goes; the stop
+    keeps "set here". Run it before every other check: a demotion reads
+    ``filming_scene`` as evidence for "filmed here". The text check
+    (``core/journey_rewrite.py``, ``FILMED_CLAIM``) then covers the stop's other
+    lines. No-op unless ``work_kind`` is film or series. Mutates ``holder``.
+    """
+    if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict) or not isinstance(book_context, dict):
+        return []
+    from core.guardrails.screen_regions import filmed_elsewhere
+
+    filming = book_context.get("filming_locations")
+    if not isinstance(filming, list):
+        return []
+    story_only: List[dict] = []
+    cleared = 0
+    for city in holder.get("cities") or []:
+        for stop in (city.get("stops") or []) if isinstance(city, dict) else []:
+            if not isinstance(stop, dict) or stop.get("screen_claim") != "set_here":
+                continue
+            if not filmed_elsewhere(city, stop, filming):
+                continue
+            story_only.append(stop)
+            if stop.get("filming_scene"):
+                stop["filming_scene"] = None
+                cleared += 1
+    if cleared:
+        logger.info("screen_false_scene_cleared", count=cleared, reason="filmed_elsewhere")
+    return story_only
+
+
 def release_unconfirmed_story_stops(
     holder: Optional[dict], work_kind: object, book_context: object, composed_set_here: List[dict]
 ) -> List[dict]:
@@ -310,7 +349,9 @@ def _filming_text(stop: dict) -> Optional[str]:
     return None
 
 
-def demote_set_here_described_as_filming(holder: Optional[dict], work_kind: object) -> Optional[dict]:
+def demote_set_here_described_as_filming(
+    holder: Optional[dict], work_kind: object, story_only: Iterable[dict] = ()
+) -> Optional[dict]:
     """Downgrade a ``set_here`` stop whose own text says it was a filming location.
 
     The composer sometimes labels every stop of a film journey "set here",
@@ -319,15 +360,18 @@ def demote_set_here_described_as_filming(holder: Optional[dict], work_kind: obje
     The stop goes through ``_demote`` (``filmed_here`` + ``vibe``, source and
     hook cleared). A blank ``filming_scene`` is filled from the line that
     described the filming, so the stop keeps the evidence it carried instead
-    of being dropped by ``drop_filmed_here_without_filming_scene``. Never
-    upgrades. No-op unless ``work_kind`` is film or series. Mutates and
+    of being dropped by ``drop_filmed_here_without_filming_scene``.
+    ``story_only`` holds the stops ``clear_scenes_filmed_elsewhere`` found:
+    there the filming line is false, so it is no evidence and the stop is
+    skipped. Never upgrades. No-op unless ``work_kind`` is film or series. Mutates and
     returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS:
         return holder
+    false_filming = list(story_only)
     demoted = 0
     for stop in _stops(holder, "itinerary"):
-        if stop.get("screen_claim") != "set_here":
+        if stop.get("screen_claim") != "set_here" or any(stop is s for s in false_filming):
             continue
         line = _filming_text(stop)
         if line is None:

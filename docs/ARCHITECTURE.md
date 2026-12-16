@@ -1642,6 +1642,11 @@ Olga, 2026-12-15: unconfirmed places are shown in the results too, with less cer
 
 A journey can now have no `screen_claim` at all. The site must not read it as a book's; `is_fictional_world` is present on film and series journeys only (ADR #31) and tells them apart.
 
+### Update (2026-12-15, ai-private#155): no filming line where nothing was filmed
+*The Great Gatsby* (2013) was shot in Sydney, and prod said that scenes "were filmed" at the Plaza Hotel and on the Queensboro Bridge: the composer had filled `filming_scene` on two `set_here` stops. `clear_scenes_filmed_elsewhere` now clears that field when the research places the filming locations and none of them touches the stop's city, name or address (`screen_regions.filmed_elsewhere`). The stop keeps `set_here`. It runs before the demotions, which read `filming_scene` and the stop's own filming words as evidence for "Filmed here". With the field empty, `FILMED_CLAIM` (ai-private#143) also covers the stop's reason, hook and tip. The checks run again on a cached composition, so cached journeys are corrected too.
+
+**Edges.** The check is as good as the research: if it lists the story's city as a filming location, the line stays. Research with no placed filming location changes nothing. A true line is lost when the research missed that town; the stop itself stays.
+
 ## 47. Place Discovery Asks for Every Scene-Backed Place, Not 3–5; Mood-Only Places Are Gated (2026-12-07)
 
 ### Context
@@ -1728,9 +1733,9 @@ The Discovery cache (ADR #15) keys on the whole active prompt file, so any versi
 
 **Receipts travel with the answer.** Only an answer with search receipts (ADR #26) is saved, and the replay carries them, so the fail-closed check counts it as searched, which it was. An answer from memory is never saved: the researcher is asked again next time. The replay is marked, so logs say `search_grounding_reused` and the Langfuse generation shows zero tokens, zero cost and no queries.
 
-**Nothing is saved until the run passes its guards.** Findings wait in memory until the book-identity check (ADR #35) and the region checks pass. If a run on saved research fails one of them, that research is deleted, so a retry searches again.
+**Nothing is saved until the run passes its guards.** Findings wait in memory until the book-identity check (ADR #35) and the region checks pass. If a run on saved research fails one of them, the saved answers are deleted, so a retry searches again. Places that an earlier good run wrote stay.
 
-**Thirty days from the search.** The lifetime is the Discovery cache's, capped in code. Reuse and reformatting do not move the date, expired rows are deleted, and a Discovery entry built on saved research gets only the days that research has left.
+**Kept for good (Olga, 2026-12-16).** Findings and places have no expiry and no row limit. `found_at` is when the search ran, and neither reuse nor reformatting moves it. A field added to `PlaceEntity` later becomes a new column, so old rows survive. The Discovery cache above keeps its own 30 days: when an entry ends, the formatters run again on the saved research, without a search.
 
 ### The place entity
 `models/research.py` `PlaceEntity`, one row in table `places`. Built by `core/research_places.py` from the formatters' schema-validated output, entry by entry, and only for researchers that searched.
@@ -1750,9 +1755,10 @@ Two rows can name one real place: two researchers found it, or two works share i
 
 ### Trade-offs
 - The place researchers also read the formatted book context, which is rewritten on every run and is left out of their keys. Hashing it would make every reuse a miss. A formatter change that would have steered the researchers does not search again.
-- A thin search result now survives a writing-prompt change. It leaves when its 30 days end or its own prompt changes.
+- A thin search result now survives a writing-prompt change. It stays in use until a researcher's prompt, model or inputs change, or its row is deleted.
 - A book's `primary_locations` are not saved as places: the list may hold an invented place or a whole continent. The city researcher covers the real ones.
 - Source links are Google redirect URLs, which can stop working; the title is usually the site's domain.
+- The file only grows, by tens of kilobytes per work.
 - A run stopped by a timeout or an error saves nothing, although its searches were made.
 
 ## 53. Requests for the Same Book Share One Run (2026-12-15)
@@ -1830,7 +1836,7 @@ A request joins before it reads the cache, and a run writes the cache before it 
 | **Screen prompts as an overlay (ADR #36)** | A film or series journey gets its own instructions on the same graph; a book journey does not move by a byte | Overlay edits re-key film entries only; a book version bump also changes the film text the overlay does not replace |
 | **Compose cache (ADR #40)** | A reader who opens a book the site offers gets the first journey without a composer call; every guard still runs on the replayed envelope | The same journey for every reader of that book for the TTL; one more on-disk store |
 | **Reading highlights (ADR #41)** | Bolded names are exact and cost nothing; the model adds one checked fact per field | Bolds only names discovery returned; a first name shared with a common word can over-bold |
-| **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; a second store to expire |
+| **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; the file only grows |
 | **Shared runs (ADR #53)** | Simultaneous requests for one book cost one run, and a waiting request takes over when that run fails | In memory, so it covers one worker only |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.

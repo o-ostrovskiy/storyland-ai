@@ -28,7 +28,7 @@ from core.session_state import SessionStateAccessor
 from core.types import ExecutorConfig
 from models.research import PlaceEntity, SavedFinding
 from models.work import WorkRef
-from services.research_store import MAX_TTL_SECONDS, ResearchStore, build_research_store
+from services.research_store import ResearchStore, build_research_store
 from services.session_service import create_session_service
 
 BOOK = WorkRef(kind="book", title="Ulysses", creator="James Joyce")
@@ -235,29 +235,12 @@ async def test_off_by_default_and_a_store_fault_never_breaks_discovery(monkeypat
     assert asked == RESEARCHERS and set(state.research_source.values()) == {"live"}
 
 
-async def test_a_result_built_on_saved_research_keeps_only_the_days_left(monkeypatch):
-    world = World(monkeypatch, cache_enabled=True)
-    ttls = []
-
-    async def remember(key, value, ttl_seconds=None):
-        ttls.append(ttl_seconds)
-
-    monkeypatch.setattr(world.executor._discovery_cache, "set", remember)
-    store = world.executor.research_store
-    await world.discover()
-    start = datetime.now(timezone.utc)
-    store._clock = lambda: start + timedelta(days=20)
-    await world.discover()
-    assert ttls[0] is None
-    assert ttls[1] == pytest.approx(10 * 24 * 3600, abs=5)
-
-
 # --- the key -----------------------------------------------------------------------
 
 
 def _keys(prompts, work=BOOK, message=None, model="m", level=None, **inputs):
     message = message or build_discovery_prompt(work.title, work.creator, **inputs)
-    run = ResearchRun(ResearchStore(None, 60, 10), work, message, vibe=inputs.get("vibe"))
+    run = ResearchRun(ResearchStore(None), work, message, vibe=inputs.get("vibe"))
     orchestrator.create_book_to_place_discovery_workflow(
         model, book_title=work.title, author=work.creator, prompts=prompts, work_kind=work.kind,
         research_run=run, research_thinking_level=level, **inputs,
@@ -422,48 +405,34 @@ def test_bad_entries_are_dropped_and_unknown_facts_stay_null():
 # --- the store ---------------------------------------------------------------------
 
 
-async def test_rows_survive_a_restart_and_are_deleted_after_30_days(tmp_path):
+async def test_rows_survive_a_restart_and_never_expire(tmp_path):
     path = str(tmp_path / "research" / "research.db")
-    start = datetime(2026, 12, 15, tzinfo=timezone.utc)
-    finding = _finding("landmark_researcher")
+    finding = _finding("landmark_researcher", found_at="2020-01-01T00:00:00Z")
     places = build_places(BOOK, {"landmark_researcher": finding}, {"landmark_researcher": ANSWERS["landmark_formatter"]})
-
-    store = ResearchStore(path, ttl_seconds=90 * 24 * 3600, max_findings=10, clock=lambda: start)
-    assert store.ttl_seconds == MAX_TTL_SECONDS, "a longer config value does not extend it"
+    store = ResearchStore(path)
     await store.save([finding], places, [finding.key])
     store.close()
 
-    store = ResearchStore(path, 90 * 24 * 3600, 10, clock=lambda: start + timedelta(days=29))
+    store = ResearchStore(path)
     assert await store.get(finding.key) == finding
     assert await store.places() == places
-    store._clock = lambda: start + timedelta(days=30)
+    await store.forget([finding.key])
     assert await store.get(finding.key) is None
-    assert store._db.execute("SELECT (SELECT count(*) FROM findings) + (SELECT count(*) FROM places)").fetchone() == (0,)
+    assert await store.places() == places, "a dead end later does not erase places a good run found"
     store.close()
 
 
-async def test_the_oldest_findings_leave_first_with_their_places():
-    store = ResearchStore(None, MAX_TTL_SECONDS, max_findings=1, clock=lambda: datetime(2026, 12, 16, tzinfo=timezone.utc))
-    for key, day in (("old", 14), ("new", 15)):
-        finding = _finding("landmark_researcher", key=key, found_at=f"2026-12-{day}T00:00:00Z")
-        await store.save(
-            [finding],
-            build_places(BOOK, {"landmark_researcher": finding}, {"landmark_researcher": ANSWERS["landmark_formatter"]}),
-            [key],
-        )
-    assert await store.get("old") is None
-    assert {p.finding_key for p in await store.places()} == {"new"}
-
-
-async def test_a_changed_place_shape_starts_the_file_over(tmp_path):
+async def test_a_new_place_field_keeps_the_old_rows(tmp_path):
     path = str(tmp_path / "research.db")
-    store = ResearchStore(path, 60, 10)
-    store._db.execute("DROP TABLE places")
-    store._db.execute("CREATE TABLE places (id TEXT)")
-    store._db.execute("PRAGMA user_version = 1")
+    finding = _finding("landmark_researcher")
+    places = build_places(BOOK, {"landmark_researcher": finding}, {"landmark_researcher": ANSWERS["landmark_formatter"]})
+    store = ResearchStore(path)
+    await store.save([finding], places, [finding.key])
+    store._db.execute("ALTER TABLE places DROP COLUMN address")  # as if written before the field existed
     store._db.commit()
     store.close()
-    assert await ResearchStore(path, 60, 10).places() == []
+    (place,) = await ResearchStore(path).places()
+    assert (place.name, place.address) == ("Sweny's Pharmacy", None)
 
 
 def test_every_place_field_is_documented():

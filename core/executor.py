@@ -1264,9 +1264,6 @@ class WorkflowExecutor:
                 await self._discovery_cache.set(
                     cache_key,
                     bundle,
-                    # None = the usual lifetime. On saved research, only what
-                    # is left of it: reuse must not extend 30 days to 60.
-                    ttl_seconds=research.reused_seconds_left if research is not None else None,
                 )
                 if seat is not None:
                     seat.publish(bundle)
