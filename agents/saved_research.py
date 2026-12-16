@@ -128,14 +128,6 @@ class ResearchRun:
         """Every researcher of this run that has search receipts, new or saved."""
         return {**self.reused, **self.fresh}
 
-    @property
-    def reused_seconds_left(self) -> Optional[int]:
-        """Life left in the oldest reused finding; None when all were live.
-
-        A result built on saved research must not outlive that research.
-        """
-        return min((self.store.seconds_left(f) for f in self.reused.values()), default=None)
-
     async def save(self, places: Callable[[], List[PlaceEntity]]) -> None:
         """Keep the new findings, and this run's places for every finding.
 
@@ -150,8 +142,8 @@ class ResearchRun:
     async def forget_reused(self) -> None:
         """Drop the saved research of a run that failed its guards.
 
-        Without this a reader's retry would replay the same dead end for the
-        whole lifetime instead of searching again.
+        Without this a reader's retry would replay the same dead end every
+        time instead of searching again.
         """
         if not self.reused:
             return

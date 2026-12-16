@@ -1727,9 +1727,9 @@ The Discovery cache (ADR #15) keys on the whole active prompt file, so any versi
 
 **Receipts travel with the answer.** Only an answer with search receipts (ADR #26) is saved, and the replay carries them, so the fail-closed check counts it as searched, which it was. An answer from memory is never saved: the researcher is asked again next time. The replay is marked, so logs say `search_grounding_reused` and the Langfuse generation shows zero tokens, zero cost and no queries.
 
-**Nothing is saved until the run passes its guards.** Findings wait in memory until the book-identity check (ADR #35) and the region checks pass. If a run on saved research fails one of them, that research is deleted, so a retry searches again.
+**Nothing is saved until the run passes its guards.** Findings wait in memory until the book-identity check (ADR #35) and the region checks pass. If a run on saved research fails one of them, the saved answers are deleted, so a retry searches again. Places that an earlier good run wrote stay.
 
-**Thirty days from the search.** The lifetime is the Discovery cache's, capped in code. Reuse and reformatting do not move the date, expired rows are deleted, and a Discovery entry built on saved research gets only the days that research has left.
+**Kept for good (Olga, 2026-12-16).** Findings and places have no expiry and no row limit. `found_at` is when the search ran, and neither reuse nor reformatting moves it. A field added to `PlaceEntity` later becomes a new column, so old rows survive. The Discovery cache above keeps its own 30 days: when an entry ends, the formatters run again on the saved research, without a search.
 
 ### The place entity
 `models/research.py` `PlaceEntity`, one row in table `places`. Built by `core/research_places.py` from the formatters' schema-validated output, entry by entry, and only for researchers that searched.
@@ -1749,9 +1749,10 @@ Two rows can name one real place: two researchers found it, or two works share i
 
 ### Trade-offs
 - The place researchers also read the formatted book context, which is rewritten on every run and is left out of their keys. Hashing it would make every reuse a miss. A formatter change that would have steered the researchers does not search again.
-- A thin search result now survives a writing-prompt change. It leaves when its 30 days end or its own prompt changes.
+- A thin search result now survives a writing-prompt change. It stays in use until a researcher's prompt, model or inputs change, or its row is deleted.
 - A book's `primary_locations` are not saved as places: the list may hold an invented place or a whole continent. The city researcher covers the real ones.
 - Source links are Google redirect URLs, which can stop working; the title is usually the site's domain.
+- The file only grows, by tens of kilobytes per work.
 - A run stopped by a timeout or an error saves nothing, although its searches were made.
 
 ## Summary: Key Architectural Patterns
@@ -1795,7 +1796,7 @@ Two rows can name one real place: two researchers found it, or two works share i
 | **Screen prompts as an overlay (ADR #36)** | A film or series journey gets its own instructions on the same graph; a book journey does not move by a byte | Overlay edits re-key film entries only; a book version bump also changes the film text the overlay does not replace |
 | **Compose cache (ADR #40)** | A reader who opens a book the site offers gets the first journey without a composer call; every guard still runs on the replayed envelope | The same journey for every reader of that book for the TTL; one more on-disk store |
 | **Reading highlights (ADR #41)** | Bolded names are exact and cost nothing; the model adds one checked fact per field | Bolds only names discovery returned; a first name shared with a common word can over-bold |
-| **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; a second store to expire |
+| **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; the file only grows |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
 

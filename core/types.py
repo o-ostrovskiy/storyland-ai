@@ -61,7 +61,7 @@ class ExecutorConfig:
     cache_dir: Optional[str] = None
     # Save each researcher's searched answer and the places it found, and reuse
     # them while the research itself has not changed (ADR #52). Follows
-    # cache_backend / cache_dir / cache_ttl_seconds. Off by default so library
+    # cache_backend / cache_dir; what it saves does not expire. Off by default so library
     # use, unit tests and evals search live; the app turns it on in from_config.
     research_store_enabled: bool = False
     # Bounded Gemini retry backoff (parity with the eval runner).

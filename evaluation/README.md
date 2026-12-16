@@ -409,7 +409,7 @@ make eval-place-recall ARGS="--reuse-research"   # the first run searches and sa
 python evaluation/tools/run_screen_eval.py --live --reuse-research
 ```
 
-Saved research lives in `evaluation/results/research_store/` (gitignored) for at most 30 days. A researcher whose prompt, model or thinking level changed is searched again even with the flag. The journey caches stay off, so the current writing prompts always run. **The place recall and screen gates end `RELEASE: BLOCKED` on `reused` or `mixed`,** because both measure what the research finds. The expansion gate only carries the label: its own researcher always searches.
+Saved research lives in `evaluation/results/research_store/` (gitignored) and does not expire; delete the folder to start over. A researcher whose prompt, model or thinking level changed is searched again even with the flag. The journey caches stay off, so the current writing prompts always run. **The place recall and screen gates end `RELEASE: BLOCKED` on `reused` or `mixed`,** because both measure what the research finds. The expansion gate only carries the label: its own researcher always searches.
 
 ### Which model runs where
 
