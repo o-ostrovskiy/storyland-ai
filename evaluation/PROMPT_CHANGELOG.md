@@ -22,18 +22,35 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 | landmarks (unchanged) | 6.0 | 7, 8, 10, 10, 4 |
 | **total** | **13.5** | **10.8** |
 
-The live means per researcher count the runs that searched. No researcher skipped its search on v16. The landmark researcher ran more than its live mean here (7.8 against 6.0); five books cannot say whether that is the choice of books or the model making up for the other three.
+This was a smoke run on five books (four from `place_recall_v1` plus *Dune*, an invented world, which still came back with real cities), set against live means that count only the runs that searched. The full check below uses the same books for both versions and replaces this comparison.
 
-### Eval
-A smoke run, not the release gate: 4 books of `place_recall_v1` plus *Dune* (an invented world, discovery only), no judge, one run. Same four books in `place_recall_baseline.md` (prompt v12):
+### Eval: the full release check
+All 17 books of `place_recall_v1`, live, 2026-12-15, production models, discovery cache off, pinned judge (`gemini-3.1-pro-preview`), one run: **`RELEASE: ALLOWED`**. With the judge, route recall of in-book places is 76% (101/132; the floor is 65%) and route filler is 11% (33 of 299 stops; the ceiling is 15%).
 
-| | Baseline (v12) | v16 |
+The baseline has no judge, so these rows compare name matching only. v15 is one run of the same 17 books on `main` (cc37527), discovery only.
+
+| All 17 books, name matching | v12 (baseline) | v15 | v16 |
+|---|---|---|---|
+| Discovery recall, in book | 93/132 (70%) | 95/132 (72%) | 98/132 (74%) |
+| Discovery recall, all gold | not recorded | 122/191 (64%) | 127/191 (66%) |
+| Route recall, in book | 94/132 (71%) | not run | 96/132 (73%) |
+| Route recall, all gold | 126/191 (66%) | not run | 123/191 (64%) |
+
+| Queries per book (mean of 17, skipped searches count as 0) | v15 | v16 |
 |---|---|---|
-| Discovery recall, in book | 25/38 | 28/38 |
-| Route recall, in book | 27/38 | 28/38 |
-| Route recall, all gold | 35/54 | 34/54 |
+| book context | 3.4 | 1.1 |
+| cities | 2.3 | 1.0 |
+| author | 2.9 | 0.9 |
+| landmarks (unchanged) | 8.3 | 8.8 |
+| **total** | **16.9** | **11.8 (30% fewer)** |
 
-*Dune* still came back with real cities (Tacoma, Florence, San Francisco, Budapest, Aqaba). **Before this ships:** the full 17-book `make eval-place-recall` with its release line.
+- **The landmark step does not clearly search more on v16.** It ran more queries on 9 books, fewer on 7 and the same on 1. On v15 its one call for *The Name of the Rose* ended with a `RECITATION` error and no queries; without that book the means are 8.8 (v15) and 8.6 (v16). The smoke run's gap (7.8 against 6.0) came from comparing these books with a different mix of live books.
+- **Searches that did not run:** 7 of 68 researcher runs on v15 (author 4, book context 2, landmarks 1) and 1 of 68 on v16 (author, *My Brilliant Friend*).
+- **Fewer author sites:** v16 discovery listed 46 author sites across the 17 books against 62 on v15. *On the Road* went from 8 to 4 and lost Kerouac's home at 454 West 20th Street, and *Ulysses* lost Joyce's birthplace; both are gold places. One author query finds fewer sites than three or four do. Landmarks stayed level (237 against 232).
+- **Books below the baseline in the route, in book:** *Mrs Dalloway* (11/15, was 12/15) and *The Glass Room* (1/2, was 2/2), one place each.
+- **Most filler:** *The Glass Room* (4 of 10 stops), *The Shadow of the Wind* (7 of 19) and *Night Train to Lisbon* (6 of 22), mostly in regions outside the book's main city.
+
+**What one run can show:** the drop in queries is clear, because 15 of 17 books used fewer. Recall moves by a few places from run to run, so one run rules out a large drop, not a small one, and it does not show that v16 finds more. v15 had no composed route and no judge, so this check cannot say whether filler changed. `main` also had a search retry (#376) that this branch did not have; for books it acts only when a researcher writes its search call out as text, and it logged no retry in this run.
 
 **Cache impact:** the discovery and compose caches refill once; the place→book key moves to `place2book:v2:v16:…`.
 

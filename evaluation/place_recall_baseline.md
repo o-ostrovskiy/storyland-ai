@@ -30,3 +30,43 @@ The numbers a change to discovery, the composer or the research model is compare
 **Weakest books:** *On the Road* (25% route recall, a route book whose places are spread over a continent and only 3 regions are composed), *The Name of the Rose* (33%: discovery finds the abbey's models but not Melk or the film's Eberbach) and *Ulysses* (54%). *Wuthering Heights* has no `IN_BOOK` gold places, so it only counts in "all gold".
 
 For comparison, the same 17 books before this work (prompt v7, flash-lite research, no backfill) reached 54% route recall with a judge, and about 36% on the first 8 books (ai-private#110 round 1).
+
+## Candidate: prompt v16 (2026-12-15, not shipped)
+
+The release check for storyland-ai#378. The v12 numbers above stay the baseline until v16 ships; then this section replaces them.
+
+**Run:** branch `feat/fewer-research-searches` at b918125, same models and settings as the baseline, **with the pinned judge** (`gemini-3.1-pro-preview`). Result: `RELEASE: ALLOWED`. The judge pairs aliases that name matching misses, so its recall is higher by design. Compare the name-matching column with the table above, not the judged one.
+
+| All books (pooled) | v12 baseline, name matching | v16, name matching | v16, judged |
+|---|---|---|---|
+| Discovery recall, in book | 70% (93/132) | 74% (98/132) | 79% (104/132) |
+| Route recall, in book | 71% (94/132) | 73% (96/132) | 76% (101/132) |
+| Route recall, all gold | 66% (126/191) | 64% (123/191) | 70% (134/191) |
+| Route stops | 282 | 299 | 299 |
+| Route filler | not measured | not measured | 11% (33/299) |
+| Lost in compose | 13 | 12 | 6 |
+
+Per book, judged:
+
+| Book | Gold (in book) | Discovery recall, in book | Route recall, in book | Route recall, all gold | Route stops | Route filler | Lost in compose |
+|---|---|---|---|---|---|---|---|
+| The Shadow of the Wind | 16 (16) | 75% (12/16) | 75% (12/16) | 75% (12/16) | 19 | 37% | 0 |
+| The Master and Margarita | 17 (10) | 70% (7/10) | 70% (7/10) | 59% (10/17) | 17 | 0% | 0 |
+| A Gentleman in Moscow | 6 (4) | 100% (4/4) | 100% (4/4) | 100% (6/6) | 22 | 0% | 0 |
+| The Name of the Rose | 8 (3) | 33% (1/3) | 33% (1/3) | 62% (5/8) | 15 | 27% | 1 |
+| Ulysses | 15 (13) | 69% (9/13) | 69% (9/13) | 67% (10/15) | 22 | 4% | 0 |
+| Les Misérables | 13 (11) | 100% (11/11) | 91% (10/11) | 85% (11/13) | 18 | 0% | 1 |
+| Norwegian Wood | 11 (9) | 100% (9/9) | 100% (9/9) | 91% (10/11) | 21 | 24% | 0 |
+| Crime and Punishment | 13 (10) | 70% (7/10) | 70% (7/10) | 62% (8/13) | 19 | 0% | 1 |
+| Mrs Dalloway | 15 (15) | 73% (11/15) | 73% (11/15) | 73% (11/15) | 19 | 0% | 0 |
+| The Da Vinci Code | 11 (8) | 88% (7/8) | 88% (7/8) | 64% (7/11) | 15 | 0% | 0 |
+| My Brilliant Friend | 12 (7) | 100% (7/7) | 86% (6/7) | 83% (10/12) | 20 | 10% | 1 |
+| On the Road | 18 (8) | 38% (3/8) | 25% (2/8) | 33% (6/18) | 15 | 0% | 1 |
+| Wuthering Heights | 7 (0) | – (0/0) | – (0/0) | 71% (5/7) | 15 | 20% | 1 |
+| The Hound of the Baskervilles | 13 (6) | 83% (5/6) | 83% (5/6) | 77% (10/13) | 18 | 6% | 0 |
+| Night Train to Lisbon | 8 (6) | 100% (6/6) | 100% (6/6) | 88% (7/8) | 22 | 27% | 0 |
+| The Island | 4 (4) | 100% (4/4) | 100% (4/4) | 100% (4/4) | 12 | 0% | 0 |
+| The Glass Room | 4 (2) | 50% (1/2) | 50% (1/2) | 50% (2/4) | 10 | 40% | 0 |
+| **All books (pooled)** | | **79%** | **76%** | **70%** | 299 | **11%** | 6 |
+
+Queries per book fell from 16.9 on v15 to 11.8 on v16 on the same 17 books. The counts per researcher and the limits of a single run are in the v16 entry of [`PROMPT_CHANGELOG.md`](PROMPT_CHANGELOG.md).
