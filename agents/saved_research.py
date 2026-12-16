@@ -36,6 +36,7 @@ from agents.search_retry import is_written_out_search_call
 from common.author_key import author_key
 from common.logging import get_logger
 from common.search_grounding import RESEARCH_REUSED, extract_search_metadata
+from common.title_key import title_key
 from models.research import PlaceEntity, ResearchSource, ResearchSupport, SavedFinding
 from models.work import WorkRef
 from services.research_store import ResearchStore
@@ -56,7 +57,7 @@ def _norm(text: Optional[str]) -> str:
 
 def work_id(work: WorkRef) -> str:
     """Stable id of a work, the same normalization as the Discovery cache key."""
-    return _digest(work.kind, _norm(work.title), author_key(work.creator))[:16]
+    return _digest(work.kind, title_key(work.title), author_key(work.creator))[:16]
 
 
 class ResearchRun:
@@ -66,12 +67,12 @@ class ResearchRun:
         self.store = store
         self.work = work
         self.work_id = work_id(work)
-        # "Dune" and " dune " are one book, and "Dame Daphne Du Maurier" is
-        # "Daphne du Maurier"; the Discovery cache key agrees (ADR #53).
+        # "Dune" and "Dune: A Novel" are one book, and "Dame Daphne Du Maurier" is
+        # "Daphne du Maurier"; the Discovery cache key agrees (ADR #53, #54).
         self._spellings = [
             (value, key)
             for value, key in (
-                (work.title, _norm(work.title)),
+                (work.title, title_key(work.title)),
                 (work.creator, author_key(work.creator)),
                 (vibe, _norm(vibe)),
             )

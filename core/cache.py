@@ -177,11 +177,22 @@ def build_compose_cache(config):
     composed envelope never evicts a discovery entry (a fresh discover costs
     about three times a compose, plus ~10 search queries).
     """
+    return _build_own_store(config, "compose")
+
+
+def build_side_flow_cache(config):
+    """Construct the cache for expansions, local outings and book
+    recommendations (ADR #54), built like the compose cache in its own store.
+    """
+    return _build_own_store(config, "side_flows")
+
+
+def _build_own_store(config, name: str):
     directory = getattr(config, "cache_dir", None)
     return build_discovery_cache(
         SimpleNamespace(
             cache_backend=getattr(config, "cache_backend", "memory"),
-            cache_dir=f"{directory}/compose" if directory else None,
+            cache_dir=f"{directory}/{name}" if directory else None,
             cache_ttl_seconds=config.cache_ttl_seconds,
             cache_max_entries=config.cache_max_entries,
         )
