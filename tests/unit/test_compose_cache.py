@@ -1,4 +1,4 @@
-"""ADR #40: the compose cache serves the reader's FIRST compose of a discovered book.
+"""ADR #40, #54: the compose cache serves a journey through one region of a discovered book.
 
 These tests pin, offline (the composer model is scripted, nothing calls Gemini):
 
@@ -7,7 +7,7 @@ These tests pin, offline (the composer model is scripted, nothing calls Gemini):
   per-call chip ids differ, as they do between two fresh composes);
 * the hit replays the stored RAW envelope through the same extraction and
   guards, so a guard fix applies to hits at once;
-* what is NOT cached: any other selection, a different grounding, an empty
+* what is NOT cached: several regions at once, a different grounding, an empty
   journey, a disabled cache, a session that predates the discovery key;
 * a cache read or write error never breaks compose, and an unusable cached
   envelope falls back to a fresh run;
@@ -275,14 +275,14 @@ async def test_a_hit_reruns_extraction_against_the_new_session(monkeypatch):
     assert seen == [stored], "the raw envelope goes through extraction on a hit"
 
 
-async def test_only_the_first_region_is_cached(monkeypatch):
+async def test_every_region_is_cached_and_a_combination_is_not(monkeypatch):
     calls = _script_model(monkeypatch)
     executor = _executor()
     await _prime_discovery(executor)
-    for region_ids in ((2,), (1, 2), (2,)):
+    for region_ids, paid in (((2,), 1), ((2,), 1), ((1,), 2), ((2,), 2), ((1, 2), 3), ((1, 2), 4)):
         await _compose(executor, await _discover(executor), region_ids)
-    assert len(calls) == 3
-    assert len(executor._compose_cache) == 0
+        assert len(calls) == paid, region_ids
+    assert len(executor._compose_cache) == 2
 
 
 async def test_different_grounding_is_a_miss(monkeypatch):
