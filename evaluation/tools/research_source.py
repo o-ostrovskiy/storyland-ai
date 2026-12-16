@@ -14,7 +14,10 @@ The label comes from what each run did, not from the flag: the first run with
 the flag on an empty store is live, and says so.
 """
 
+import os
 from typing import Any, Dict, Iterable, Mapping, Optional
+
+from common.config import DEFAULT_MODEL_NAME, parse_thinking_level
 
 LIVE = "live"
 REUSED = "reused"
@@ -41,6 +44,22 @@ def configure_research(exec_config: Any, reuse: bool, store_dir: str = DEFAULT_S
     if reuse:
         exec_config.cache_backend = "disk"
         exec_config.cache_dir = store_dir
+
+
+def research_model_meta() -> Dict[str, Optional[str]]:
+    """The place researchers' model and thinking level, for a results file.
+
+    Read from the same variables, with the same defaults, as the service's
+    ``load_config``. ``research_thinking_level: None`` means the model's own
+    default. Read from the environment so a run that only scores a saved file
+    needs none of the service's required settings.
+    """
+    return {
+        "research_model": (
+            os.environ.get("DISCOVERY_RESEARCH_MODEL_NAME") or os.environ.get("MODEL_NAME") or DEFAULT_MODEL_NAME
+        ),
+        "research_thinking_level": parse_thinking_level(os.environ.get("DISCOVERY_RESEARCH_THINKING_LEVEL")),
+    }
 
 
 def combine(labels: Iterable[str]) -> str:

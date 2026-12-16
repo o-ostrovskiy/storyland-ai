@@ -1,7 +1,7 @@
 # StoryLand AI - Makefile
 # Common commands for development and demo
 
-.PHONY: help install install-dev lock audit test test-ci test-cov test-agents test-models test-services test-api test-integration test-integration-live test-integration-vcr-record test-all eval eval-setup eval-setup-one eval-run eval-place-to-book eval-local-atmosphere eval-expansion eval-screen eval-place-recall eval-book-recommendation eval-journey-rewrite eval-summary eval-report eval-export prompts-sync prompts-sync-dry run-api db-reset db-show db-users clean check-env
+.PHONY: help install install-dev lock audit test test-ci test-cov test-agents test-models test-services test-api test-integration test-integration-live test-integration-vcr-record test-all eval-setup eval-setup-one eval-run eval-place-to-book eval-local-atmosphere eval-expansion eval-screen eval-place-recall eval-book-recommendation eval-journey-rewrite eval-summary eval-report eval-export prompts-sync prompts-sync-dry run-api db-reset db-show db-users clean check-env
 
 # Default target
 help:
@@ -21,12 +21,11 @@ help:
 	@echo "  make test-integration-live   Run live integration tests (real API/network)"
 	@echo "  make test-integration-vcr-record  Re-record VCR cassettes"
 	@echo "  make test-all      Run all tests (unit + integration)"
-	@echo "  make eval          Run ADK evaluation (single test)"
 	@echo ""
 	@echo "Evaluation (Langfuse):"
 	@echo "  make eval-setup              Create Langfuse datasets from all evalsets"
 	@echo "  make eval-setup-one EVALSET_FILE=<path>  Register a single evalset file"
-	@echo "  make eval-run      Run scheduled evaluations (itinerary, book->place)"
+	@echo "  make eval-run      Run scheduled evaluations (itinerary, book->place; ARGS=--dry-run lists the calls)"
 	@echo "  make eval-place-to-book      Run the place->book reverse-routing grounding eval"
 	@echo "  make eval-local-atmosphere   Run the local-atmosphere (book near me) eval"
 	@echo "  make eval-expansion          Run the expansion (suggestion-chip) eval"
@@ -137,7 +136,7 @@ eval-setup-one:
 	@echo "✅ Dataset registered. View at your Langfuse dashboard."
 
 eval-run:
-	PYTHONIOENCODING=utf-8 .venv/bin/python evaluation/tools/run_scheduled_eval.py --output-dir evaluation/results --max-cases 10
+	PYTHONIOENCODING=utf-8 .venv/bin/python evaluation/tools/run_scheduled_eval.py --output-dir evaluation/results --max-cases 10 $(ARGS)
 
 eval-place-to-book:
 	PYTHONIOENCODING=utf-8 .venv/bin/python evaluation/tools/run_place_to_book_eval.py --output-dir evaluation/results
