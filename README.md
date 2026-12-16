@@ -327,6 +327,7 @@ storyland-ai/
 │   ├── place_to_book_agent.py        # Researchers (general + one per group of story kinds) + formatter for place→book
 │   ├── wikidata_nodes.py             # Wikidata lookup + evidence graph nodes for place→book (no model call)
 │   ├── region_analyzer_agent.py     # Geographic region grouping
+│   ├── search_retry.py              # Asks a place researcher again when it did not search
 │   ├── orchestrator.py              # Two-phase + local-atmosphere + expansion + book-rec + place→book workflows
 │   ├── prompts.py                   # AgentPrompts dataclass + versioned loader
 │   └── prompts/                  # Versioned prompt sets
