@@ -208,6 +208,7 @@ SIDE_FLOWS = {
             "book_context_ref_with_author",
             "book_context_ref",
             "book_context_search_hint",
+            "book_identity",
             "same_title_rule",
         ),
     ),
