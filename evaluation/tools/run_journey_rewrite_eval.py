@@ -284,6 +284,7 @@ def main(argv: Optional[List[str]] = None, generate: Optional[Generate] = None) 
     meta: Dict[str, Any] = {
         "prompt_version": args.prompt_version,
         "prompt_hash": journey_rewrite_prompt_hash(args.prompt_version),
+        "research": "none",  # rewrites saved text; no researcher runs
     }
     if args.live:
         if generate is None:  # pragma: no cover - live only

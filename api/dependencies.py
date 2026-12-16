@@ -71,6 +71,7 @@ async def initialize() -> AppState:
         ttl_seconds=config.cache_ttl_seconds,
         max_entries=config.cache_max_entries,
         backend=config.cache_backend,
+        research_store=executor_config.research_store_enabled,
         cache_dir=config.cache_dir if config.cache_backend == "disk" else None,
     )
     if not config.cache_enabled:

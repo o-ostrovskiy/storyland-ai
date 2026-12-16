@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from evaluation.tools.experiment_run import link_experiment_item  # noqa: E402
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
+from evaluation.tools.research_source import LIVE  # noqa: E402
 
 from common.config import load_config
 from common.logging import configure_logging, get_logger
@@ -400,6 +401,7 @@ async def _run(
     evaluated = [c for c in case_results if "pass" in c]
     passed = sum(1 for c in evaluated if c["pass"])
     summary = {
+        "research": LIVE,  # this flow never reads the research store
         "dataset_name": DATASET_NAME,
         "run_name": run_name,
         "model_under_test": config.model_name,

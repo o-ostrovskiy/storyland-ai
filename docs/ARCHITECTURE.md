@@ -866,6 +866,8 @@ Cache Discovery results in a **persistent, SQLite-backed `diskcache`** store tha
 - `core/cache.py` + `core/disk_cache.py`; config `CACHE_ENABLED` (default **true** — a missing env var degrades to caching on, never a correctness bug), `CACHE_BACKEND` (`disk` = persistent SQLite on a docker volume, or in-memory), `CACHE_DIR`, `CACHE_TTL_SECONDS` (default **2592000 = 30 days** for journeys, Olga 2026-12-10; a prompt change still empties the cache through the version hash in the key), `CACHE_MAX_ENTRIES` (default **5000**). Place-to-book has its own TTLs: 30 days found, 1 h not-found. Effective config logged at boot.
 - `core/cache_version.py` — `compute_cache_version()` hashes the model name plus the **source of the prompt/schema modules** (`_PROMPT_MODULES`, which includes `models.discovery`, `models.place_key`, `core.regions`). A model/prompt/schema change mints a new namespace; stale entries can never be served after a deploy that changed what a cached result means. **Prompt data (MYS-462):** the prompt JSON is data, not source, so `inspect.getsource()` can't see it; the fingerprint therefore also mixes in `agents.prompts.prompt_content_hash()` — a hash of the *active* `vN.json` file's content. A `CURRENT_PROMPT_VERSION` bump and an in-place JSON edit both flush the cache; editing an inactive version (e.g. `v1.json`) does not.
 
+- Below this cache, ADR #52 keeps the researchers' answers under keys that a writing-prompt change does not move, so a flush here no longer means a new search.
+
 ### Rationale
 Discovery is the expensive phase (parallel LLM fan-out + search). Same book → same regions, so recomputing per request wastes tokens and seconds. An earlier `ENABLE_RESULT_CACHE` feature flag was removed — caching is core behavior, not an experiment. Content-fingerprinting removed the post-deploy "cache warmup / manual flush" ritual.
 
@@ -1718,6 +1720,46 @@ Prompt v13 changes only `book_recommendation_formatter`: one concrete tie per re
 - "Source book" becomes the bare title, without italics: the reason is plain text.
 - Whether a reason has a real tie and true facts is checked only by the eval's judge, not in code.
 
+## 52. Research Is Stored Apart From the Writing Prompts, and Each Place Is Its Own Row (2026-12-15)
+
+### Context
+The Discovery cache (ADR #15) keys on the whole active prompt file, so any version bump emptied it. Prompt versions v9 to v15 changed no book researcher, and each one still made every book search the web again. Evals turn that cache off, so they could not reuse research at all. The places themselves existed only inside one cached bundle per book, which a knowledge graph of places and works cannot read.
+
+### Decision
+**A second store, below the Discovery cache.** `services/research_store.py` is one SQLite file, `<CACHE_DIR>/research/research.db`, with two tables. The Discovery cache is unchanged and still answers first. When it misses, each researcher looks for its own saved answer before it searches (`agents/saved_research.py`). On a hit the saved answer is replayed into the graph, and the formatters, the region analyzer and the composer run as usual.
+
+**One key per researcher, not one per book.** A key is a hash of everything that reaches that researcher: its rendered instruction (prompt text, the blocks it uses, title, author, vibe, taste, kind), its model, generation config and tools. The rendered text is hashed rather than the version label, so a composer, region analyzer, formatter, place→book, expansion or book-recommendation change leaves every key alone. A landmark prompt change re-runs the landmark researcher only. The city, landmark and author researchers read the book context, so their keys include the key of `book_context_researcher`: a change there searches all four again.
+
+**Receipts travel with the answer.** Only an answer with search receipts (ADR #26) is saved, and the replay carries them, so the fail-closed check counts it as searched, which it was. An answer from memory is never saved: the researcher is asked again next time. The replay is marked, so logs say `search_grounding_reused` and the Langfuse generation shows zero tokens, zero cost and no queries.
+
+**Nothing is saved until the run passes its guards.** Findings wait in memory until the book-identity check (ADR #35) and the region checks pass. If a run on saved research fails one of them, the saved answers are deleted, so a retry searches again. Places that an earlier good run wrote stay.
+
+**Kept for good (Olga, 2026-12-16).** Findings and places have no expiry and no row limit. `found_at` is when the search ran, and neither reuse nor reformatting moves it. A field added to `PlaceEntity` later becomes a new column, so old rows survive. The Discovery cache above keeps its own 30 days: when an entry ends, the formatters run again on the saved research, without a search.
+
+### The place entity
+`models/research.py` `PlaceEntity`, one row in table `places`. Built by `core/research_places.py` from the formatters' schema-validated output, entry by entry, and only for researchers that searched.
+
+| Field | Meaning |
+|---|---|
+| `id`, `finding_key` | Row id, and the saved answer it came from |
+| `work_id`, `work_kind`, `work_title`, `work_creator` | The work; `work_id` is a hash of kind, title and creator, ignoring case |
+| `name`, `kind` | `city`, `landmark`, `author_site`, or `location` (a film's filming or story place as one search string) |
+| `role` | `in_book`, `model`, `experience`, `scenic_stop`, `route_point`, `mood_only`, `setting`, `author_site`, `filming_location`, `story_location`; `in_work` and `related_to_setting` for a film's landmarks |
+| `label` | The formatter's own word (`museum`, `birthplace`, `in_book`) |
+| `city`, `region`, `country`, `address`, `scene` | Null when unknown, never guessed |
+| `sources` | Pages Google tied to the line or list item that names the place (JSON list of `title`, `uri`); empty when the receipts do not say |
+| `agent`, `model`, `found_at` | Who found it and when the search ran (UTC) |
+
+Two rows can name one real place: two researchers found it, or two works share it. Deciding that they are the same place is the graph's job. `id` is not a place identity.
+
+### Trade-offs
+- The place researchers also read the formatted book context, which is rewritten on every run and is left out of their keys. Hashing it would make every reuse a miss. A formatter change that would have steered the researchers does not search again.
+- A thin search result now survives a writing-prompt change. It stays in use until a researcher's prompt, model or inputs change, or its row is deleted.
+- A book's `primary_locations` are not saved as places: the list may hold an invented place or a whole continent. The city researcher covers the real ones.
+- Source links are Google redirect URLs, which can stop working; the title is usually the site's domain.
+- The file only grows, by tens of kilobytes per work.
+- A run stopped by a timeout or an error saves nothing, although its searches were made.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
@@ -1759,6 +1801,7 @@ Prompt v13 changes only `book_recommendation_formatter`: one concrete tie per re
 | **Screen prompts as an overlay (ADR #36)** | A film or series journey gets its own instructions on the same graph; a book journey does not move by a byte | Overlay edits re-key film entries only; a book version bump also changes the film text the overlay does not replace |
 | **Compose cache (ADR #40)** | A reader who opens a book the site offers gets the first journey without a composer call; every guard still runs on the replayed envelope | The same journey for every reader of that book for the TTL; one more on-disk store |
 | **Reading highlights (ADR #41)** | Bolded names are exact and cost nothing; the model adds one checked fact per field | Bolds only names discovery returned; a first name shared with a common word can over-bold |
+| **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; the file only grows |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
 

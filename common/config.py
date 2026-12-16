@@ -97,6 +97,8 @@ class Config:
     # effective backend is logged at boot.
     cache_backend: str
     cache_dir: str
+    # Saved researcher findings and places (ADR #52), under cache_dir/research.
+    research_store_enabled: bool
     # Bounded Gemini retry backoff (keeps worst-case schedule < workflow_timeout).
     retry_exp_base: float
     retry_max_delay: float
@@ -234,6 +236,10 @@ def load_config() -> Config:
           restart/redeploy) or "memory" (legacy in-process). (default: disk)
         - CACHE_DIR: directory for the disk backend's store, mounted on a
           docker volume in prod. (default: /app/.cache/discovery)
+        - RESEARCH_STORE_ENABLED: save researchers' findings and places under
+          CACHE_DIR/research and reuse them when only a writing prompt changed;
+          "false" searches live every time. CACHE_ENABLED=false also turns it
+          off. (default: true)
         - RATE_LIMIT_REQUESTS: max requests per window per user/IP on the
           expensive endpoints; 0 disables (default: 0)
         - RATE_LIMIT_WINDOW_SECONDS: rate-limit window length (default: 60)
@@ -282,6 +288,7 @@ def load_config() -> Config:
         cache_max_entries=_env_int("CACHE_MAX_ENTRIES", 5000),
         cache_backend=os.getenv("CACHE_BACKEND", "disk"),
         cache_dir=os.getenv("CACHE_DIR", "/app/.cache/discovery"),
+        research_store_enabled=_env_bool("RESEARCH_STORE_ENABLED", True),
         retry_exp_base=_env_float("RETRY_EXP_BASE", 2.0),
         retry_max_delay=_env_float("RETRY_MAX_DELAY", 12.0),
         retry_attempts=_env_int("RETRY_ATTEMPTS", 4),
