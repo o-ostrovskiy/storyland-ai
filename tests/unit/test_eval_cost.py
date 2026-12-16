@@ -18,14 +18,12 @@ from evaluation.tools.eval_tracing import configure_tracing, tracing_enabled
 from evaluation.tools.research_source import research_model_meta
 from tests.unit.test_invented_reason import _fake_the_runner
 
-TRACE_VARS = ("LANGFUSE_TRACING_ENVIRONMENT", "LANGFUSE_TRACING_ENABLED")
-
 
 @pytest.fixture(autouse=True)
 def _restore_env(monkeypatch):
     """configure_tracing writes os.environ; setting each variable first makes monkeypatch restore it."""
-    for var in TRACE_VARS:
-        monkeypatch.setenv(var, "")
+    monkeypatch.setenv("LANGFUSE_TRACING_ENVIRONMENT", "")
+    monkeypatch.setenv("LANGFUSE_TRACING_ENABLED", "false")  # the suite's export guard stays on
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: True)
     for var in ("DISCOVERY_RESEARCH_MODEL_NAME", "DISCOVERY_RESEARCH_THINKING_LEVEL", "MODEL_NAME"):
         monkeypatch.delenv(var, raising=False)
