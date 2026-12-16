@@ -1830,6 +1830,8 @@ The inputs are hashed, so a reader's location is never readable in a key.
 
 **One title has one key.** `common/title_key.py` ignores case, accents, punctuation and extra spaces. It drops a subtitle after ":" or a spaced dash only when the subtitle names the format and nothing else: "a novel", "novel", "the novel", "a novella", "a memoir". Any other subtitle stays, because it can be a different book ("Mistborn: The Final Empire"). Leading articles stay, symbols stay ("C++"), and so do marks that are letters rather than accents (Russian "й", Hindi vowels, Japanese voicing). The Discovery key, the research keys and `work_id` use it, always together with the author's key.
 
+**These answers expire, saved research does not.** The compose and side-flow stores keep the Discovery cache's 30 days. Only the research store (ADR #52) keeps its rows for good. The side flows do not write to it, so an expired answer there means a new search.
+
 ### Does the compose budget still fit?
 Yes. The disk budget is in bytes: 5000 entries × 32 KB = 160 MB. A saved three-city journey is about 4 KB of JSON (ADR #40). Even at 10 KB per journey, 5000 books with three regions each fit. The in-memory backend counts entries, so there 5000 means 5000 journeys.
 
@@ -1838,6 +1840,7 @@ Yes. The disk budget is in bytes: 5000 entries × 32 KB = 160 MB. A saved three-
 - Two simultaneous side-flow requests for one answer both run. Only discoveries share a run (ADR #53).
 - The compose cache goes cold once, because every digest changes. A Discovery entry goes cold once only if its title has an accent, punctuation, a repeated space or a dropped subtitle.
 - A saved journey whose text breaks a wording rule is still rewritten on each hit (one text-only model call, no search), as before.
+- `work_id` changes for a title with an accent, punctuation, a repeated space or a dropped subtitle. Rows in the research store never expire, so a place saved under the old id stays there, and the next search saves the same work under the new one. Shipping this change together with ADR #52 avoids that.
 - The order of words, translations and numerals ("1984" and "Nineteen Eighty-Four") still make different keys.
 
 ## Summary: Key Architectural Patterns
