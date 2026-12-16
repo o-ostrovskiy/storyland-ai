@@ -4,16 +4,48 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
-## v16 — 2026-12-15: one search each for book context, cities and author
+## v16 — 2026-12-15: one search each for book context, cities and author, about four for landmarks
 
 **Why:** one book's discovery ran 13.5 `google_search` queries on average (43 live discoveries, 2026-12-11 to 12-15, films included). Search is billed per query on Gemini 3 models, and the prompts asked for one query per fact.
 
 ### Changes
 | Where | Change |
 |---|---|
-| `agents/prompts/v16.json` | v15 + `book_context_researcher`, `city_researcher` and `author_researcher`: one combined query before writing anything, a second only when the first finds nothing about the work. `blocks.book_context_search_hint` and `blocks.book_context_search_hint_from_history` became one query each. `landmark_researcher` is unchanged (ADR #47), and so are films and series (`screen_v5.json`). |
+| `agents/prompts/v16.json` | v15 + `book_context_researcher`, `city_researcher` and `author_researcher`: one combined query before writing anything, a second only when the first finds nothing about the work. `blocks.book_context_search_hint` and `blocks.book_context_search_hint_from_history` became one query each. `landmark_researcher`: about 4 queries, each with a different purpose (real places in the book · walking tour or route · the original language when the book was not written in English · one combined check of named places and real-life models), instead of "run SEVERAL searches and keep searching". No query per place, no rephrased query, no query only for an address. Its labels, its fields and the rule to list every sourced place are unchanged (ADR #47). Films and series are unchanged (`screen_v5.json`). |
 
-### Searches per book
+### Eval: the full release check, with the landmark limit
+v16 was built and checked in two steps on the same day. **Step 1** cut book context, cities and author. **Step 2** added the landmark limit, and it is the version in `v16.json`. Both checks ran on all 17 books of `place_recall_v1`, live, production models, discovery cache off, pinned judge (`gemini-3.1-pro-preview`), one run each.
+
+Step 2 result: **`RELEASE: ALLOWED`**. With the judge, route recall of in-book places is 74% (98/132; the floor is 65%) and route filler is 10% (27 of 265 stops; the ceiling is 15%).
+
+| Queries per book (mean of 17, skipped searches count as 0) | v15 | v16 step 1 | v16 with the landmark limit |
+|---|---|---|---|
+| book context | 3.4 | 1.1 | 1.1 |
+| cities | 2.3 | 1.0 | 1.0 |
+| author | 2.9 | 0.9 | 1.0 |
+| landmarks | 8.3 | 8.8 | 3.8 |
+| **total** | **16.9** | **11.8** | **6.9 (59% fewer than v15, 42% fewer than step 1)** |
+
+| All 17 books | v12 (baseline), names | v16 step 1, names | v16 with limit, names | v16 step 1, judged | v16 with limit, judged |
+|---|---|---|---|---|---|
+| Discovery recall, in book | 93/132 (70%) | 98/132 (74%) | 94/132 (71%) | 104/132 (79%) | 98/132 (74%) |
+| Discovery recall, all gold | not recorded | 127/191 (66%) | 127/191 (66%) | 138/191 (72%) | 136/191 (71%) |
+| Route recall, in book | 94/132 (71%) | 96/132 (73%) | 96/132 (73%) | 101/132 (76%) | 98/132 (74%) |
+| Route recall, all gold | 126/191 (66%) | 123/191 (64%) | 126/191 (66%) | 134/191 (70%) | 133/191 (70%) |
+| Route filler | – | – | – | 33/299 (11%) | 27/265 (10%) |
+
+- **Every landmark run used 3 or 4 queries** (64 in all, 149 before), and every book used fewer queries in total. None was a search only for an address, and none clearly repeated another. All 68 researcher runs searched.
+- **Books that lost in-book places in the route, judged:** *Norwegian Wood* lost two (9 → 7: the Toden Arakawa line and Ueno Station). *A Gentleman in Moscow* (4 → 3: the Kremlin), *Mrs Dalloway* (11 → 10: Fleet Street), *On the Road* (2 → 1: Central City Opera House) and *The Hound of the Baskervilles* (5 → 4: the Sherlock Holmes pub) lost one each. *My Brilliant Friend* swapped one place for another.
+- **Books that gained one:** *The Shadow of the Wind*, *Crime and Punishment* and *The Da Vinci Code*.
+- **Shorter lists:** discovery listed 217 landmarks against 237, and the routes had 265 stops against 299. Author sites stayed level (49 against 46).
+- **Addresses did not suffer:** 3 of 217 landmarks had no address, against 15 of 237. A street number was present for 58% of them, against 59%. No route stop lacked an address in either run.
+- **Most filler:** *The Glass Room* (9 of 15 stops, was 4 of 10), in Paris, Geneva and Zurich, outside the book's main city. The total still fell.
+
+**What one run can show:** the drop in queries is clear, because it happened in every book and the counts barely vary. The two recall measures disagree on the route (no change by names, 3 places fewer with the judge). Resampling the 17 books puts the judged difference between about 8 points worse and 2 points better. So this run rules out a large drop, and it cannot rule out a small one. The same holds for a single book: one or two places come and go between runs. Step 2 also ran after merging `main`, which adds one search retry when a researcher writes its search call out as text (#376).
+
+A 3-book trial (*Crime and Punishment*, *On the Road*, *A Gentleman in Moscow*) came first: 4, 3 and 4 landmark queries against 12, 13 and 10. The wording was not changed after it.
+
+### Step 1: searches per book, first five books
 | Researcher | v15, 43 live discoveries (mean) | v16, 5 books |
 |---|---|---|
 | book context | 3.8 | 1, 1, 1, 1, 1 |
@@ -24,7 +56,7 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 This was a smoke run on five books (four from `place_recall_v1` plus *Dune*, an invented world, which still came back with real cities), set against live means that count only the runs that searched. The full check below uses the same books for both versions and replaces this comparison.
 
-### Eval: the full release check
+### Step 1: the full release check, landmarks unlimited
 All 17 books of `place_recall_v1`, live, 2026-12-15, production models, discovery cache off, pinned judge (`gemini-3.1-pro-preview`), one run: **`RELEASE: ALLOWED`**. With the judge, route recall of in-book places is 76% (101/132; the floor is 65%) and route filler is 11% (33 of 299 stops; the ceiling is 15%).
 
 The baseline has no judge, so these rows compare name matching only. v15 is one run of the same 17 books on `main` (cc37527), discovery only.
@@ -52,7 +84,7 @@ The baseline has no judge, so these rows compare name matching only. v15 is one 
 
 **What one run can show:** the drop in queries is clear, because 15 of 17 books used fewer. Recall moves by a few places from run to run, so one run rules out a large drop, not a small one, and it does not show that v16 finds more. v15 had no composed route and no judge, so this check cannot say whether filler changed. `main` also had a search retry (#376) that this branch did not have; for books it acts only when a researcher writes its search call out as text, and it logged no retry in this run.
 
-**Cache impact:** the discovery and compose caches refill once; the place→book key moves to `place2book:v2:v16:…`.
+**Cache impact (both steps ship together):** the discovery and compose caches refill once; the place→book key moves to `place2book:v2:v16:…`.
 
 ---
 

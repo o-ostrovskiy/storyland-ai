@@ -117,8 +117,10 @@ from pathlib import Path
 # researchers. book_context_researcher, city_researcher and author_researcher
 # each run ONE combined google_search query (a second only when the first finds
 # nothing about the work); the two book-context search hints became one query.
-# landmark_researcher, which finds the book's places, is unchanged, and films
-# and series keep their own researchers (screen_v5.json). The discovery cache
+# landmark_researcher, which finds the book's places, runs about 4 queries with
+# different purposes instead of as many as it likes (mean 8.8 before, 3.8 after);
+# its labels and fields are unchanged. Films and series keep their own
+# researchers (screen_v5.json). The discovery cache
 # flips on its own (fingerprint); the place2book key moves to
 # place2book:v2:v16:…, a flush this change does not need.
 CURRENT_PROMPT_VERSION = "v16"

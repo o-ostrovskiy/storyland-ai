@@ -1,4 +1,4 @@
-"""v16: the book-context, city and author researchers search once (ADR #51)."""
+"""v16: three book researchers search once, the landmark researcher about 4 times (ADR #51)."""
 
 import dataclasses
 import json
@@ -23,9 +23,9 @@ def _changed(old: dict, new: dict) -> set:
     return {name for name in old if old[name] != new[name]}
 
 
-def test_v16_is_v15_plus_the_three_researchers_only():
+def test_v16_is_v15_plus_the_four_researchers_only():
     v15, v16 = _file("v15"), _file("v16")
-    assert _changed(v15["agents"], v16["agents"]) == ONE_SEARCH_AGENTS
+    assert _changed(v15["agents"], v16["agents"]) == ONE_SEARCH_AGENTS | {"landmark_researcher"}
     assert _changed(v15["blocks"], v16["blocks"]) == CHANGED_BLOCKS
     assert v15["messages"] == v16["messages"]
 
@@ -39,8 +39,21 @@ def test_each_researcher_must_search_and_only_once(name):
     assert "Search queries to" not in text
 
 
-def test_the_landmark_researcher_keeps_its_several_searches():
-    assert "Run SEVERAL searches, not one" in load_prompts("v16").landmark_researcher
+def test_the_landmark_researcher_must_search_and_about_four_times():
+    text = load_prompts("v16").landmark_researcher
+    assert "call google_search before you write anything" in text
+    assert "Never answer from memory alone" in text
+    assert "Run about 4 queries in total" in text
+    assert "SEVERAL searches" not in text and "keep searching" not in text
+    for purpose in ("Real places in the book", "walking tour", "ORIGINAL LANGUAGE", "One combined check"):
+        assert purpose in text, purpose
+
+
+def test_the_landmark_limit_is_on_searches_not_on_places():
+    text = load_prompts("v16").landmark_researcher
+    assert "The limit is on searches, not on places" in text
+    assert "never search only for an address" in text
+    assert "do not repeat a query in other words" in text
 
 
 def test_an_invented_world_still_redirects_to_real_cities():

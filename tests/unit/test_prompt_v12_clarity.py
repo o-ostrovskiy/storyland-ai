@@ -27,7 +27,7 @@ from core.reading_highlights import (
 
 
 def test_current_is_v16_which_keeps_the_v12_block():
-    # v16 changes only three researchers, which write no reader-facing text.
+    # v16 changes only four researchers, which write no reader-facing text.
     assert CURRENT_PROMPT_VERSION == "v16"
 
 
