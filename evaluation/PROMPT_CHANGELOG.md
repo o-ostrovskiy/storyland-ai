@@ -35,7 +35,7 @@ Step 2 result: **`RELEASE: ALLOWED`**. With the judge, route recall of in-book p
 | Route filler | – | – | – | 33/299 (11%) | 27/265 (10%) |
 
 - **Every landmark run used 3 or 4 queries** (64 in all, 149 before), and every book used fewer queries in total. None was a search only for an address, and none clearly repeated another. All 68 researcher runs searched.
-- **Books that lost in-book places in the route, judged:** *Norwegian Wood* lost two (9 → 7: the Toden Arakawa line and Ueno Station). *A Gentleman in Moscow* (4 → 3: the Kremlin), *Mrs Dalloway* (11 → 10: Fleet Street), *On the Road* (2 → 1: Central City Opera House) and *The Hound of the Baskervilles* (5 → 4: the Sherlock Holmes pub) lost one each. *My Brilliant Friend* swapped one place for another.
+- **Books that lost in-book places in the route, judged:** *Norwegian Wood* lost two (9 → 7: the Toden Arakawa line and Ueno Station). *A Gentleman in Moscow* (4 → 3) is a counting error: the Kremlin is in the route, but the matcher gave that stop to "Red Square". *Mrs Dalloway* (11 → 10: Fleet Street), *On the Road* (2 → 1: Central City Opera House) and *The Hound of the Baskervilles* (5 → 4: the Sherlock Holmes pub) lost one each. *My Brilliant Friend* swapped one place for another.
 - **Books that gained one:** *The Shadow of the Wind*, *Crime and Punishment* and *The Da Vinci Code*.
 - **Shorter lists:** discovery listed 217 landmarks against 237, and the routes had 265 stops against 299. Author sites stayed level (49 against 46).
 - **Addresses did not suffer:** 3 of 217 landmarks had no address, against 15 of 237. A street number was present for 58% of them, against 59%. No route stop lacked an address in either run.
@@ -44,6 +44,41 @@ Step 2 result: **`RELEASE: ALLOWED`**. With the judge, route recall of in-book p
 **What one run can show:** the drop in queries is clear, because it happened in every book and the counts barely vary. The two recall measures disagree on the route (no change by names, 3 places fewer with the judge). Resampling the 17 books puts the judged difference between about 8 points worse and 2 points better. So this run rules out a large drop, and it cannot rule out a small one. The same holds for a single book: one or two places come and go between runs. Step 2 also ran after merging `main`, which adds one search retry when a researcher writes its search call out as text (#376).
 
 A 3-book trial (*Crime and Punishment*, *On the Road*, *A Gentleman in Moscow*) came first: 4, 3 and 4 landmark queries against 12, 13 and 10. The wording was not changed after it.
+
+### Tried and not adopted: more landmark queries for some books
+The books that lost places got a second look on 2026-12-15. First, where each place was lost:
+
+- **The search never returned it:** Ueno Station and the Toden Arakawa line (*Norwegian Wood*), Fleet Street (*Mrs Dalloway*), Central City Opera House (*On the Road*) and the Sherlock Holmes pub (*The Hound of the Baskervilles*). Only this kind can be fixed by more searches.
+- **Found, but in a region that was not composed:** Algiers Point (*On the Road*; only 3 regions are composed per book).
+- **Not lost:** the Kremlin, see above.
+- ***The Glass Room*'s filler** comes from the composer. The route included Paris, Geneva and Zurich, where research had found no place, and filled them with nine mood-only stops.
+
+Then a rule that depends on the kind of book: about 4 queries for one or two cities, with a second check when the book names many places; about 8 for three or more cities or a route, with one query per city. A first wording ("up to 4 extra queries for a city that has no sourced place yet") mostly had no effect, because the model plans its queries before it sees any result. The second wording worked: 7 queries for *On the Road*. All 17 books, live, pinned judge, one run:
+
+| All 17 books | About 4 queries (adopted) | 4 to 8, by kind of book |
+|---|---|---|
+| Landmark queries per book | 3.8 | 5.6 |
+| All queries per book | **6.9** | 8.7 |
+| Discovery, in book, names / judged | 94 / 98 of 132 | 97 / 100 of 132 |
+| Route, in book, names / judged | 96 / 98 of 132 | 95 / 98 of 132 |
+| Route, all gold, names / judged | 126 / 133 of 191 | 120 / 134 of 191 |
+| Route filler, judged | 27/265 (10%) | 29/251 (12%) |
+
+The six books were run twice per version. In-book places in the route, name matching, run 1 and run 2:
+
+| Book (in-book gold) | No limit | About 4 | 4 to 8 |
+|---|---|---|---|
+| Norwegian Wood (9) | 9, 8 | 7, 8 | 8, 7 |
+| A Gentleman in Moscow (4) | 4, 4 | 3, 4 | 4, 3 |
+| Mrs Dalloway (15) | 11, 11 | 10, 10 | 11, 10 |
+| On the Road (8) | 2, 1 | 1, 1 | 2, 2 |
+| The Hound of the Baskervilles (6) | 5, 5 | 4, 5 | 4, 4 |
+| The Glass Room (2) | 1, 2 | 1, 2 | 2, 2 |
+| **Sum (44)** | **32, 31** | **26, 30** | **31, 28** |
+
+- **The ranges overlap.** The same version differs by up to 4 places between two runs, so most of the losses were chance. No limit does find slightly more on these six books.
+- ***On the Road* is weak for another reason.** Five of its 8 in-book places (Madison Street and the Loop in Chicago, the French Quarter, Don's Club Tavern, El Chapultepec) were never found in seven runs, with or without a limit. The limit costs it about one place.
+- **Decision: keep about 4.** The wider rule cost 1.8 more queries per book and did not raise the totals in the route.
 
 ### Step 1: searches per book, first five books
 | Researcher | v15, 43 live discoveries (mean) | v16, 5 books |

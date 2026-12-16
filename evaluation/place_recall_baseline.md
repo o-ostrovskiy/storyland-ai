@@ -69,4 +69,4 @@ Per book, judged:
 | The Glass Room | 4 (2) | 50% (1/2) | 50% (1/2) | 50% (2/4) | 15 | 60% | 0 |
 | **All books (pooled)** | | **74%** | **74%** | **70%** | 265 | **10%** | 9 |
 
-Queries per book: 16.9 on v15, 11.8 on step 1 and 6.9 on v16, on the same 17 books. The counts per researcher, the books that lost places and the limits of a single run are in the v16 entry of [`PROMPT_CHANGELOG.md`](PROMPT_CHANGELOG.md).
+Queries per book: 16.9 on v15, 11.8 on step 1 and 6.9 on v16, on the same 17 books. *A Gentleman in Moscow* is undercounted by one: the Kremlin is in its route, but the matcher gave that stop to "Red Square". The counts per researcher, the books that lost places, the wider limit that was tried and not adopted, and the limits of a single run are in the v16 entry of [`PROMPT_CHANGELOG.md`](PROMPT_CHANGELOG.md).

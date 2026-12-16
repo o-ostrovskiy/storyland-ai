@@ -1730,7 +1730,7 @@ Prompt v16 (v15 + four researchers). `book_context_researcher`, `city_researcher
 
 ### Consequences
 - Measured on the 17 books of `place_recall_v1`, one run each (`evaluation/PROMPT_CHANGELOG.md`, v16): 6.9 queries per book, against 11.8 with the landmark step unlimited and 16.9 on v15. Route recall of in-book places by name matching stayed at 96/132. With the judge it was 98/132 against 101/132, a difference one run cannot tell from chance.
-- Discovery lists fewer places: 217 landmarks across the 17 books against 237, and 265 route stops against 299. Large route books such as *On the Road* have the most to lose, because four queries cover many cities.
+- Discovery lists fewer places: 217 landmarks across the 17 books against 237, and 265 route stops against 299. A rule that gave more queries (up to about 8) to stories with three or more cities or a route was tested and not adopted: it cost 1.8 more queries per book and found the same number of in-book places in the route (98/132, judged).
 - The limit is an instruction, not a guarantee: the built-in tool has no query cap, so the model can still run more. Count queries from the search receipts after any change here.
 - The prompts require a search before anything is written. A researcher that skips it leaves its payload unverified (ADR on search receipts), so the change must be judged on skipped searches as well as on the query count.
 - The near-me flow shares `book_context_researcher`, so it searches less too.
