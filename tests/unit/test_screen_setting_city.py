@@ -328,3 +328,55 @@ class TestUnconfirmedStoryStopsStay:
     def test_a_filmed_here_stop_without_its_scene_is_still_dropped(self):
         stop = _stop("The Plaza Hotel", claim="filmed_here", match_type="vibe", source=None)
         assert self._leaves(_city("New York City", "United States", stop), GATSBY_CONTEXT) == []
+
+
+# Prod's research and stops, 2026-12-15 (ai-private#155).
+GATSBY_FILMED_IN_SYDNEY = {
+    "story_locations": ["Long Island, New York, USA", "New York City, New York, USA"],
+    "filming_locations": ["Centennial Park, Sydney, Australia", "Breenhold Gardens, Mount Wilson, Australia"],
+    "is_fictional_world": False,
+}
+PLAZA_SCENE = "The confrontation between Jay Gatsby and Tom Buchanan was filmed in one of the hotel suites."
+
+
+class TestNoSceneWhereNothingWasFilmed:
+    def _stops(self, context, *cities, research="The Plaza Hotel Queensboro Bridge Shibuya Crossing Cafe"):
+        itinerary, _ = extract_itinerary_from_response(None, _accessor(_journey(*cities), research, context))
+        return [(s["name"], s["screen_claim"], s["filming_scene"]) for c in itinerary["cities"] for s in c["stops"]]
+
+    def test_the_prod_gatsby_lines_go_and_the_stops_stay(self):
+        new_york = _city(
+            "New York City",
+            "USA",
+            _stop("The Plaza Hotel", claim="set_here", scene=PLAZA_SCENE),
+            _stop("Queensboro Bridge", claim="set_here", scene="The drive into the city was filmed on this bridge."),
+        )
+        assert self._stops(GATSBY_FILMED_IN_SYDNEY, new_york) == [
+            ("The Plaza Hotel", "set_here", None),
+            ("Queensboro Bridge", "set_here", None),
+        ]
+
+    def test_a_false_line_never_turns_the_stop_into_filmed_here(self):
+        """Neither through a lost source nor through the stop's own reason."""
+        unconfirmed = _stop("The Plaza Hotel", claim="set_here", scene=PLAZA_SCENE)
+        city = _city("New York City", "USA", unconfirmed)
+        assert self._stops(GATSBY_FILMED_IN_SYDNEY, city, research="nothing") == [("The Plaza Hotel", None, None)]
+        described = {**_stop("The Plaza Hotel", claim="set_here"), "reason": "The suite scene was filmed here."}
+        city = _city("New York City", "USA", described)
+        assert self._stops(GATSBY_FILMED_IN_SYDNEY, city) == [("The Plaza Hotel", "set_here", None)]
+
+    def test_a_place_both_set_and_shot_keeps_its_scene(self):
+        amelie = {"story_locations": ["Paris, France"], "filming_locations": ["Café des Deux Moulins, Paris, France"]}
+        cafe = _stop("Cafe", claim="set_here", scene="Amélie works here")
+        assert self._stops(amelie, _city("Paris", "France", cafe)) == [("Cafe", "set_here", "Amélie works here")]
+
+    def test_a_district_is_matched_through_the_address(self):
+        tokyo = {"story_locations": ["Tokyo, Japan"], "filming_locations": ["Park Hyatt, Tokyo, Japan"]}
+        crossing = {**_stop("Shibuya Crossing", claim="set_here", scene="The walk"), "address": "Shibuya, Tokyo, Japan"}
+        assert self._stops(tokyo, _city("Shibuya", "Japan", crossing)) == [("Shibuya Crossing", "set_here", "The walk")]
+
+    @pytest.mark.parametrize("filming", [[], ["Centennial Park"], ["United States"], None])
+    def test_research_that_places_no_filming_location_changes_nothing(self, filming):
+        context = {**GATSBY_FILMED_IN_SYDNEY, "filming_locations": filming}
+        plaza = _stop("The Plaza Hotel", claim="set_here", scene="The suite")
+        assert self._stops(context, _city("New York City", "USA", plaza)) == [("The Plaza Hotel", "set_here", "The suite")]
