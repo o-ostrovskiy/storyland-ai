@@ -37,6 +37,7 @@ from core.guardrails.journey_text import (
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
+    clear_scenes_filmed_elsewhere,
     demote_set_here_described_as_filming,
     demote_set_here_in_filming_only_cities,
     demote_set_here_that_lost_grounding,
@@ -1069,6 +1070,13 @@ def extract_itinerary_from_response(
         # Source-less strong set_here stops go first; those that cite evidence the
         # book-path downgrade then rejects follow it (see core/guardrails/screen_claims.py).
         composed_set_here = set_here_stops(itinerary_dict, state_accessor.work_kind)
+        # ai-private#155: "filmed here" lines on a story place while the film was
+        # shot elsewhere. First, because the demotions below read that line.
+        story_only = clear_scenes_filmed_elsewhere(
+            itinerary_dict,
+            state_accessor.work_kind,
+            getattr(state_accessor, "book_context", None),
+        )
         itinerary_dict = downgrade_unsupported_set_here_claims(
             itinerary_dict, state_accessor.work_kind
         )
@@ -1083,7 +1091,7 @@ def extract_itinerary_from_response(
         # QA 2026-12-09 (Notting Hill): a "set here" stop whose own reason
         # says it was used as a filming location is "filmed here".
         itinerary_dict = demote_set_here_described_as_filming(
-            itinerary_dict, state_accessor.work_kind
+            itinerary_dict, state_accessor.work_kind, story_only
         )
         strong_set_here = strong_set_here_stops(itinerary_dict, state_accessor.work_kind)
         itinerary_dict = downgrade_ungrounded_match_types(

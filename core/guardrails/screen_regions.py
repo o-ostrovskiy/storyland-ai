@@ -166,6 +166,30 @@ def city_is_story_location(city: object, evidence: Iterable[str]) -> bool:
     return region_has_evidence(region, evidence)
 
 
+def filmed_elsewhere(city: object, stop: object, filming_locations: Iterable[str]) -> bool:
+    """Whether the research puts every filming location away from this stop (ai-private#155).
+
+    True only when the research places at least one filming location ("Centennial
+    Park, Sydney, Australia") and none of them touches the stop: not its city,
+    and no place in an entry smaller than a country is named by the stop's name
+    or address (a stop filed under "Shibuya" has "Tokyo" in its address). An
+    entry with no town ("Centennial Park") may be anywhere, so a list of only
+    such entries proves nothing.
+    """
+    entries = [e for e in filming_locations if isinstance(e, str) and e.strip()]
+    if not any("," in e for e in entries) or not isinstance(stop, dict):
+        return False
+    if city_is_story_location(city, entries):
+        return False
+    own = [_tokens(stop.get(key)) for key in ("name", "address") if isinstance(stop.get(key), str)]
+    for entry in entries:
+        for part in entry.split(","):
+            place = _tokens(part)
+            if place and resolve_country_name(part.strip()) is None and any(_contains(t, place) for t in own):
+                return False
+    return True
+
+
 def keep_evidenced_screen_regions(
     region_analysis: Optional[dict], work_kind: object, book_context: object
 ) -> Tuple[Optional[dict], int]:
