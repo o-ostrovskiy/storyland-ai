@@ -283,6 +283,8 @@ async def test_a_failed_run_is_not_kept_and_frees_the_job(monkeypatch):
 async def test_a_second_expansion_is_a_question_of_its_own(monkeypatch):
     """The places already in the journey reach the prompt, so they are in the key."""
     desk = FlowDesk(monkeypatch)
+    # The same chip again: only the places already there tell the two runs apart.
+    desk.answers["expansion_formatter"]["suggestions"][0]["action_prompt"] = "Find pubs in Dublin"
     jobs = [(await desk.journey())[0] for _ in range(2)]
     for job in jobs:
         await desk.expand(job)
@@ -297,6 +299,9 @@ async def test_a_second_expansion_is_a_question_of_its_own(monkeypatch):
     assert [s["name"] for s in state[Keys.FINAL_ITINERARY]["cities"][0]["stops"]] == [
         "Sweny's Pharmacy", "Davy Byrne's", "Chester Beatty",
     ]
+    newcomer, calls = await desk.expand((await desk.journey())[0])
+    assert calls == []
+    assert [p["name"] for p in ready(newcomer, ExpansionReady).places] == ["Davy Byrne's"]
 
 
 async def test_chips_from_a_saved_expansion_belong_to_the_job(monkeypatch):
@@ -366,7 +371,7 @@ def test_a_prompt_change_empties_its_own_flow_only(monkeypatch, flow):
     for agent in SIDE_FLOWS[flow].agents:
         edited = dataclasses.replace(real, **{agent: getattr(real, agent) + " One more rule."})
         with monkeypatch.context() as patch:
-            patch.setattr(prompts_module, "load_prompts", lambda: edited)
+            patch.setattr(prompts_module, "load_prompts", lambda edited=edited: edited)
             assert _moved(before) == {flow}, agent
     with monkeypatch.context() as patch:
         edited = dataclasses.replace(real, trip_composer="x", city_researcher="x", place_to_book_researcher="x")
