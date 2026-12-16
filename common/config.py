@@ -227,10 +227,10 @@ def load_config() -> Config:
         - CACHE_ENABLED: master switch for the Discovery result cache;
           a missing var falls back to true (on), never silently off.
           Set "false" to deliberately disable caching. (default: true)
-        - CACHE_TTL_SECONDS: how long a journey (discover + compose) stays
-          cached; a prompt change still empties it through the version hash
+        - CACHE_TTL_SECONDS: how long a journey (discover + compose), an
+          expansion, a local outing or a book recommendation stays cached; a prompt change still empties it through the version hash
           in the key. (default: 2592000 = 30 days, Olga 2026-12-10)
-        - CACHE_MAX_ENTRIES: entry cap per journey cache, oldest evicted
+        - CACHE_MAX_ENTRIES: entry cap per cache store, oldest evicted
           first. (default: 5000)
         - CACHE_BACKEND: "disk" (persistent SQLite on a docker volume, survives
           restart/redeploy) or "memory" (legacy in-process). (default: disk)

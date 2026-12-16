@@ -176,6 +176,9 @@ def build_compose_cache(config):
     TTL, entry budget and fallback, in its own store under ``cache_dir`` so a
     composed envelope never evicts a discovery entry (a fresh discover costs
     about three times a compose, plus ~10 search queries).
+
+    One entry per region since ADR #54. The disk budget is bytes (entries x 32
+    KB) and an envelope is about 4 KB, so it holds several regions per book.
     """
     return _build_own_store(config, "compose")
 
