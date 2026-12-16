@@ -365,6 +365,7 @@ storyland-ai/
 │   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days)
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── research_places.py # Validated discovery output → one entity per place (ADR #52)
+│   ├── shared_runs.py   # Requests for the same book share one discovery run (ADR #53)
 │   └── session_state.py # Typed session-state accessor
 │
 ├── api/                 # FastAPI SSE streaming API
@@ -379,6 +380,7 @@ storyland-ai/
 │   └── session_service.py   # Session management (InMemory/SQLite)
 │
 ├── common/              # Shared utilities
+│   ├── author_key.py    # One key for the spellings of one author's name (ADR #53)
 │   ├── config.py        # Configuration management
 │   ├── logging.py       # Structured logging (structlog)
 │   └── search_grounding.py  # Search receipts (queries/sources) off a model response
@@ -467,7 +469,7 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 | Core workflow | `test_core.py`, `test_discovery_errors.py`, `test_empty_discovery_guard.py`, `test_book_identity.py`, `test_retry_backoff.py` |
 | Film & series | `test_work_kind.py`, `test_screen_prompts.py`, `test_screen_claims.py`, `test_screen_world.py`, `test_screen_no_biography.py`, `test_screen_eval.py` |
 | API layer | `test_api.py`, `test_gateway_auth.py`, `test_ratelimit.py`, `test_request_input_limits.py`, `test_dependencies.py` |
-| Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_research_store.py` |
+| Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_research_store.py`, `test_shared_runs.py` |
 | Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_to_book_eval.py` |
 | Quality & guardrails | `test_llm_scorer.py`, `test_tone_guardrail.py`, `test_recommendation_floor.py`, `test_judge_calibration.py`, `test_spot_check.py` |
 | Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py`, `test_journey_rewrite_eval.py`, `test_eval_research_source.py` |

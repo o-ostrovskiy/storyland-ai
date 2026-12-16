@@ -28,10 +28,12 @@ plus a GuardSpec describing its error-cleanup policy.
 """
 
 import asyncio
+import copy
 import hashlib
 import re
 import uuid
 from collections import OrderedDict
+from contextlib import aclosing
 from dataclasses import dataclass
 from typing import AsyncGenerator, List, Optional
 
@@ -50,6 +52,7 @@ from agents.saved_research import ResearchRun
 from agents.work_prompts import screen_prompt_hash
 from agents.book_recommendation_agent import clean_book_recommendations
 from agents.composer_truncation import COMPOSER_ATTEMPTS, find_composer_truncation
+from agents.prompts import preferences_block
 from agents.orchestrator import (
     create_book_recommendation_workflow,
     create_book_to_place_discovery_workflow,
@@ -58,6 +61,7 @@ from agents.orchestrator import (
     create_local_atmosphere_workflow,
 )
 from google.adk.tools import google_search
+from common.author_key import author_key
 from common.config import COMPOSER_MAX_OUTPUT_TOKENS
 from common.logging import get_logger
 from models.book import BookMetadata
@@ -125,6 +129,7 @@ from .run_harness import (
     run_guarded,
 )
 from .session_state import SessionStateAccessor, SessionStateKeys
+from .shared_runs import Seat, SharedRuns
 from .types import ExecutorConfig
 
 logger = get_logger("storyland.core.executor")
@@ -379,6 +384,9 @@ class WorkflowExecutor:
         # Researchers' saved findings and places (ADR #52); None when off. Its
         # keys follow the research, not the namespaces above.
         self._research_store = build_research_store(config)
+        # Discoveries in progress, so requests for one book share one run
+        # (ADR #53). In-process for the same reason as the locks below.
+        self._shared_runs = SharedRuns()
         # Per-session locks serializing the check-then-set concurrency guards
         # in expand()/recommend_books() (MYS-401): without this, two
         # overlapping requests for the same job_id can both read their
@@ -733,9 +741,13 @@ class WorkflowExecutor:
         leaves the key byte-identical to the pre-vibe format.
         """
         norm_title = (book_title or "").strip().lower()
-        norm_author = (author or "").strip().lower()
-        # Stable hash of preferences regardless of key ordering.
-        pref_items = sorted((preferences or {}).items(), key=lambda kv: str(kv[0]))
+        norm_author = author_key(author)
+        # Preferences count only when they reach a prompt. They are parked
+        # (agents.prompts.preferences_block), so a pace sent by the MCP
+        # plan_trip tool must not search the same book again (ADR #53). When
+        # they come back, they split the key again by themselves.
+        sent = preferences if preferences_block(preferences) else None
+        pref_items = sorted((sent or {}).items(), key=lambda kv: str(kv[0]))
         pref_sig = hashlib.sha1(
             repr(pref_items).encode("utf-8")
         ).hexdigest()
@@ -848,33 +860,80 @@ class WorkflowExecutor:
 
         yield JobStarted(job_id=job_id)
 
-        # Cache fast-path: an identical book/author/preferences request reuses
-        # the previously computed (already validated) regions and makes ZERO
-        # Gemini calls. Only non-empty region sets are ever cached, so a hit
-        # cannot introduce a new fabrication; staleness is bounded by the TTL.
+        # One run per book at a time (ADR #53). Joined BEFORE the cache is read:
+        # a run caches its result before it closes, so whoever leads next
+        # finds it there. Off with the cache, so an eval that repeats a book
+        # still gets separate runs.
         cache_key = self._versioned_key(discovery_key)
-        cached_region_analysis = (
-            await self._discovery_cache.get(cache_key)
-            if self._cache_enabled
-            else None
-        )
-        if cached_region_analysis and _screen_places_unverified(
-            _work_kind(work), cached_region_analysis.get("unverified_discovery")
-        ):
+        seat = self._shared_runs.join(cache_key) if self._cache_enabled else None
+        try:
+            # aclosing: a reader who leaves must free the seat now, not when
+            # the abandoned generator is garbage-collected.
+            async with aclosing(
+                self._discover_in_seat(
+                    seat, cache_key, job_id, user_id, book_title, author, vibe, taste_context, work
+                )
+            ) as events:
+                async for ev in events:
+                    if seat is not None and isinstance(ev, WorkflowError):
+                        # Let a waiting reader start before this one reads its error.
+                        seat.leave()
+                    yield ev
+        finally:
+            if seat is not None:
+                seat.leave()
+
+    async def _read_discovery_cache(
+        self, cache_key: str, job_id: str, work: Optional[WorkRef]
+    ) -> Optional[dict]:
+        """The cached bundle this request may be answered with, or None.
+
+        Only non-empty, validated region sets are ever cached, so a hit makes
+        zero Gemini calls and cannot introduce a new fabrication; staleness is
+        bounded by the TTL.
+        """
+        cached = await self._discovery_cache.get(cache_key) if self._cache_enabled else None
+        if not cached:
+            return None
+        if _screen_places_unverified(_work_kind(work), cached.get("unverified_discovery")):
             logger.info("discovery_cache_skipped", job_id=job_id[:8], reason="screen_places_unverified")
-            cached_region_analysis = None
-        if cached_region_analysis:
-            logger.info("discovery_cache_hit", job_id=job_id[:8])
-            async for ev in self._emit_cached_discovery(
+            return None
+        logger.info("discovery_cache_hit", job_id=job_id[:8])
+        return cached
+
+    async def _discover_in_seat(
+        self,
+        seat: Optional[Seat],
+        cache_key: str,
+        job_id: str,
+        user_id: str,
+        book_title: str,
+        author: str,
+        vibe: Optional[str],
+        taste_context: Optional[dict],
+        work: Optional[WorkRef],
+    ) -> AsyncGenerator[DomainEvent, None]:
+        """discover() after its session exists: the cache, another request's
+        run, or a run of its own. ``seat`` is None when runs are not shared."""
+
+        def replay(bundle: dict) -> AsyncGenerator[DomainEvent, None]:
+            return self._emit_cached_discovery(
                 job_id=job_id,
                 user_id=user_id,
                 book_title=book_title,
                 author=author,
-                cached=cached_region_analysis,
+                cached=bundle,
                 work=work,
-            ):
-                yield ev
-            return
+            )
+
+        if seat is None or seat.leads:
+            cached = await self._read_discovery_cache(cache_key, job_id, work)
+            if cached:
+                if seat is not None:
+                    seat.publish(cached)
+                async for ev in replay(cached):
+                    yield ev
+                return
 
         async def body() -> AsyncGenerator[DomainEvent, None]:
             # Confirm book metadata from provided title/author (no API lookup needed)
@@ -909,6 +968,32 @@ class WorkflowExecutor:
             yield ProgressEvent(
                 phase=Phase.DISCOVERY, step="Starting location discovery"
             )
+
+            # Another request is researching this book: show its steps here
+            # and take its result. If it ends without one, join again: the
+            # first reader back leads, the others follow that run.
+            steps_shown = set()
+            while seat is not None and not seat.leads:
+                logger.info("discovery_run_joined", job_id=job_id[:8])
+                async for ev in seat.follow():
+                    if ev.detail not in steps_shown:
+                        steps_shown.add(ev.detail)
+                        yield ev
+                bundle = seat.result
+                if bundle is None:
+                    seat.join()
+                    if not seat.leads:
+                        continue
+                    logger.info("discovery_run_taken_over", job_id=job_id[:8])
+                    bundle = await self._read_discovery_cache(cache_key, job_id, work)
+                    if bundle is None:
+                        break
+                    seat.publish(bundle)
+                # A copy: the readers' sessions must not share one object.
+                async for ev in replay(copy.deepcopy(bundle)):
+                    if not isinstance(ev, MetadataReady):  # this reader has it already
+                        yield ev
+                return
 
             langfuse_plugin = self._create_langfuse_plugin(_work_kind(work))
             prompt = build_discovery_prompt(
@@ -961,7 +1046,10 @@ class WorkflowExecutor:
                 capture=capture,
                 capture_authors=DISCOVERY_RESEARCHER_AUTHORS,
             ):
-                yield ev
+                if seat is not None:
+                    seat.step(ev)
+                if ev.detail not in steps_shown:
+                    yield ev
 
             session = await self._session_service.get_session(
                 app_name=APP_NAME, user_id=user_id, session_id=job_id
@@ -1162,20 +1250,26 @@ class WorkflowExecutor:
                 and regions
                 and not _screen_places_unverified(_work_kind(work), unverified)
             ):
+                bundle = {
+                    "region_analysis": region_analysis,
+                    "book_context": run_state.book_context,
+                    "city_discovery": run_state.city_discovery,
+                    "landmark_discovery": run_state.landmark_discovery,
+                    "author_sites": run_state.author_sites,
+                    # Which of the above are model memory rather than
+                    # research (MYS-816). Cached WITH the payloads so a
+                    # hit labels stops exactly as the fresh run did.
+                    "unverified_discovery": unverified,
+                }
                 await self._discovery_cache.set(
                     cache_key,
-                    {
-                        "region_analysis": region_analysis,
-                        "book_context": run_state.book_context,
-                        "city_discovery": run_state.city_discovery,
-                        "landmark_discovery": run_state.landmark_discovery,
-                        "author_sites": run_state.author_sites,
-                        # Which of the above are model memory rather than
-                        # research (MYS-816). Cached WITH the payloads so a
-                        # hit labels stops exactly as the fresh run did.
-                        "unverified_discovery": unverified,
-                    },
+                    bundle,
                 )
+                if seat is not None:
+                    seat.publish(bundle)
+            elif seat is not None:
+                # Not good enough to cache, so not good enough to share.
+                seat.leave()
 
             yield RegionsReady(
                 job_id=job_id,
@@ -1480,7 +1574,7 @@ class WorkflowExecutor:
         selection of exactly ``regions[0]`` (what Home composes,
         ``regionToComposeFirst``). That bounds the store to one compose entry
         per discovery entry. Keyed on the discover key (title, author,
-        preferences, vibe, taste, kind), the region's place_key, and a digest of
+        vibe, taste, kind), the region's place_key, and a digest of
         the exact composer prompt: if the discovery entry was evicted and
         recomputed with different grounding or regions, the digest changes, so
         an envelope is only ever replayed for the very input it answered.

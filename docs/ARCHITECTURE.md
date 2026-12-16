@@ -867,6 +867,7 @@ Cache Discovery results in a **persistent, SQLite-backed `diskcache`** store tha
 - `core/cache_version.py` — `compute_cache_version()` hashes the model name plus the **source of the prompt/schema modules** (`_PROMPT_MODULES`, which includes `models.discovery`, `models.place_key`, `core.regions`). A model/prompt/schema change mints a new namespace; stale entries can never be served after a deploy that changed what a cached result means. **Prompt data (MYS-462):** the prompt JSON is data, not source, so `inspect.getsource()` can't see it; the fingerprint therefore also mixes in `agents.prompts.prompt_content_hash()` — a hash of the *active* `vN.json` file's content. A `CURRENT_PROMPT_VERSION` bump and an in-place JSON edit both flush the cache; editing an inactive version (e.g. `v1.json`) does not.
 
 - Below this cache, ADR #52 keeps the researchers' answers under keys that a writing-prompt change does not move, so a flush here no longer means a new search.
+- ADR #53: requests that arrive while a book is being researched share that run, and the key ignores author spellings and preferences that reach no prompt.
 
 ### Rationale
 Discovery is the expensive phase (parallel LLM fan-out + search). Same book → same regions, so recomputing per request wastes tokens and seconds. An earlier `ENABLE_RESULT_CACHE` feature flag was removed — caching is core behavior, not an experiment. Content-fingerprinting removed the post-deploy "cache warmup / manual flush" ritual.
@@ -1455,7 +1456,7 @@ Only `discover()` was cached. On mystoryland.ai on 2026-11-22, a first search fo
 
 ### Decision
 - `compose()` now caches the reader's **first** compose of a discovered book: a selection of exactly `regions[0]`, which is what Home composes (`regionToComposeFirst` in the web app). Any other selection composes fresh and is not stored. This keeps the store at no more than one compose entry per discovery entry.
-- **Key:** `dv:<compose_version>:compose:v1:<discover key>|region=<place_key>|in=<prompt digest>`. The discover key is the one `discover()` used (title, author, preferences, vibe, taste and kind, but no user id). `compose()` receives only the session, so `discover()` now writes that key into session state as `discovery_cache_key`. The region falls back to `id=<region_id>` when it has no `place_key`. The prompt digest is a sha1 of the exact composer prompt. It protects one case: the discovery entry is evicted or expires, and a fresh discover finds other grounding or other regions. The prompt then changes, so an old envelope is never replayed for a new input.
+- **Key:** `dv:<compose_version>:compose:v1:<discover key>|region=<place_key>|in=<prompt digest>`. The discover key is the one `discover()` used (title, author, vibe, taste and kind, but no user id; preferences only when they reach a prompt, ADR #53). `compose()` receives only the session, so `discover()` now writes that key into session state as `discovery_cache_key`. The region falls back to `id=<region_id>` when it has no `place_key`. The prompt digest is a sha1 of the exact composer prompt. It protects one case: the discovery entry is evicted or expires, and a fresh discover finds other grounding or other regions. The prompt then changes, so an old envelope is never replayed for a new input.
 - **Value:** the composer's **raw envelope**, as ADK's `output_key` writes it into `composer_envelope`, not the finished itinerary. On a hit, `compose()` writes that envelope into the session and runs the same `extract_itinerary_from_response()` that a fresh run uses, against the new session's own grounding. So every guard that runs after the model (match-type downgrades, set-here checks, city regrouping, explanation sanitizing) also runs on every hit. A guard fix therefore applies to hits on the next request, with no cache flush.
 - **A hit leaves the session exactly as a fresh compose leaves it.** A fresh compose writes `job_failed=False` and `selected_regions`, then `composer_envelope` (through `output_key`), then `final_itinerary`, `last_suggestions`, `book_recommendation_chip` and `book_recommendation_chip_id` (through `_persist_suggestions`). A hit takes the same first step and the same last steps. The suggestion chip ids and the book-recommendation chip id are minted fresh on every call. Two readers therefore never share an id, and `expand()` resolves a hit's chips exactly as it resolves a fresh run's chips. The only difference is the ADK event history: a hit has no `trip_composer` events. Nothing reads those events, because each graph invocation sees only its own history (ADR #24) and `expand()` builds its prompt from state. `tests/unit/test_compose_cache.py` compares the two sessions key by key.
 - **What is stored:** only an envelope that validates on its own and extracts into a journey with at least one city. An empty journey is a degraded answer, and storing it would serve it to every reader of that book for the whole TTL. An itinerary rescued by the text fallback is not stored either, because its envelope would extract to nothing on replay.
@@ -1742,7 +1743,7 @@ The Discovery cache (ADR #15) keys on the whole active prompt file, so any versi
 | Field | Meaning |
 |---|---|
 | `id`, `finding_key` | Row id, and the saved answer it came from |
-| `work_id`, `work_kind`, `work_title`, `work_creator` | The work; `work_id` is a hash of kind, title and creator, ignoring case |
+| `work_id`, `work_kind`, `work_title`, `work_creator` | The work; `work_id` is a hash of kind, title and creator, ignoring case and the author spellings of ADR #53 |
 | `name`, `kind` | `city`, `landmark`, `author_site`, or `location` (a film's filming or story place as one search string) |
 | `role` | `in_book`, `model`, `experience`, `scenic_stop`, `route_point`, `mood_only`, `setting`, `author_site`, `filming_location`, `story_location`; `in_work` and `related_to_setting` for a film's landmarks |
 | `label` | The formatter's own word (`museum`, `birthplace`, `in_book`) |
@@ -1759,6 +1760,40 @@ Two rows can name one real place: two researchers found it, or two works share i
 - Source links are Google redirect URLs, which can stop working; the title is usually the site's domain.
 - The file only grows, by tens of kilobytes per work.
 - A run stopped by a timeout or an error saves nothing, although its searches were made.
+
+## 53. Requests for the Same Book Share One Run (2026-12-15)
+
+### Context
+Finished discoveries are cached (ADR #15), but some books were still searched several times within minutes. Production traces showed why for two books. *Rebecca* ran three times in two minutes, and *The Notebook* ran twice in 44 seconds. Each run had finished and answered its reader before the next one began. Nothing timed out and nothing was cancelled. The later requests missed the cache because their key differed:
+
+- **A travel pace.** The MCP tool `plan_trip` sends `preferred_pace`. Preferences have reached no prompt since 2026-12-08, but they were still part of the Discovery key, so `plan_trip` searched a book that `search_book_places` had just searched.
+- **The author's spelling.** The third *Rebecca* request said "Dame Daphne Du Maurier" instead of "Daphne du Maurier".
+
+Two requests that arrive at the same moment had the same cost, because the second one finds no cached result yet. No such pair was found in the traces from 2026-12-10 to 2026-12-15, but nothing in the code prevented it.
+
+### Decision
+**The key ignores preferences that reach no prompt.** `_discovery_cache_key` counts them only when `preferences_block` renders something. If preferences come back, they split the key again without a code change here. The session still stores them.
+
+**One author has one key.** `common/author_key.py` drops case, accents, punctuation, extra spaces and a leading "Dame" or "Sir". The fold is the same as `journey_key` in storyland-services. The Discovery key, the research keys and `work_id` (ADR #52) all use it. It only builds keys: the reader and the researchers get the name as typed. Initials, "fils", "Jr.", "Lord" and "Dr." are never dropped, and the title rule is unchanged (case and outer spaces).
+
+**A request for a book that is being researched waits for that run.** `core/shared_runs.py` holds the runs in progress, by Discovery key. The first request leads. The others keep their own job and session, show the leader's progress steps, and receive its result through the same replay as a cache hit.
+
+| What happens | Result |
+|---|---|
+| The leader finishes | Every waiting request gets the result |
+| The leader fails, times out or is cancelled, or its book is rejected | The first waiting request to come back leads a new run, and the others wait for that one |
+| The result may not be cached (a film whose landmark search did not run) | It is not shared either; a waiting request runs its own |
+| A waiting request is cancelled | Nothing changes for the others |
+| A waiting request reaches `WORKFLOW_TIMEOUT` | It ends with the usual timeout error, and the run goes on |
+
+A request joins before it reads the cache, and a run writes the cache before it closes. A request therefore cannot miss both. The table holds runs in progress only, so it cannot grow. With `CACHE_ENABLED=false` nothing is shared, because an eval that repeats a book needs separate runs.
+
+### Trade-offs
+- The runs are in memory, which is enough for one uvicorn worker. Several workers would need a shared lock, as the per-session locks already note.
+- The timeout counts from a request's own start. A request that waited 60 seconds and then takes over has 60 seconds less.
+- When every run fails, the waiting requests try one after another, so the last one waits longest.
+- A cancelled run still saves none of its searches. It did not cause the repeats above. In the seven days to 2026-12-15, readers left 14 discoveries before the result: 12 within 4 seconds, the other two after 7.5 and 17 seconds. No discovery timed out.
+- Entries whose author has an accent or punctuation ("J.R.R. Tolkien"), or that were stored with preferences, get a new key and are searched once more.
 
 ## Summary: Key Architectural Patterns
 
@@ -1802,6 +1837,7 @@ Two rows can name one real place: two researchers found it, or two works share i
 | **Compose cache (ADR #40)** | A reader who opens a book the site offers gets the first journey without a composer call; every guard still runs on the replayed envelope | The same journey for every reader of that book for the TTL; one more on-disk store |
 | **Reading highlights (ADR #41)** | Bolded names are exact and cost nothing; the model adds one checked fact per field | Bolds only names discovery returned; a first name shared with a common word can over-bold |
 | **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; the file only grows |
+| **Shared runs (ADR #53)** | Simultaneous requests for one book cost one run, and a waiting request takes over when that run fails | In memory, so it covers one worker only |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
 
