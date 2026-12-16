@@ -1641,6 +1641,11 @@ Olga, 2026-12-15: unconfirmed places are shown in the results too, with less cer
 
 A journey can now have no `screen_claim` at all. The site must not read it as a book's; `is_fictional_world` is present on film and series journeys only (ADR #31) and tells them apart.
 
+### Update (2026-12-15, ai-private#155): no filming line where nothing was filmed
+*The Great Gatsby* (2013) was shot in Sydney, and prod said that scenes "were filmed" at the Plaza Hotel and on the Queensboro Bridge: the composer had filled `filming_scene` on two `set_here` stops. `clear_scenes_filmed_elsewhere` now clears that field when the research places the filming locations and none of them touches the stop's city, name or address (`screen_regions.filmed_elsewhere`). The stop keeps `set_here`. It runs before the demotions, which read `filming_scene` and the stop's own filming words as evidence for "Filmed here". With the field empty, `FILMED_CLAIM` (ai-private#143) also covers the stop's reason, hook and tip. The checks run again on a cached composition, so cached journeys are corrected too.
+
+**Edges.** The check is as good as the research: if it lists the story's city as a filming location, the line stays. Research with no placed filming location changes nothing. A true line is lost when the research missed that town; the stop itself stays.
+
 ## 47. Place Discovery Asks for Every Scene-Backed Place, Not 3–5; Mood-Only Places Are Gated (2026-12-07)
 
 ### Context
