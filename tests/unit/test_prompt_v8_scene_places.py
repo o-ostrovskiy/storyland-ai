@@ -28,8 +28,12 @@ def test_v8_landmark_agents_are_still_current():
     # v9 (ai-private#108) and v10 (ai#343) changed only the itinerary writers, so
     # the current landmark agents are v8's (pinned in test_prompt_v9_composer_keeps_book_places).
     # v12 (2026-12-09) swaps only the appended clarity block on the formatter.
-    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15")
-    assert load_prompts().landmark_researcher == load_prompts("v8").landmark_researcher
+    # v16 (2026-12-15) replaces only the researcher's search rules: the task before
+    # them and everything from the labels on are still v8's.
+    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16")
+    now, v8 = load_prompts().landmark_researcher, load_prompts("v8").landmark_researcher
+    assert now.split("Based on the book")[0] == v8.split("Based on the book")[0]
+    assert now.split("LABEL each place:")[1] == v8.split("LABEL each place:")[1]
     assert load_prompts().landmark_formatter == _current_block(load_prompts("v8").landmark_formatter)
 
 

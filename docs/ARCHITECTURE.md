@@ -1721,6 +1721,24 @@ Prompt v13 changes only `book_recommendation_formatter`: one concrete tie per re
 - "Source book" becomes the bare title, without italics: the reason is plain text.
 - Whether a reason has a real tie and true facts is checked only by the eval's judge, not in code.
 
+## 51. Book Context, Cities and Author Each Search Once; Landmarks About Four Times (2026-12-15)
+
+### Context
+A book's discovery ran 13.5 `google_search` queries on average (43 live discoveries, 2026-12-11 to 12-15, films included): 3.8 in the book-context researcher, 2.6 in the city researcher, 6.0 in the landmark researcher and 2.9 in the author researcher. Search is billed per query on Gemini 3 models. The prompts asked for this: each listed several queries to try, one per fact. Themes, characters and period were separate searches, and so were the author's birthplace, house, museum and memorials, although one results page usually covers them.
+
+### Decision
+Prompt v16 (v15 + four researchers). `book_context_researcher`, `city_researcher` and `author_researcher` each run one combined query, and a second one only when the first finds nothing about the work. Films and series keep their own researchers (`screen_v5.json`).
+
+`landmark_researcher` runs about four queries, each with a different purpose: real places in the book, a walking tour or route, the book's original language when it was not written in English, and one combined check of named places and real-life models. ADR #47 told it to keep searching while new places turned up. With the other three researchers cut, that step made three quarters of all queries (8.8 of 11.8 per book). In 238 real landmark queries, about 10% were near-copies of each other, and many only looked up the address of a place already found. The prompt now rules out one query per place, rephrased queries and address-only queries. The limit is on searches, not on places: the researcher still lists every sourced place, with the labels and fields of ADR #47.
+
+### Consequences
+- Measured on the 17 books of `place_recall_v1`, one run each (`evaluation/PROMPT_CHANGELOG.md`, v16): 6.9 queries per book, against 11.8 with the landmark step unlimited and 16.9 on v15. Route recall of in-book places by name matching stayed at 96/132. With the judge it was 98/132 against 101/132, a difference one run cannot tell from chance.
+- Discovery lists fewer places: 217 landmarks across the 17 books against 237, and 265 route stops against 299. A rule that gave more queries (up to about 8) to stories with three or more cities or a route was tested and not adopted: it cost 1.8 more queries per book and found the same number of in-book places in the route (98/132, judged).
+- The limit is an instruction, not a guarantee: the built-in tool has no query cap, so the model can still run more. Count queries from the search receipts after any change here.
+- The prompts require a search before anything is written. A researcher that skips it leaves its payload unverified (ADR on search receipts), so the change must be judged on skipped searches as well as on the query count.
+- The near-me flow shares `book_context_researcher`, so it searches less too.
+
+---
 ## 52. Research Is Stored Apart From the Writing Prompts, and Each Place Is Its Own Row (2026-12-15)
 
 ### Context

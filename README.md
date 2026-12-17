@@ -347,7 +347,8 @@ storyland-ai/
 │       ├── v12.json              # + shared clarity block, no markdown
 │       ├── v13.json              # + plainer book recommendations
 │       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
-│       ├── v15.json              # Current prompts (CURRENT_PROMPT_VERSION): v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
+│       ├── v15.json              # v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
+│       ├── v16.json              # Current prompts (CURRENT_PROMPT_VERSION): v15 + one search each for book context, cities and author, about 4 for landmarks
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
 │       ├── journey_rewrite_v1.json  # The journey text rewrite prompt (core/journey_rewrite.py)
 │       ├── screen_v1.json        # Film and series overlay, kept for history

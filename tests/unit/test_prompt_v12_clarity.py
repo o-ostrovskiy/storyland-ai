@@ -26,9 +26,9 @@ from core.reading_highlights import (
 )
 
 
-def test_current_is_v15_which_keeps_the_v12_block():
-    # v15 renders exactly what v14 does (test_prompt_renders_unchanged.py).
-    assert CURRENT_PROMPT_VERSION == "v15"
+def test_current_is_v16_which_keeps_the_v12_block():
+    # v16 changes only four researchers, which write no reader-facing text.
+    assert CURRENT_PROMPT_VERSION == "v16"
 
 
 def test_v12_json_is_v11_plus_the_composer_lines_only():

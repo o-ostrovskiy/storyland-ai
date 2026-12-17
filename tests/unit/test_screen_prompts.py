@@ -151,7 +151,7 @@ class TestContextAgents:
         )
         assert formatter.output_schema is BookContext
         assert 'BOOK: "Persuasion" by Jane Austen' in researcher.instruction
-        assert "setting location" in researcher.instruction
+        assert "setting time period" in researcher.instruction
 
     @pytest.mark.parametrize("kind", SCREEN)
     def test_screen_uses_screen_research_and_filming_hints(self, kind):
