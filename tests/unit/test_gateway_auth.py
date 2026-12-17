@@ -235,7 +235,7 @@ def boot(monkeypatch):
         monkeypatch.setattr(deps, "configure_logging", lambda **kw: None)
         monkeypatch.setattr(deps, "get_logger", lambda *a, **kw: logger)
         monkeypatch.setattr(
-            deps.ExecutorConfig, "from_config", staticmethod(lambda c: SimpleNamespace())
+            deps.ExecutorConfig, "from_config", staticmethod(lambda c: SimpleNamespace(research_store_enabled=True))
         )
         monkeypatch.setattr(deps, "WorkflowExecutor", lambda cfg: SimpleNamespace())
         monkeypatch.setattr(deps, "SlidingWindowRateLimiter", lambda **kw: SimpleNamespace())

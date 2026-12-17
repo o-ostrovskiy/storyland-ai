@@ -43,6 +43,12 @@ from typing import Any, Dict, List, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from evaluation.tools.judge_prompts import judge_prompt_versions  # noqa: E402
+from evaluation.tools.research_source import (  # noqa: E402
+    add_research_args,
+    case_research,
+    configure_research,
+    outputs_research,
+)
 from evaluation.tools.place_recall_scorers import (  # noqa: E402
     STAGES,
     JudgeFn,
@@ -123,7 +129,7 @@ class GeminiJudge:
 # ---------------------------------------------------------------------------
 
 async def generate_outputs(
-    cases: List[Dict[str, Any]], max_regions: int
+    cases: List[Dict[str, Any]], max_regions: int, reuse_research: bool = False
 ) -> Dict[str, Any]:  # pragma: no cover - live only
     """Run discover + compose for each book; return ``{eval_id: output}``."""
     from common.config import load_config
@@ -136,7 +142,7 @@ async def generate_outputs(
     config = load_config()
     configure_logging(level=config.log_level, enable_adk_debug=config.enable_adk_debug)
     exec_config = ExecutorConfig.from_config(config)
-    exec_config.cache_enabled = False  # a cached answer may be from an older prompt (card #111)
+    configure_research(exec_config, reuse_research)  # a cached answer may be from an older prompt (card #111)
     exec_config.use_database = False
     executor = WorkflowExecutor(exec_config)
 
@@ -144,7 +150,8 @@ async def generate_outputs(
     for case in cases:
         book, author = case["book_title"], case["author"]
         started = time.monotonic()
-        record: Dict[str, Any] = {"book_title": book, "author": author, "itineraries": [], "errors": []}
+        record: Dict[str, Any] = {"book_title": book, "author": author, "itineraries": [], "errors": [],
+                                  "research": None}
         cost = 0.0
         regions_ev = None
         async for ev in executor.discover(book_title=book, author=author, user_id="eval_user"):
@@ -166,6 +173,8 @@ async def generate_outputs(
         state = SessionStateAccessor(session.state)
         record["landmark_discovery"] = state.landmark_discovery
         record["author_sites"] = state.author_sites
+        record["research_source"] = state.research_source
+        record["research"] = case_research(state.research_source)
         record["regions"] = [
             {"region_id": r.get("region_id"), "region_name": r.get("region_name"),
              "cities": [c.get("name") for c in r.get("cities", [])]}
@@ -300,6 +309,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--max-filler-rate", type=float, default=FILLER_RATE_CEILING,
                         help=f"Release ceiling for the route filler rate, judged runs only "
                              f"(default {FILLER_RATE_CEILING})")
+    add_research_args(parser)
     args = parser.parse_args(argv)
 
     from dotenv import load_dotenv
@@ -333,13 +343,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:  # pragma: no cover - live only
         print(f"Generating outputs for {len(cases)} books (prompt {meta['prompt_version']}, "
               f"model {meta['model_under_test']}) …")
-        outputs = asyncio.run(generate_outputs(cases, args.max_regions))
+        outputs = asyncio.run(generate_outputs(cases, args.max_regions, args.reuse_research))
         outputs_path = out_dir / f"place_recall_outputs_{stamp}.json"
         outputs_path.write_text(json.dumps({"_meta": meta, **outputs}, indent=2, ensure_ascii=False, default=str))
         meta["outputs_file"] = str(outputs_path)
         meta["generation_cost_usd"] = round(sum(o.get("generation_cost_usd", 0) for o in outputs.values()), 4)
         print(f"Outputs saved: {outputs_path}")
 
+    meta["research"] = outputs_research(outputs)
     judge = None
     if not args.no_judge:  # pragma: no cover - live only
         api_key = os.getenv("GOOGLE_API_KEY")
@@ -362,7 +373,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     summary = build_summary(results, run_name=f"place_recall_{stamp}", meta=meta)
     results_path = out_dir / f"place_recall_{stamp}.json"
     results_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
-    table = render_table(summary)
+    table = f"Research: {summary['research']}\n\n{render_table(summary)}"
     (out_dir / f"place_recall_{stamp}.md").write_text(table + "\n")
 
     print(table)
@@ -404,8 +415,10 @@ def release_verdict(
         "evaluated": summary.get("evaluated", 0),
         "passed": summary.get("evaluated", 0),  # no per-book pass rule
         "metrics": flat,
+        "research": summary.get("research"),
     }
-    code = exit_with_verdict(gate_summary, min_pass_rate=0.0, results_path=None, metric_floors=floors)
+    code = exit_with_verdict(gate_summary, min_pass_rate=0.0, results_path=None, metric_floors=floors,
+                             needs_live_research=True)
     summary["release_gate"] = gate_summary.get("release_gate")
     if results_path is not None and Path(results_path).exists():
         Path(results_path).write_text(json.dumps(summary, indent=2, ensure_ascii=False))

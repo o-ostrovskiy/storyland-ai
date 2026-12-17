@@ -43,6 +43,10 @@ class SessionStateKeys:
     # Discovery payload keys whose researcher never called google_search on
     # this run (MYS-816). Written by discover(), read by grounding_research_text.
     UNVERIFIED_DISCOVERY = "unverified_discovery"
+    # Researcher name -> "live" | "reused" | "unsearched" for a fresh discovery
+    # (ADR #52). The eval runners read it, so a run on saved research never
+    # reads as a test of research. A Discovery cache hit does not carry it.
+    RESEARCH_SOURCE = "research_source"
     USER_PREFERENCES = "user:preferences"
     USER_LOCATION = "user_location"
     JOB_FAILED = "job_failed"
@@ -185,6 +189,12 @@ class SessionStateAccessor:
         """Discovery payload keys produced without a search (MYS-816)."""
         value = self._state.get(SessionStateKeys.UNVERIFIED_DISCOVERY)
         return value if isinstance(value, list) else []
+
+    @property
+    def research_source(self) -> dict:
+        """How each researcher's findings were obtained (ADR #52); {} if unrecorded."""
+        value = self._state.get(SessionStateKeys.RESEARCH_SOURCE)
+        return value if isinstance(value, dict) else {}
 
     @property
     def discovery_verification_ran(self) -> bool:

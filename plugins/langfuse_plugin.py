@@ -19,7 +19,7 @@ from google.adk.tools.tool_context import ToolContext
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from common.logging import get_logger
-from common.search_grounding import SearchMetadata, extract_search_metadata
+from common.search_grounding import SearchMetadata, extract_search_metadata, is_reused_research
 from agents.prompts import CURRENT_PROMPT_VERSION, prompt_content_hash
 from agents.work_prompts import is_screen_kind, screen_prompt_hash
 from common.request_source import STATE_KEY as REQUEST_SOURCE_STATE_KEY, RequestSource
@@ -476,6 +476,24 @@ class LangfusePlugin(BasePlugin):
         if not self.enabled or not self.client or not generation:
             return None
 
+        if is_reused_research(llm_response):
+            # ADR #52: no model call and no query happened. Zero usage is the
+            # truth here, not the missing-usage fault warned about below, and
+            # an empty query list keeps trace-based search counts honest.
+            try:
+                generation.update(
+                    output=str(llm_response),
+                    usage_details={"input": 0, "output": 0, "total": 0},
+                    cost_details={"total_cost": 0.0},
+                    metadata={"research": "reused", "search": {"queries": [], "sources": []}},
+                )
+                generation.end()
+            except Exception as e:
+                logger.warning("langfuse_model_response_error", error=str(e), error_type=type(e).__name__)
+            self._generations.pop(key, None)
+            self._models.pop(key, None)
+            return None
+
         try:
             usage = self._extract_token_usage(llm_response)
             model_name = self._models.get(key, "")
@@ -610,6 +628,10 @@ class LangfusePlugin(BasePlugin):
         if search is None:
             logger.info("search_grounding_absent", agent=agent_name)
             return None
+        if is_reused_research(llm_response):
+            # Its own event, so counting "captured" still counts live searches.
+            logger.info("search_grounding_reused", agent=agent_name)
+            return search
         logger.info(
             "search_grounding_captured",
             agent=agent_name,

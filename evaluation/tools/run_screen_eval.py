@@ -40,6 +40,12 @@ from typing import Any, Dict, List, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
+from evaluation.tools.research_source import (  # noqa: E402
+    add_research_args,
+    case_research,
+    configure_research,
+    outputs_research,
+)
 from evaluation.tools.screen_scorers import (  # noqa: E402
     BOOK_PAIRING_HONESTY,
     CLAIM_PRECISION,
@@ -81,6 +87,7 @@ def score_outputs(cases: List[Dict[str, Any]], outputs: Dict[str, Any], run_name
         "dataset_name": DATASET_NAME,
         "run_name": run_name,
         "timestamp": datetime.now().isoformat(),
+        "research": outputs_research(outputs),
         "total": len(case_results),
         "evaluated": len(evaluated),
         "passed": passed,
@@ -105,7 +112,7 @@ def log_to_langfuse(summary: Dict[str, Any], outputs: Dict[str, Any]) -> None:  
         host=config.langfuse_host or "https://cloud.langfuse.com",
     )
     dataset = langfuse.get_dataset(DATASET_NAME)
-    run_metadata = {"dataset_name": DATASET_NAME, "evaluation_type": "screen_claims"}
+    run_metadata = {"dataset_name": DATASET_NAME, "evaluation_type": "screen_claims", "research": summary["research"]}
     for case in summary["case_results"]:
         if "pass" not in case:
             continue
@@ -135,7 +142,7 @@ def log_to_langfuse(summary: Dict[str, Any], outputs: Dict[str, Any]) -> None:  
 
 
 async def generate_outputs(
-    cases: List[Dict[str, Any]], max_regions: int = 2
+    cases: List[Dict[str, Any]], max_regions: int = 2, reuse_research: bool = False
 ) -> Dict[str, Any]:  # pragma: no cover - live only
     """Run screen discovery + compose for each case; return ``{eval_id: output}``."""
     import time
@@ -151,7 +158,7 @@ async def generate_outputs(
     config = load_config()
     configure_logging(level=config.log_level, enable_adk_debug=config.enable_adk_debug)
     exec_config = ExecutorConfig.from_config(config)
-    exec_config.cache_enabled = False  # a cached answer may be from an older prompt
+    configure_research(exec_config, reuse_research)  # a cached answer may be from an older prompt
     exec_config.use_database = False
     executor = WorkflowExecutor(exec_config)
 
@@ -160,7 +167,8 @@ async def generate_outputs(
         started = time.monotonic()
         work = WorkRef(kind=case.get("screen_kind", "film"), title=case["screen_title"],
                        creator=case.get("screen_creator") or "Unknown", year=case.get("screen_year"))
-        record: Dict[str, Any] = {"itinerary": {"cities": []}, "screen_context": None, "errors": []}
+        record: Dict[str, Any] = {"itinerary": {"cities": []}, "screen_context": None, "errors": [],
+                                  "research": None}
         regions_ev = None
         cost = 0.0
         async for ev in executor.discover(book_title=work.title, author=work.creator, work=work,
@@ -175,7 +183,10 @@ async def generate_outputs(
             session = await executor._session_service.get_session(
                 app_name=APP_NAME, user_id="eval_user", session_id=regions_ev.job_id
             )
-            context = SessionStateAccessor(session.state).book_context
+            state = SessionStateAccessor(session.state)
+            record["research_source"] = state.research_source
+            record["research"] = case_research(state.research_source)
+            context = state.book_context
             if hasattr(context, "model_dump"):
                 context = context.model_dump()
             record["screen_context"] = {**(context or {}), "source_work": None}
@@ -218,6 +229,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--evalset", default=EVALSET_FILE)
     parser.add_argument("--output-dir", default="evaluation/results")
     parser.add_argument("--log-langfuse", action="store_true", help="Write the run as a Langfuse experiment")
+    add_research_args(parser)
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args(argv)
 
@@ -228,7 +240,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         from dotenv import load_dotenv
 
         load_dotenv()
-        outputs = asyncio.run(generate_outputs(load_cases(args.evalset), args.max_regions))
+        outputs = asyncio.run(generate_outputs(load_cases(args.evalset), args.max_regions, args.reuse_research))
         gen_path = Path(args.output_dir) / f"screen_outputs_{stamp}.json"
         gen_path.parent.mkdir(parents=True, exist_ok=True)
         gen_path.write_text(json.dumps(outputs, indent=2, ensure_ascii=False, default=str))
@@ -256,9 +268,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                   f"coverage={c.get(PLACE_COVERAGE)} other_work={c.get(NO_OTHER_WORK_PLACES)}")
         else:
             print(f"  [SKIP] {c['item_id']} ({c['reason']})")
-    print(f"Metrics: {json.dumps(summary['metrics'])} | results: {out_path}")
+    print(f"Metrics: {json.dumps(summary['metrics'])} | results: {out_path} | research: {summary['research']}")
     return exit_with_verdict(
         summary, args.min_pass_rate, HARD_METRICS, results_path=out_path, metric_floors=METRIC_FLOORS,
+        needs_live_research=True,
     )
 
 

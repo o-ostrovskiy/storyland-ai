@@ -95,10 +95,14 @@ class TestDiscoveryCacheKey:
         k2 = self._key("Dune", "Herbert", {"mood": "epic", "pace": "slow"})
         assert k1 == k2
 
-    def test_different_preferences_differ(self):
-        k1 = self._key("Dune", "Herbert", {"mood": "epic"})
-        k2 = self._key("Dune", "Herbert", {"mood": "cozy"})
-        assert k1 != k2
+    def test_preferences_split_the_key_only_when_they_reach_a_prompt(self, monkeypatch):
+        # Parked preferences change no prompt, so a pace must not search the
+        # same book again (ADR #53). Once the block says something, they do.
+        epic, cozy = {"mood": "epic"}, {"mood": "cozy"}
+        assert self._key("Dune", "Herbert", epic) == self._key("Dune", "Herbert", None)
+        monkeypatch.setattr("core.executor.preferences_block", lambda p: str(p or ""))
+        assert self._key("Dune", "Herbert", epic) != self._key("Dune", "Herbert", cozy)
+        assert self._key("Dune", "Herbert", epic) != self._key("Dune", "Herbert", None)
 
     def test_versioned_prefix(self):
         # v3 since MYS-816: the bundle gained `unverified_discovery`, and a v2

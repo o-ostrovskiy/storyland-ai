@@ -49,6 +49,7 @@ from evaluation.tools.judge_prompts import (  # noqa: E402
     load_judge,
 )
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
+from evaluation.tools.research_source import LIVE, UNRECORDED  # noqa: E402
 from evaluation.tools.run_place_to_book_eval import _fold, _norm_title  # noqa: E402
 
 DATASET_NAME = "book_recommendation_v1"
@@ -652,10 +653,12 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
         saved_meta = outputs.pop("_meta", None)
         if saved_meta:  # the generating run's identity wins over this process's
             meta.update({k: v for k, v in saved_meta.items() if k in ("prompt_version", "model_under_test")})
+        meta["research"] = (saved_meta or {}).get("research", UNRECORDED)
         meta["outputs_file"] = args.outputs
     else:  # pragma: no cover - live only
         print(f"Running the agent on {len(cases)} cases (prompt {meta['prompt_version']}, "
               f"model {meta['model_under_test']}) …")
+        meta["research"] = LIVE  # this flow never reads the research store
         outputs = asyncio.run(generate_outputs(cases))
         outputs_path = out_dir / f"book_recommendation_outputs_{stamp}.json"
         outputs_path.write_text(json.dumps({"_meta": meta, **outputs}, indent=2, ensure_ascii=False, default=str))

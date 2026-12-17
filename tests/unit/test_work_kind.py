@@ -42,8 +42,9 @@ BOOK_METADATA_SSE_TODAY = (
 BOOK_CACHE_KEY_TODAY = (
     "discover:v3:persuasion|jane austen|97d170e1550eee4afc0af065b78cda302a97674c"
 )
+# The preferences part equals the plain key's since ADR #53: they reach no prompt.
 BOOK_CACHE_KEY_ALL_OPTIONS_TODAY = (
-    "discover:v3:persuasion|jane austen|8f20cb11d691e4059f5983b620cdfbb57f82488a"
+    "discover:v3:persuasion|jane austen|97d170e1550eee4afc0af065b78cda302a97674c"
     "|vibe=cozy|taste=f30200283aad"
 )
 
