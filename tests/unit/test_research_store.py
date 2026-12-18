@@ -335,7 +335,7 @@ async def test_reformatting_replaces_the_places_and_keeps_their_date(monkeypatch
 
 
 def _finding(agent, **fields):
-    return SavedFinding(**{**IDENTITY, "agent": agent, "key": agent, "text": "t", **fields})
+    return SavedFinding(**{**IDENTITY, "agent": agent, "key": agent, "work_id": work_id(BOOK), "text": "t", **fields})
 
 
 def test_sources_come_from_the_row_or_list_item_that_names_the_place():
