@@ -32,6 +32,7 @@ import hashlib
 import importlib
 import inspect
 import uuid
+from dataclasses import dataclass
 
 from common.logging import get_logger
 
@@ -164,4 +165,81 @@ def compute_compose_cache_version(model_name: str, max_output_tokens: int) -> st
     return compute_cache_version(
         f"{model_name or ''}|compose|max_output_tokens={max_output_tokens}",
         prompt_modules=_PROMPT_MODULES + _COMPOSE_MODULES,
+    )
+
+
+@dataclass(frozen=True)
+class _SideFlow:
+    """What shapes one side flow's answer: its code and its own prompt text."""
+
+    modules: tuple[str, ...]
+    agents: tuple[str, ...]
+    messages: tuple[str, ...]
+    blocks: tuple[str, ...] = ()
+
+
+# The flows that start after or beside a journey (ADR #54). Unlike the two
+# namespaces above, these hash only their OWN prompt texts, not the whole
+# version file: a prompt version that does not touch a flow leaves its saved
+# answers alone. Guards that run after the model are absent for the same reason
+# as in _COMPOSE_MODULES: they run again on every hit. A schema module can serve
+# two flows, so an edit to ``models.itinerary`` or ``models.book`` empties both.
+SIDE_FLOWS = {
+    "expand": _SideFlow(
+        modules=("agents.expansion_agent", "models.itinerary"),
+        agents=("expansion_researcher", "expansion_formatter"),
+        messages=("expansion", "expansion_no_existing_places"),
+    ),
+    "local_atmosphere": _SideFlow(
+        modules=(
+            "agents.local_atmosphere_agent",
+            "agents.book_context_agent",
+            "models.itinerary",
+            "models.book",
+        ),
+        agents=(
+            "book_context_researcher",
+            "book_context_formatter",
+            "local_atmosphere_researcher",
+            "local_atmosphere_formatter",
+        ),
+        messages=("local_atmosphere",),
+        blocks=(
+            "book_context_ref_with_author",
+            "book_context_ref",
+            "book_context_search_hint",
+            "book_identity",
+            "same_title_rule",
+        ),
+    ),
+    "recommend_books": _SideFlow(
+        modules=("agents.book_recommendation_agent", "models.book"),
+        agents=("book_recommendation_researcher", "book_recommendation_formatter"),
+        messages=("book_recommendation",),
+    ),
+}
+
+
+def _side_flow_prompt_data(flow: str) -> str:
+    """The prompt texts ``flow`` sends, or ``_UNREADABLE`` (logged)."""
+    spec = SIDE_FLOWS[flow]
+    try:
+        from agents.prompts import load_prompts, prompt_block, prompt_message
+
+        prompts = load_prompts()
+        texts = [getattr(prompts, name) for name in spec.agents]
+        texts += [prompt_message(name) for name in spec.messages]
+        texts += [prompt_block(name) for name in spec.blocks]
+        return "\x00".join(texts)
+    except Exception as exc:  # noqa: BLE001 - versioning must not break boot; logged below
+        logger.warning("cache_version_prompt_unreadable", flow=flow, error_type=type(exc).__name__)
+        return _UNREADABLE
+
+
+def compute_side_flow_cache_version(flow: str, model_name: str) -> str:
+    """The cache namespace of one of :data:`SIDE_FLOWS`."""
+    return compute_cache_version(
+        f"{model_name or ''}|{flow}",
+        prompt_modules=SIDE_FLOWS[flow].modules,
+        prompt_data=_side_flow_prompt_data(flow),
     )

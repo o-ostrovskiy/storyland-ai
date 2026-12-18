@@ -30,6 +30,7 @@ plus a GuardSpec describing its error-cleanup policy.
 import asyncio
 import copy
 import hashlib
+import json
 import re
 import uuid
 from collections import OrderedDict
@@ -64,6 +65,7 @@ from google.adk.tools import google_search
 from common.author_key import author_key
 from common.config import COMPOSER_MAX_OUTPUT_TOKENS
 from common.logging import get_logger
+from common.title_key import title_key
 from models.book import BookMetadata
 from models.work import DEFAULT_WORK_KIND, WorkRef
 from plugins.langfuse_plugin import LangfusePlugin
@@ -110,8 +112,18 @@ from .prompts import (
     build_book_recommendation_prompt,
     NO_EXISTING_PLACES,
 )
-from .cache import TTLCache, build_compose_cache, build_discovery_cache
-from .cache_version import compute_cache_version, compute_compose_cache_version
+from .cache import (
+    TTLCache,
+    build_compose_cache,
+    build_discovery_cache,
+    build_side_flow_cache,
+)
+from .cache_version import (
+    SIDE_FLOWS,
+    compute_cache_version,
+    compute_compose_cache_version,
+    compute_side_flow_cache_version,
+)
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
 from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .research_places import build_places
@@ -256,6 +268,18 @@ class _ComposerOutcome:
     result: Optional[tuple]
 
 
+@dataclass(frozen=True)
+class _ExpansionMerge:
+    """An expansion after its guards, and the journey with its places in it."""
+
+    expansion: dict
+    parent_city: str
+    # What the reader is shown. Places re-filed under another city are not here.
+    places: list
+    # None when the merged journey is not valid (MYS-401).
+    itinerary: Optional[dict]
+
+
 def _work_kind(work: Optional[WorkRef]) -> str:
     """The journey's work kind; no ``work`` means a book (ADR #31)."""
     return work.kind if work is not None else DEFAULT_WORK_KIND
@@ -373,14 +397,21 @@ class WorkflowExecutor:
             config.model_name, research_override, self._research_thinking_level
         )
         self._cache_version = compute_cache_version(research_key)
-        # Compose cache (ADR #40): the reader's FIRST compose of a discovered
-        # book (Home composes regions[0]). Same backend/TTL/budget as the
+        # Compose cache (ADR #40, #54): a journey through any one region of a
+        # discovered book. Same backend/TTL/budget as the
         # Discovery cache, its own store, its own namespace (the Discovery
         # inputs + the composer's modules), so a prompt change flips both.
         self._compose_cache = build_compose_cache(config)
         self._compose_cache_version = compute_compose_cache_version(
             research_key, COMPOSER_MAX_OUTPUT_TOKENS
         )
+        # Expand, local atmosphere and book recommendations (ADR #54): one
+        # store, and a namespace per flow, so a prompt change empties one flow.
+        self._side_flow_cache = build_side_flow_cache(config)
+        self._side_flow_versions = {
+            flow: compute_side_flow_cache_version(flow, config.model_name)
+            for flow in SIDE_FLOWS
+        }
         # Researchers' saved findings and places (ADR #52); None when off. Its
         # keys follow the research, not the namespaces above.
         self._research_store = build_research_store(config)
@@ -740,7 +771,7 @@ class WorkflowExecutor:
         unannotated (or differently-vibed) cached region set; an absent vibe
         leaves the key byte-identical to the pre-vibe format.
         """
-        norm_title = (book_title or "").strip().lower()
+        norm_title = title_key(book_title)
         norm_author = author_key(author)
         # Preferences count only when they reach a prompt. They are parked
         # (agents.prompts.preferences_block), so a pace sent by the MCP
@@ -1346,7 +1377,12 @@ class WorkflowExecutor:
             return
 
         state = SessionStateAccessor(session.state)
-        all_regions = state.regions
+        # The same regions on both paths (ai-private#131). A replayed discovery
+        # holds enriched regions, where a region without an identity says
+        # ``place_key: null``. A fresh one holds what ADK saved, and ADK leaves
+        # a null out. Without this the composer prompt, and so the compose cache
+        # key, differed between the first reader and the second.
+        all_regions = enrich_region_analysis(state.region_analysis).get("regions") or []
 
         rejection = state.book_identity_rejection
         if rejection is not None:
@@ -1416,18 +1452,25 @@ class WorkflowExecutor:
             # Graph-runtime history is scoped per invocation (ADR #24): the
             # composer sees none of the discovery conversation, so its
             # grounded inputs are passed explicitly from session state.
-            prompt = build_composition_prompt(
-                exact_title,
-                exact_author,
-                selected_regions,
-                book_context=state.book_context,
-                city_discovery=state.city_discovery,
-                landmark_discovery=state.landmark_discovery,
-                author_sites=state.author_sites,
-                preferences=state.user_preferences,
-            )
+            def composer_prompt(title: str, author: str) -> str:
+                return build_composition_prompt(
+                    title,
+                    author,
+                    selected_regions,
+                    book_context=state.book_context,
+                    city_discovery=state.city_discovery,
+                    landmark_discovery=state.landmark_discovery,
+                    author_sites=state.author_sites,
+                    preferences=state.user_preferences,
+                )
+
+            prompt = composer_prompt(exact_title, exact_author)
+            # Keyed on the prompt with the title and author in key form, so two
+            # spellings that share a discovery share the journey too.
             compose_key = self._compose_cache_key(
-                state, region_ids, selected_regions, prompt
+                state,
+                selected_regions,
+                composer_prompt(title_key(exact_title), author_key(exact_author)),
             )
             cached_envelope = await self._read_compose_cache(compose_key, job_id)
 
@@ -1564,32 +1607,28 @@ class WorkflowExecutor:
     def _compose_cache_key(
         self,
         state: SessionStateAccessor,
-        region_ids: List[int],
         selected_regions: list,
-        prompt: str,
+        keyed_prompt: str,
     ) -> Optional[str]:
         """The compose cache key, or None when this compose is not cached.
 
-        Cached: only the reader's FIRST compose of a discovered book, i.e. a
-        selection of exactly ``regions[0]`` (what Home composes,
-        ``regionToComposeFirst``). That bounds the store to one compose entry
-        per discovery entry. Keyed on the discover key (title, author,
+        Cached: a journey through any ONE region of a discovered book (ADR #54;
+        before that, only ``regions[0]``). A combination of regions is not: few
+        readers pick the same one. Keyed on the discover key (title, author,
         vibe, taste, kind), the region's place_key, and a digest of
-        the exact composer prompt: if the discovery entry was evicted and
-        recomputed with different grounding or regions, the digest changes, so
-        an envelope is only ever replayed for the very input it answered.
+        ``keyed_prompt``, the composer prompt with title and author in key form:
+        if the discovery entry was evicted and recomputed with different
+        grounding or regions, the digest changes, so an envelope is only ever
+        replayed for the very input it answered.
         """
         if not self._cache_enabled:
             return None
         discovery_key = state.discovery_cache_key
-        regions = state.regions
-        if not discovery_key or not regions or len(selected_regions) != 1:
-            return None
-        if list(region_ids) != [regions[0].get("region_id")]:
+        if not discovery_key or len(selected_regions) != 1:
             return None
         region = selected_regions[0]
         region_ref = region.get("place_key") or f"id={region.get('region_id')}"
-        prompt_sig = hashlib.sha1(prompt.encode("utf-8")).hexdigest()[:16]
+        prompt_sig = hashlib.sha1(keyed_prompt.encode("utf-8")).hexdigest()[:16]
         return (
             f"dv:{self._compose_cache_version}:compose:v1:"
             f"{discovery_key}|region={region_ref}|in={prompt_sig}"
@@ -1756,6 +1795,91 @@ class WorkflowExecutor:
         )
         yield _ComposerOutcome(langfuse_plugin=langfuse_plugin, result=result)
 
+    def _side_flow_key(self, flow: str, *inputs: str) -> Optional[str]:
+        """The cache key of one side flow's answer (ADR #54), None when caching is off.
+
+        ``inputs`` are everything the request adds to that flow's prompts, with
+        title and author in key form. They are hashed, so a reader's location
+        never sits in the cache file as a readable key.
+        """
+        if not self._cache_enabled:
+            return None
+        digest = hashlib.sha256(
+            json.dumps(inputs, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()[:32]
+        return f"dv:{self._side_flow_versions[flow]}:{flow}:v1:{digest}"
+
+    async def _write_state(self, job_id: str, user_id: str, delta: dict):
+        """Append ``delta`` to the job's state and return the fresh session."""
+        where = {"app_name": APP_NAME, "user_id": user_id, "session_id": job_id}
+        session = await self._session_service.get_session(**where)
+        await self._session_service.append_event(
+            session,
+            Event(
+                invocation_id="system",
+                author="system",
+                actions=EventActions(state_delta=delta),
+            ),
+        )
+        return await self._session_service.get_session(**where)
+
+    async def _read_side_flow_answer(
+        self, flow: str, key: Optional[str], job_id: str
+    ) -> Optional[dict]:
+        """A saved answer, or None. A read error is a miss, never a failure.
+
+        ``{"state": {...}, "researcher_text": str}``: what the flow's agents
+        left in session state, before any guard ran. The caller writes
+        ``state`` into its own session and runs the same guards as a fresh run.
+        """
+        if key is None:
+            return None
+        try:
+            saved = await self._side_flow_cache.get(key)
+        except Exception as exc:  # noqa: BLE001 - the cache must never break a flow
+            logger.warning(f"{flow}_cache_unreadable", job_id=job_id[:8], error=str(exc))
+            return None
+        if not isinstance(saved, dict) or not isinstance(saved.get("state"), dict):
+            return None
+        return copy.deepcopy(saved)
+
+    async def _drop_replayed_answer(
+        self, flow: str, saved: dict, job_id: str, user_id: str
+    ) -> None:
+        """A saved answer that today's guards leave empty: clear it from the
+        session, so the fresh run that follows cannot be read as that answer."""
+        logger.warning(f"{flow}_cache_hit_unusable", job_id=job_id[:8])
+        await self._write_state(job_id, user_id, dict.fromkeys(saved["state"]))
+
+    async def _store_side_flow_answer(
+        self,
+        flow: str,
+        key: Optional[str],
+        job_id: str,
+        capture: RunCapture,
+        researcher: str,
+        state: dict,
+    ) -> None:
+        """Save a fresh run's answer, as its agents wrote it.
+
+        The caller has checked that the reader got something. An answer whose
+        ``researcher`` never searched is not saved either: it is model memory,
+        and the next reader deserves a search. A write error is logged, never
+        raised.
+        """
+        if key is None:
+            return
+        if not capture.searched(researcher):
+            logger.info(f"{flow}_cache_not_stored", job_id=job_id[:8], reason="not_searched")
+            return
+        try:
+            await self._side_flow_cache.set(
+                key, {"state": state, "researcher_text": capture.text_for(researcher)}
+            )
+            logger.info(f"{flow}_cache_store", job_id=job_id[:8])
+        except Exception as exc:  # noqa: BLE001 - the cache must never break a flow
+            logger.warning(f"{flow}_cache_write_failed", job_id=job_id[:8], error=str(exc))
+
     async def local_atmosphere(
         self,
         book_title: str,
@@ -1849,47 +1973,87 @@ class WorkflowExecutor:
                 detail=f"within ~{radius_km} km of {location_label}",
             )
 
-            langfuse_plugin = self._create_langfuse_plugin()
-            workflow = create_local_atmosphere_workflow(
-                self._model,
-                book_title=book_title,
-                author=author,
-                location_label=location_label,
-                radius_km=radius_km,
-                preferences=preferences,
+            # lat and lng reach no prompt, so they are not in the key.
+            cache_key = self._side_flow_key(
+                "local_atmosphere",
+                build_local_atmosphere_prompt(
+                    title_key(book_title), author_key(author), location_label, radius_km,
+                    preferences=preferences,
+                ),
+                preferences_block(preferences),
             )
-            runner = self._build_runner(workflow, langfuse_plugin)
+            langfuse_plugin = None
+            result = None
+            saved = await self._read_side_flow_answer("local_atmosphere", cache_key, job_id)
+            if saved is not None:
+                replayed = await self._write_state(job_id, user_id, saved["state"])
+                result = extract_itinerary_from_response(
+                    None, SessionStateAccessor(replayed.state), flow="local_atmosphere"
+                )
+                if result is not None and result[0].get("cities"):
+                    logger.info("local_atmosphere_cache_hit", job_id=job_id[:8])
+                else:
+                    result = None
+                    await self._drop_replayed_answer("local_atmosphere", saved, job_id, user_id)
 
-            prompt = build_local_atmosphere_prompt(
-                book_title, author, location_label, radius_km,
-                preferences=preferences,
-            )
-            message = types.Content(
-                role="user", parts=[types.Part(text=prompt)]
-            )
+            if result is None:
+                langfuse_plugin = self._create_langfuse_plugin()
+                workflow = create_local_atmosphere_workflow(
+                    self._model,
+                    book_title=book_title,
+                    author=author,
+                    location_label=location_label,
+                    radius_km=radius_km,
+                    preferences=preferences,
+                )
+                runner = self._build_runner(workflow, langfuse_plugin)
 
-            capture = RunCapture()
-            async for ev in pump_events(
-                runner,
-                user_id=user_id,
-                session_id=job_id,
-                message=message,
-                phase=Phase.COMPOSITION,
-                agent_steps=LOCAL_ATMOSPHERE_AGENT_STEPS,
-                capture=capture,
-                track_final_response=True,
-            ):
-                yield ev
+                prompt = build_local_atmosphere_prompt(
+                    book_title, author, location_label, radius_km,
+                    preferences=preferences,
+                )
+                message = types.Content(
+                    role="user", parts=[types.Part(text=prompt)]
+                )
 
-            refreshed = await self._session_service.get_session(
-                app_name=APP_NAME, user_id=user_id, session_id=job_id
-            )
-            active_session = refreshed if refreshed is not None else session
+                capture = RunCapture()
+                async for ev in pump_events(
+                    runner,
+                    user_id=user_id,
+                    session_id=job_id,
+                    message=message,
+                    phase=Phase.COMPOSITION,
+                    agent_steps=LOCAL_ATMOSPHERE_AGENT_STEPS,
+                    capture=capture,
+                    capture_authors=("local_atmosphere_researcher",),
+                    track_final_response=True,
+                ):
+                    yield ev
 
-            run_state = SessionStateAccessor(active_session.state)
-            result = extract_itinerary_from_response(
-                capture.final_response, run_state, flow="local_atmosphere"
-            )
+                refreshed = await self._session_service.get_session(
+                    app_name=APP_NAME, user_id=user_id, session_id=job_id
+                )
+                active_session = refreshed if refreshed is not None else session
+
+                run_state = SessionStateAccessor(active_session.state)
+                result = extract_itinerary_from_response(
+                    capture.final_response, run_state, flow="local_atmosphere"
+                )
+                # Like compose: only an envelope that validates on its own, and
+                # only one that gave the reader a place to go.
+                if (
+                    result is not None
+                    and result[0].get("cities")
+                    and validate_composer_envelope(run_state.composer_envelope) is not None
+                ):
+                    answer = {SessionStateKeys.COMPOSER_ENVELOPE: run_state.composer_envelope}
+                    if run_state.book_context:
+                        # recommend_books() reads its themes from here.
+                        answer[SessionStateKeys.BOOK_CONTEXT] = run_state.book_context
+                    await self._store_side_flow_answer(
+                        "local_atmosphere", cache_key, job_id, capture,
+                        "local_atmosphere_researcher", answer,
+                    )
 
             if result is None:
                 await self._mark_session_failed(job_id, user_id)
@@ -1919,7 +2083,11 @@ class WorkflowExecutor:
                 book_recommendation_chip=book_recommendation_chip,
             )
 
-            token_usage = await collect_token_usage(langfuse_plugin)
+            token_usage = (
+                await collect_token_usage(langfuse_plugin)
+                if langfuse_plugin is not None
+                else None
+            )
             yield WorkflowComplete(job_id=job_id, token_usage=token_usage)
 
         spec = GuardSpec(
@@ -2061,6 +2229,95 @@ class WorkflowExecutor:
         except Exception:
             logger.warning("persist_suggestions_error", job_id=job_id)
         return clamped
+
+    @staticmethod
+    def _merge_expansion(
+        run_state: SessionStateAccessor,
+        itinerary: dict,
+        existing_names: list[str],
+        parent_city: str,
+    ) -> Optional[_ExpansionMerge]:
+        """Guard the expansion in ``run_state`` and merge it into ``itinerary``.
+
+        Runs on a fresh answer and on a saved one (ADR #54), so a guard fix
+        applies to saved answers at once. None when there is no valid expansion.
+        """
+        expansion_data = extract_expansion_from_state(run_state)
+        if expansion_data is None:
+            return None
+        cities = itinerary.get("cities", [])
+
+        # Post-filter: remove duplicates by case-insensitive name match
+        existing_lower = {n.split(" (")[0].lower() for n in existing_names}
+        new_places = [
+            p for p in expansion_data.get("places", [])
+            if p.get("name", "").lower() not in existing_lower
+        ]
+
+        # Force source="expansion" on all new stops
+        for place in new_places:
+            place["source"] = "expansion"
+
+        # Determine actual parent city (match against itinerary cities)
+        returned_city = expansion_data.get("parent_city", parent_city)
+        matched_city = parent_city
+        for city in cities:
+            if city.get("name", "").lower() == returned_city.lower():
+                matched_city = city["name"]
+                break
+
+        # Merge new places into final_itinerary in session state. The home
+        # city is the first one whose name matches; with no match the
+        # places go to the first city, as before.
+        updated_itinerary = dict(itinerary)
+        source_cities = list(updated_itinerary.get("cities", []))
+        home_index = next(
+            (
+                i
+                for i, city in enumerate(source_cities)
+                if city.get("name", "").lower() == matched_city.lower()
+            ),
+            0 if source_cities else None,
+        )
+        # ai-private#20 (MYS-660 on the expansion path): a new place whose
+        # address names a DIFFERENT city on this trip is saved under that
+        # city and left out of this event, which carries one parent_city
+        # (the SSE contract stays as it is). Web never reloads a journey
+        # from /status and saves the on-screen itinerary, so the reader
+        # does not see a re-filed place: it is dropped from what they see,
+        # save and share. Sending it under its own city is a separate card.
+        refiled: dict = {}
+        if home_index is not None:
+            matched_city = source_cities[home_index].get("name", parent_city)
+            new_places, refiled = refile_expansion_places(
+                source_cities, home_index, new_places
+            )
+            # ai-private#103: a place whose address names a city this job's
+            # discovery knows but the trip doesn't (Bogotá under Aracataca)
+            # has no city here to go to, so it is dropped. With every place
+            # dropped, the chip answers like any expansion that found nothing.
+            new_places, _dropped = drop_off_trip_expansion_places(
+                source_cities,
+                home_index,
+                new_places,
+                job_known_cities(run_state.region_analysis, run_state.city_discovery),
+            )
+        updated_cities = []
+        for i, city in enumerate(source_cities):
+            city = dict(city)
+            added = (new_places if i == home_index else []) + refiled.get(i, [])
+            if added:
+                city["stops"] = list(city.get("stops", [])) + added
+            updated_cities.append(city)
+
+        updated_itinerary["cities"] = updated_cities
+
+        return _ExpansionMerge(
+            expansion=expansion_data,
+            parent_city=matched_city,
+            places=new_places,
+            itinerary=validate_trip_itinerary(updated_itinerary),
+        )
 
     async def expand(
         self,
@@ -2256,43 +2513,72 @@ class WorkflowExecutor:
             book_title = state.book_title
             author = state.author
 
-            langfuse_plugin = self._create_langfuse_plugin()
-            expansion_wf = create_expansion_workflow(
-                self._model,
-                google_search,
-                book_title=book_title,
-                author=author,
-                parent_city=parent_city,
-                action_prompt=trusted_action_prompt,
-                existing_places=existing_places,
+            cache_key = self._side_flow_key(
+                "expand",
+                build_expansion_prompt(
+                    title_key(book_title), author_key(author), parent_city, trusted_action_prompt
+                ),
+                existing_places,
             )
-            runner = self._build_runner(expansion_wf, langfuse_plugin)
+            langfuse_plugin = None
+            merge = None
+            saved = await self._read_side_flow_answer("expand", cache_key, job_id)
+            if saved is not None:
+                active_session = await self._write_state(job_id, user_id, saved["state"])
+                run_state = SessionStateAccessor(active_session.state)
+                merge = self._merge_expansion(run_state, itinerary, existing_names, parent_city)
+                if merge is not None and merge.places and merge.itinerary is not None:
+                    logger.info("expand_cache_hit", job_id=job_id[:8])
+                else:
+                    merge = None
+                    await self._drop_replayed_answer("expand", saved, job_id, user_id)
 
-            prompt = build_expansion_prompt(book_title, author, parent_city, trusted_action_prompt)
-            message = types.Content(
-                role="user", parts=[types.Part(text=prompt)]
-            )
+            if merge is None:
+                langfuse_plugin = self._create_langfuse_plugin()
+                expansion_wf = create_expansion_workflow(
+                    self._model,
+                    google_search,
+                    book_title=book_title,
+                    author=author,
+                    parent_city=parent_city,
+                    action_prompt=trusted_action_prompt,
+                    existing_places=existing_places,
+                )
+                runner = self._build_runner(expansion_wf, langfuse_plugin)
 
-            async for ev in pump_events(
-                runner,
-                user_id=user_id,
-                session_id=job_id,
-                message=message,
-                phase=Phase.COMPOSITION,
-                agent_steps=EXPANSION_AGENT_STEPS,
-            ):
-                yield ev
+                prompt = build_expansion_prompt(book_title, author, parent_city, trusted_action_prompt)
+                message = types.Content(
+                    role="user", parts=[types.Part(text=prompt)]
+                )
 
-            # Re-fetch session after agent run
-            refreshed = await self._session_service.get_session(
-                app_name=APP_NAME, user_id=user_id, session_id=job_id
-            )
-            active_session = refreshed if refreshed is not None else lock_session
+                capture = RunCapture()
+                async for ev in pump_events(
+                    runner,
+                    user_id=user_id,
+                    session_id=job_id,
+                    message=message,
+                    phase=Phase.COMPOSITION,
+                    agent_steps=EXPANSION_AGENT_STEPS,
+                    capture=capture,
+                    capture_authors=("expansion_researcher",),
+                ):
+                    yield ev
 
-            run_state = SessionStateAccessor(active_session.state)
-            expansion_data = extract_expansion_from_state(run_state)
+                # Re-fetch session after agent run
+                refreshed = await self._session_service.get_session(
+                    app_name=APP_NAME, user_id=user_id, session_id=job_id
+                )
+                active_session = refreshed if refreshed is not None else lock_session
 
-            if expansion_data is None:
+                run_state = SessionStateAccessor(active_session.state)
+                merge = self._merge_expansion(run_state, itinerary, existing_names, parent_city)
+                if merge is not None and merge.places and merge.itinerary is not None:
+                    await self._store_side_flow_answer(
+                        "expand", cache_key, job_id, capture, "expansion_researcher",
+                        {SessionStateKeys.LAST_EXPANSION: run_state.last_expansion},
+                    )
+
+            if merge is None:
                 await self._clear_expansion_lock(job_id, user_id)
                 for ev in error_events(
                     job_id,
@@ -2303,70 +2589,9 @@ class WorkflowExecutor:
                     yield ev
                 return
 
-            # Post-filter: remove duplicates by case-insensitive name match
-            existing_lower = {n.split(" (")[0].lower() for n in existing_names}
-            new_places = [
-                p for p in expansion_data.get("places", [])
-                if p.get("name", "").lower() not in existing_lower
-            ]
-
-            # Force source="expansion" on all new stops
-            for place in new_places:
-                place["source"] = "expansion"
-
-            # Determine actual parent city (match against itinerary cities)
-            returned_city = expansion_data.get("parent_city", parent_city)
-            matched_city = parent_city
-            for city in cities:
-                if city.get("name", "").lower() == returned_city.lower():
-                    matched_city = city["name"]
-                    break
-
-            # Merge new places into final_itinerary in session state. The home
-            # city is the first one whose name matches; with no match the
-            # places go to the first city, as before.
-            updated_itinerary = dict(itinerary)
-            source_cities = list(updated_itinerary.get("cities", []))
-            home_index = next(
-                (
-                    i
-                    for i, city in enumerate(source_cities)
-                    if city.get("name", "").lower() == matched_city.lower()
-                ),
-                0 if source_cities else None,
-            )
-            # ai-private#20 (MYS-660 on the expansion path): a new place whose
-            # address names a DIFFERENT city on this trip is saved under that
-            # city and left out of this event, which carries one parent_city
-            # (the SSE contract stays as it is). Web never reloads a journey
-            # from /status and saves the on-screen itinerary, so the reader
-            # does not see a re-filed place: it is dropped from what they see,
-            # save and share. Sending it under its own city is a separate card.
-            refiled: dict = {}
-            if home_index is not None:
-                matched_city = source_cities[home_index].get("name", parent_city)
-                new_places, refiled = refile_expansion_places(
-                    source_cities, home_index, new_places
-                )
-                # ai-private#103: a place whose address names a city this job's
-                # discovery knows but the trip doesn't (Bogotá under Aracataca)
-                # has no city here to go to, so it is dropped. With every place
-                # dropped, the chip answers like any expansion that found nothing.
-                new_places, _dropped = drop_off_trip_expansion_places(
-                    source_cities,
-                    home_index,
-                    new_places,
-                    job_known_cities(run_state.region_analysis, run_state.city_discovery),
-                )
-            updated_cities = []
-            for i, city in enumerate(source_cities):
-                city = dict(city)
-                added = (new_places if i == home_index else []) + refiled.get(i, [])
-                if added:
-                    city["stops"] = list(city.get("stops", [])) + added
-                updated_cities.append(city)
-
-            updated_itinerary["cities"] = updated_cities
+            expansion_data = merge.expansion
+            new_places = merge.places
+            matched_city = merge.parent_city
 
             # Re-validate the merged itinerary before persisting (MYS-401):
             # the merge above mutates raw dicts with no schema check, so a
@@ -2377,8 +2602,8 @@ class WorkflowExecutor:
             # persist the degraded merge -- FINAL_ITINERARY stays whatever
             # it already was (the pre-merge itinerary), so /status keeps
             # re-serving a valid result instead of a broken one.
-            validated_itinerary = validate_trip_itinerary(updated_itinerary)
-            if validated_itinerary is None:
+            updated_itinerary = merge.itinerary
+            if updated_itinerary is None:
                 logger.error(
                     "expansion_merge_validation_failed",
                     job_id=job_id[:8],
@@ -2393,7 +2618,6 @@ class WorkflowExecutor:
                 ):
                     yield ev
                 return
-            updated_itinerary = validated_itinerary
 
             # Stamp new suggestion ids and apply soft cap
             new_suggestions = expansion_data.get("suggestions", [])
@@ -2437,7 +2661,11 @@ class WorkflowExecutor:
             )
             await self._session_service.append_event(active_session, persist_event)
 
-            token_usage = await collect_token_usage(langfuse_plugin)
+            token_usage = (
+                await collect_token_usage(langfuse_plugin)
+                if langfuse_plugin is not None
+                else None
+            )
 
             logger.info(
                 "expansion_complete",
@@ -2615,55 +2843,85 @@ class WorkflowExecutor:
             themes_list = book_context.get("themes", [])
             themes = ", ".join(themes_list) if themes_list else "literary fiction"
 
-            langfuse_plugin = self._create_langfuse_plugin()
-            book_rec_wf = create_book_recommendation_workflow(
-                self._model,
-                google_search,
-                book_title=book_title,
-                author=author,
-                destinations=destinations,
-                themes=themes,
+            def guarded(answer: SessionStateAccessor, researcher_text: str) -> Optional[dict]:
+                # Output-side grounding guard: drop any formatter title that
+                # is not present in the grounded researcher candidates. Pairs
+                # with the relaxed schema floor (min REC_MIN_RESULTS, not a hard
+                # 5) so a thin researcher result yields fewer honest picks rather
+                # than an invented book. Fail-open (see filter docstring).
+                found = filter_grounded_recommendations(
+                    extract_book_recommendations_from_state(answer), researcher_text
+                )
+                # ai-private#130: plain titles and cover names, no "source book".
+                return clean_book_recommendations(found, book_title)
+
+            cache_key = self._side_flow_key(
+                "recommend_books",
+                build_book_recommendation_prompt(
+                    title_key(book_title), author_key(author), destinations
+                ),
+                themes,
             )
-            runner = self._build_runner(book_rec_wf, langfuse_plugin)
+            langfuse_plugin = None
+            rec_data = None
+            saved = await self._read_side_flow_answer("recommend_books", cache_key, job_id)
+            if saved is not None:
+                active_session = await self._write_state(job_id, user_id, saved["state"])
+                rec_data = guarded(
+                    SessionStateAccessor(active_session.state), saved.get("researcher_text") or ""
+                )
+                if rec_data is not None and rec_data.get("recommendations"):
+                    logger.info("recommend_books_cache_hit", job_id=job_id[:8])
+                else:
+                    rec_data = None
+                    await self._drop_replayed_answer("recommend_books", saved, job_id, user_id)
 
-            prompt = build_book_recommendation_prompt(book_title, author, destinations)
-            message = types.Content(
-                role="user", parts=[types.Part(text=prompt)]
-            )
+            if rec_data is None:
+                langfuse_plugin = self._create_langfuse_plugin()
+                book_rec_wf = create_book_recommendation_workflow(
+                    self._model,
+                    google_search,
+                    book_title=book_title,
+                    author=author,
+                    destinations=destinations,
+                    themes=themes,
+                )
+                runner = self._build_runner(book_rec_wf, langfuse_plugin)
 
-            # Capture the grounded researcher output so we can post-validate
-            # the formatter's titles against it.
-            capture = RunCapture()
-            async for ev in pump_events(
-                runner,
-                user_id=user_id,
-                session_id=job_id,
-                message=message,
-                phase=Phase.COMPOSITION,
-                agent_steps=BOOK_RECOMMENDATION_AGENT_STEPS,
-                capture=capture,
-                capture_authors=("book_recommendation_researcher",),
-            ):
-                yield ev
+                prompt = build_book_recommendation_prompt(book_title, author, destinations)
+                message = types.Content(
+                    role="user", parts=[types.Part(text=prompt)]
+                )
 
-            # Re-fetch session after agent run
-            refreshed = await self._session_service.get_session(
-                app_name=APP_NAME, user_id=user_id, session_id=job_id
-            )
-            active_session = refreshed if refreshed is not None else lock_session
+                # Capture the grounded researcher output so we can post-validate
+                # the formatter's titles against it.
+                capture = RunCapture()
+                async for ev in pump_events(
+                    runner,
+                    user_id=user_id,
+                    session_id=job_id,
+                    message=message,
+                    phase=Phase.COMPOSITION,
+                    agent_steps=BOOK_RECOMMENDATION_AGENT_STEPS,
+                    capture=capture,
+                    capture_authors=("book_recommendation_researcher",),
+                ):
+                    yield ev
 
-            run_state = SessionStateAccessor(active_session.state)
-            rec_data = extract_book_recommendations_from_state(run_state)
+                # Re-fetch session after agent run
+                refreshed = await self._session_service.get_session(
+                    app_name=APP_NAME, user_id=user_id, session_id=job_id
+                )
+                active_session = refreshed if refreshed is not None else lock_session
 
-            # Output-side grounding guard: drop any formatter title that
-            # is not present in the grounded researcher candidates. Pairs
-            # with the relaxed schema floor (min REC_MIN_RESULTS, not a hard
-            # 5) so a thin researcher result yields fewer honest picks rather
-            # than an invented book. Fail-open (see filter docstring).
-            researcher_text = capture.text_for("book_recommendation_researcher")
-            rec_data = filter_grounded_recommendations(rec_data, researcher_text)
-            # ai-private#130: plain titles and cover names, no "source book".
-            rec_data = clean_book_recommendations(rec_data, book_title)
+                run_state = SessionStateAccessor(active_session.state)
+                rec_data = guarded(run_state, capture.text_for("book_recommendation_researcher"))
+                if rec_data is not None and rec_data.get("recommendations"):
+                    await self._store_side_flow_answer(
+                        "recommend_books", cache_key, job_id, capture,
+                        "book_recommendation_researcher",
+                        {SessionStateKeys.LAST_BOOK_RECOMMENDATIONS: run_state.last_book_recommendations},
+                    )
 
             if rec_data is None:
                 await self._clear_book_recs_lock(job_id, user_id)
@@ -2705,7 +2963,11 @@ class WorkflowExecutor:
             )
             await self._session_service.append_event(active_session, persist_event)
 
-            token_usage = await collect_token_usage(langfuse_plugin)
+            token_usage = (
+                await collect_token_usage(langfuse_plugin)
+                if langfuse_plugin is not None
+                else None
+            )
 
             logger.info(
                 "book_recommendations_complete",
@@ -2858,7 +3120,12 @@ class WorkflowExecutor:
 
     async def close(self) -> None:
         """Cleanup resources."""
-        for cache in (self._discovery_cache, self._compose_cache, self._research_store):
+        for cache in (
+            self._discovery_cache,
+            self._compose_cache,
+            self._side_flow_cache,
+            self._research_store,
+        ):
             close = getattr(cache, "close", None)
             if callable(close):
                 close()

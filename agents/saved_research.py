@@ -36,9 +36,11 @@ from agents.search_retry import is_written_out_search_call
 from common.author_key import author_key
 from common.logging import get_logger
 from common.search_grounding import RESEARCH_REUSED, extract_search_metadata
+from common.title_key import title_key
 from models.research import PlaceEntity, ResearchSource, ResearchSupport, SavedFinding
 from models.work import WorkRef
 from services.research_store import ResearchStore
+from services.research_store import work_id as _work_id
 
 logger = get_logger("storyland.agents.saved_research")
 
@@ -56,22 +58,36 @@ def _norm(text: Optional[str]) -> str:
 
 def work_id(work: WorkRef) -> str:
     """Stable id of a work, the same normalization as the Discovery cache key."""
-    return _digest(work.kind, _norm(work.title), author_key(work.creator))[:16]
+    return _work_id(work.kind, work.title, work.creator)
+
+
+def _legacy_title(title: Optional[str]) -> str:
+    """The title key research was saved under before ADR #54 (case and outer spaces only)."""
+    return _norm(title)
 
 
 class ResearchRun:
     """The saved and new research of one discovery."""
 
-    def __init__(self, store: ResearchStore, work: WorkRef, message: str, vibe: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        store: ResearchStore,
+        work: WorkRef,
+        message: str,
+        vibe: Optional[str] = None,
+        _title: Optional[Callable[[Optional[str]], str]] = None,
+    ) -> None:
+        legacy = _title is not None
+        _title = _title or title_key
         self.store = store
         self.work = work
-        self.work_id = work_id(work)
-        # "Dune" and " dune " are one book, and "Dame Daphne Du Maurier" is
-        # "Daphne du Maurier"; the Discovery cache key agrees (ADR #53).
+        self.work_id = _digest(work.kind, _title(work.title), author_key(work.creator))[:16]
+        # "Dune" and "Dune: A Novel" are one book, and "Dame Daphne Du Maurier" is
+        # "Daphne du Maurier"; the Discovery cache key agrees (ADR #53, #54).
         self._spellings = [
             (value, key)
             for value, key in (
-                (work.title, _norm(work.title)),
+                (work.title, _title(work.title)),
                 (work.creator, author_key(work.creator)),
                 (vibe, _norm(vibe)),
             )
@@ -79,6 +95,14 @@ class ResearchRun:
         ]
         self._root = self._normalized(message)
         self.keys: Dict[str, str] = {}
+        # ADR #54 changed the title key. Research saved before it sits under
+        # keys built the old way; they are tried only when the new key misses,
+        # and a hit moves the finding to its new key (ResearchStore.rekey).
+        self._legacy = (
+            ResearchRun(store, work, message, vibe, _title=_legacy_title)
+            if not legacy and _legacy_title(work.title) != _title(work.title)
+            else None
+        )
         self.reused: Dict[str, SavedFinding] = {}
         self.fresh: Dict[str, SavedFinding] = {}
 
@@ -87,13 +111,15 @@ class ResearchRun:
             text = text.replace(value, key).replace(value.strip(), key)
         return text
 
-    def wrap(self, agent: Any, after: Optional[str] = None) -> None:
+    def wrap(self, agent: Any, after: Optional[str] = None, _keys_only: bool = False) -> None:
         """Key ``agent`` and let it reuse saved research.
 
         ``after`` names the researcher whose findings feed this one: when that
         research changes, this one is searched again too. Call it last, once
         the agent's model and config are final.
         """
+        if self._legacy is not None:
+            self._legacy.wrap(agent, after, _keys_only=True)
         config = agent.generate_content_config
         self.keys[agent.name] = _digest(
             _KEY_VERSION,
@@ -105,7 +131,7 @@ class ResearchRun:
             sorted(getattr(t, "name", str(t)) for t in agent.tools),
             self.keys[after] if after else self._root,
         )
-        if isinstance(agent.model, BaseLlm):
+        if not _keys_only and isinstance(agent.model, BaseLlm):
             agent.model = SavedResearchLlm(
                 model=agent.model.model, inner=agent.model, agent_name=agent.name, run=self
             )
@@ -113,12 +139,24 @@ class ResearchRun:
     async def load(self, agent_name: str) -> Optional[SavedFinding]:
         try:
             finding = await self.store.get(self.keys[agent_name])
+            if finding is None and self._legacy is not None:
+                finding = await self._moved_from_legacy_key(agent_name)
         except Exception as exc:  # noqa: BLE001 - a store fault costs a search, never the journey
             logger.warning("research_store_read_failed", agent=agent_name, error_type=type(exc).__name__)
             return None
         if finding is not None:
             self.reused[agent_name] = finding
             logger.info("research_reused", agent=agent_name)
+        return finding
+
+    async def _moved_from_legacy_key(self, agent_name: str) -> Optional[SavedFinding]:
+        old_key = self._legacy.keys.get(agent_name)
+        old = await self.store.get(old_key) if old_key else None
+        if old is None:
+            return None
+        finding = old.model_copy(update={"key": self.keys[agent_name], "work_id": self.work_id})
+        await self.store.rekey(old_key, finding)
+        logger.info("research_rekeyed", agent=agent_name)
         return finding
 
     def record(self, agent_name: str, model: str, responses: List[LlmResponse]) -> None:

@@ -761,7 +761,9 @@ class TestExecutorWiring:
         )
         # Cache replay path.
         assert "region_analysis = enrich_region_analysis(region_analysis)" in src
-        # Exactly two call sites — one per discovery path. A third would mean
-        # someone also enriched a path that doesn't reach the wire; a first-only
-        # would mean the hit path was forgotten, which is the whole hazard.
-        assert src.count("enrich_region_analysis(") == 2
+        # compose() enriches what it reads, so both readers of a book send one
+        # composer prompt and share one compose cache key (ai-private#131).
+        assert "enrich_region_analysis(state.region_analysis)" in src
+        # Exactly three call sites: one per discovery path and compose(). Fewer
+        # would mean a path was forgotten, which is the whole hazard.
+        assert src.count("enrich_region_analysis(") == 3

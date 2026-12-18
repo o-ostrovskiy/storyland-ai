@@ -1451,6 +1451,8 @@ A dropped stream's response task stays alive for the cleanup (milliseconds on SQ
 
 ## 40. The Reader's First Compose Is Cached Too (2026-11-23)
 
+_Extended by ADR #54 (2026-12-15): a journey through any one region is cached, and the prompt digest no longer depends on how the title was typed._
+
 ### Context
 Only `discover()` was cached. On mystoryland.ai on 2026-11-22, a first search for *A Gentleman in Moscow* showed the journey after 17.4 s, and a repeat showed it after 4.7 s. The repeat still waited for a live compose: `compose()` ran the composer on every call (about 4–5 s on prod, about $0.0027 a call). So a reader who clicked a book the site offers waited for a model call even when that book's discovery was cached.
 
@@ -1743,7 +1745,7 @@ The Discovery cache (ADR #15) keys on the whole active prompt file, so any versi
 | Field | Meaning |
 |---|---|
 | `id`, `finding_key` | Row id, and the saved answer it came from |
-| `work_id`, `work_kind`, `work_title`, `work_creator` | The work; `work_id` is a hash of kind, title and creator, ignoring case and the author spellings of ADR #53 |
+| `work_id`, `work_kind`, `work_title`, `work_creator` | The work; `work_id` is a hash of kind, title and creator, ignoring case and the spellings of ADR #53 and #54 |
 | `name`, `kind` | `city`, `landmark`, `author_site`, or `location` (a film's filming or story place as one search string) |
 | `role` | `in_book`, `model`, `experience`, `scenic_stop`, `route_point`, `mood_only`, `setting`, `author_site`, `filming_location`, `story_location`; `in_work` and `related_to_setting` for a film's landmarks |
 | `label` | The formatter's own word (`museum`, `birthplace`, `in_book`) |
@@ -1774,7 +1776,7 @@ Two requests that arrive at the same moment had the same cost, because the secon
 ### Decision
 **The key ignores preferences that reach no prompt.** `_discovery_cache_key` counts them only when `preferences_block` renders something. If preferences come back, they split the key again without a code change here. The session still stores them.
 
-**One author has one key.** `common/author_key.py` drops case, accents, punctuation, extra spaces and a leading "Dame" or "Sir". The fold is the same as `journey_key` in storyland-services. The Discovery key, the research keys and `work_id` (ADR #52) all use it. It only builds keys: the reader and the researchers get the name as typed. Initials, "fils", "Jr.", "Lord" and "Dr." are never dropped, and the title rule is unchanged (case and outer spaces).
+**One author has one key.** `common/author_key.py` drops case, accents, punctuation, extra spaces and a leading "Dame" or "Sir". The fold is the same as `journey_key` in storyland-services. The Discovery key, the research keys and `work_id` (ADR #52) all use it. It only builds keys: the reader and the researchers get the name as typed. Initials, "fils", "Jr.", "Lord" and "Dr." are never dropped. Titles got their own rule in ADR #54.
 
 **A request for a book that is being researched waits for that run.** `core/shared_runs.py` holds the runs in progress, by Discovery key. The first request leads. The others keep their own job and session, show the leader's progress steps, and receive its result through the same replay as a cache hit.
 
@@ -1794,6 +1796,59 @@ A request joins before it reads the cache, and a run writes the cache before it 
 - When every run fails, the waiting requests try one after another, so the last one waits longest.
 - A cancelled run still saves none of its searches. It did not cause the repeats above. In the seven days to 2026-12-15, readers left 14 discoveries before the result: 12 within 4 seconds, the other two after 7.5 and 17 seconds. No discovery timed out.
 - Entries whose author has an accent or punctuation ("J.R.R. Tolkien"), or that were stored with preferences, get a new key and are searched once more.
+
+## 54. Every Paid Flow Keeps Its Answer (2026-12-15)
+
+### Context
+After ADR #40, #52 and #53 some requests still paid for an answer the service had already given:
+
+- A journey was saved only for the first region of a book. A reader who picked the second region always started a new compose.
+- The second reader of a book could miss the saved journey even for the first region (ai-private#131).
+- `expand`, `local_atmosphere` and `recommend_books` each search the web, and none of them saved anything.
+- "Rebecca" and "Rebecca: A Novel" were two books to the Discovery key.
+
+### Decision
+**Any one region is cached.** `_compose_cache_key` accepts every selection of a single region. A selection of several regions still composes fresh and is not stored, because few readers pick the same combination.
+
+**Both readers send one composer prompt.** ADK saves the region analyzer's output without its null fields. A replayed discovery passes through `enrich_region_analysis`, which writes `place_key: null` for a region without an identity. The prompt contains the regions as JSON, so for such a region the two prompts, and the keys made from them, differed. `compose()` now enriches the regions it reads on both paths. The digest is also taken from the prompt with the title and author in key form, because two spellings now share one discovery. The composer itself still gets the title as typed.
+
+**The three side flows share one store,** `<CACHE_DIR>/side_flows`, with the Discovery cache's backend, lifetime (30 days) and entry budget.
+
+| Flow | What the key covers |
+|---|---|
+| `expand` | Title, author, target city, the chip's server-stored prompt, the places already in the journey |
+| `local_atmosphere` | Title, author, location label, radius. Coordinates reach no prompt, so they are not in the key |
+| `recommend_books` | Title, author, destination cities, themes |
+
+The inputs are hashed, so a reader's location is never readable in a key.
+
+**Each side flow has its own namespace.** `compute_side_flow_cache_version()` hashes the model, the flow's agent and schema modules, and only the prompt texts that flow sends (`SIDE_FLOWS` in `core/cache_version.py`). A new prompt version that does not touch a flow leaves its saved answers alone. A test fails if a flow starts to read a prompt text that is not listed. `models.itinerary` and `models.book` each serve two flows, so a schema edit empties both.
+
+**The saved value is what the agents wrote, before any guard.** A hit writes it into the reader's own session and runs the same guards, merge and id stamping as a fresh run. For recommendations the researcher's text is saved too, because the grounding check needs it. The session ends in the same state as after a fresh run, and the in-progress flags and per-job locks work as before. If today's guards leave a saved answer empty, it is cleared from the session and the flow runs live.
+
+**What is not saved:** an error, an answer with nothing for the reader (no new place, no city, no book), and an answer whose researcher left no search receipt. That last one is model memory, and the next reader deserves a search.
+
+**One title has one key.** `common/title_key.py` ignores case, accents, punctuation and extra spaces. It drops a subtitle after ":" or a spaced dash only when the subtitle names the format and nothing else: "a novel", "novel", "the novel", "a novella", "a memoir". Any other subtitle stays, because it can be a different book ("Mistborn: The Final Empire"). Leading articles stay, symbols stay ("C++"), and so do marks that are letters rather than accents (Russian "й", Hindi vowels, Japanese voicing). The Discovery key, the research keys and `work_id` use it, always together with the author's key.
+
+**These answers expire, saved research does not.** The compose and side-flow stores keep the Discovery cache's 30 days. Only the research store (ADR #52) keeps its rows for good. The side flows do not write to it, so an expired answer there means a new search.
+
+### Saved research keeps up with the new title key
+The research store had been saving rows since ADR #52 shipped, and they never expire. For a title with an accent, punctuation, a repeated space or a format subtitle, those rows carry an id that the new rule no longer computes. Two steps move them (Olga, 2026-12-18: move the ids first, then merge):
+
+- **`work_id`, at every start.** `ResearchStore.migrate_work_ids()` runs when the store opens. It recomputes each place row's id from the row's own kind, title and creator. Each finding takes the new id of its old one. That is safe because the new title key folds the old one, so one old id never stands for two works. If a moved place repeats a place already saved under the new id (same researcher, kind, role, name and city), the moved row is dropped. Once every id is current the step changes nothing, so running it again is safe. No command is needed.
+- **A finding's key, on first read.** A key hashes the researcher's rendered instruction, which is not stored, so it cannot be recomputed at start. `ResearchRun` also computes each researcher's key the old way, and tries it only when the new key misses. On a hit, `ResearchStore.rekey()` moves the finding and its places to the new key and deletes the old row. If the new key already holds a finding, that one stays and the places merge as above. An old key that is never read again keeps its row, with its id already corrected.
+
+The backend's knowledge graph (storyland-services) is not affected. Its works have their own integer ids and title keys, and it does not read `research.db`.
+
+### Does the compose budget still fit?
+Yes. The disk budget is in bytes: 5000 entries × 32 KB = 160 MB. A saved three-city journey is about 4 KB of JSON (ADR #40). Even at 10 KB per journey, 5000 books with three regions each fit. The in-memory backend counts entries, so there 5000 means 5000 journeys.
+
+### Trade-offs
+- The same question gets the same answer for 30 days. A reader who asks for similar books twice in one journey now sees the same books.
+- Two simultaneous side-flow requests for one answer both run. Only discoveries share a run (ADR #53).
+- The compose cache goes cold once, because every digest changes. A Discovery entry goes cold once only if its title has an accent, punctuation, a repeated space or a dropped subtitle.
+- A saved journey whose text breaks a wording rule is still rewritten on each hit (one text-only model call, no search), as before.
+- The order of words, translations and numerals ("1984" and "Nineteen Eighty-Four") still make different keys.
 
 ## Summary: Key Architectural Patterns
 
@@ -1838,6 +1893,7 @@ A request joins before it reads the cache, and a run writes the cache before it 
 | **Reading highlights (ADR #41)** | Bolded names are exact and cost nothing; the model adds one checked fact per field | Bolds only names discovery returned; a first name shared with a common word can over-bold |
 | **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; the file only grows |
 | **Shared runs (ADR #53)** | Simultaneous requests for one book cost one run, and a waiting request takes over when that run fails | In memory, so it covers one worker only |
+| **Side-flow cache (ADR #54)** | A repeated expansion, local outing or book recommendation costs no model call, and a prompt change empties only its own flow | The same answer for every reader who asks the same thing for 30 days |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
 
