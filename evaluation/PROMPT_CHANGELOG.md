@@ -4,6 +4,39 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v16: the landmark researcher writes one line per place — 2026-12-17
+
+**Why:** Olga, 2026-12-17: the search after a reader picks a book became very long. Langfuse, production, fresh runs: the wait before regions was 14–15 s (p50) from October to early December, 17 s in the week of 12-07 and 26 s in the week of 12-14 (p95 17 s → 46 s). The cause is the research model switch of 12-11 (`gemini-3.8-flash`, thinking low, for `city_researcher` and `landmark_researcher`; ai-private#110): `landmark_researcher` went from 4.3 s to 15.7 s (p50) and is the longest of the three parallel branches. The model writes about 87 tokens a second and the answer is 1,000–3,000 tokens of free text, so the step's time is the time to write it. `landmark_formatter` then turns that text into `LandmarkInfo` rows anyway.
+
+### Changes
+| Agent | Change |
+|---|---|
+| `landmark_researcher` | The "For EACH place give:" list became an "OUTPUT FORMAT" rule: no introduction, summary or closing notes, and one line per place with the same six facts separated by ` \| ` (name, address or neighbourhood, city or region, label, scene or model, source). What to search for, the labels, the mood-only rule and the error handling are v15's text, word for word (`tests/unit/test_prompt_v16_compact_landmark_research.py`). |
+
+Every other agent, block and message is v15's. Films and series replace `landmark_researcher` through the screen overlay (`screen_v5.json`), so their research is unchanged.
+
+**Measured:** `place_recall_v1`, 17 books, 2026-12-17, live search, research on `gemini-3.8-flash` thinking low, up to 3 regions composed, pinned judge. One run per variant, all four at the same time on one machine.
+
+| Variant | Landmark research, p50 (p90) | Wait before regions, p50 (p90) | Researcher answer, p50 tokens | Discovery recall, in book | Route recall, in book | Route recall, all gold | Route filler | Route stops |
+|---|---|---|---|---|---|---|---|---|
+| v15 | 24.6 s (30.9 s) | 35.3 s (41.8 s) | 2,739 | 76% | 76% | 69% | 7% | 282 |
+| **v16 (one line per place)** | **13.5 s (16.8 s)** | **24.8 s (28.5 s)** | 1,019 | 80% | 78% | 72% | 9% | 286 |
+| Three parallel researchers, v15 format | 24.3 s (28.4 s) | 37.1 s (43.0 s) | 5,461 (sum of three) | 77% | 75% | 71% | 9% | 333 |
+| Three parallel researchers, one line per place | 14.0 s (19.6 s) | 27.1 s (33.8 s) | 2,334 (sum of three) | 81% | 80% | 74% | 9% | 369 |
+
+How to read it:
+- The time halves. These 17 books have more places than a typical production book, so both columns are longer here than in production (where the landmark step is 15.7 s at p50).
+- Recall and filler differences of 2–4 points are within run-to-run noise for one run each; the floors are route recall ≥ 65% and filler ≤ 15%, and every variant was `RELEASE: ALLOWED`.
+- Splitting the research into three parallel researchers (each with a share: English in-book searches; original-language searches and models; experiences and route stops) was **not** faster: each one wrote about as much as the single researcher. It found more places (21 landmarks a book vs 13) for about three times the searches on this step (381 and 267 queries over 17 books), so it is not a latency fix and is not part of v16.
+
+**Cache impact: one refill, and landmark research runs once more per book.** The landmark research key reads the researcher's instruction, so saved landmark findings (ADR #52) are not reused; book context, city and author research keep their keys. The discovery and compose caches refill once from first use after the deploy, and the place→book key moves to `place2book:v2:v16:…`.
+
+**Numbering:** the on-hold draft storyland-ai#378 (fewer searches) was also written as v16; it did not ship (Olga, 2026-12-16) and takes the next free number if it is ever revived.
+
+**Not covered:** `evaluation/place_recall_baseline.md` is the no-judge baseline of 2026-12-10 and is left as is; replace it with a no-judge run after v16 ships.
+
+---
+
 ## v15, journey_rewrite_v1 and versioned judges: every prompt in a versioned file — 2026-12-15
 
 **Why:** Olga, 2026-12-13: "every prompt we use must be versioned, and every prompt must have evals." The agent instructions were already in `vN.json`, but other text that models receive was still written in code: the book identity and book facts headers, the same-title rule, the book-context reference and search hints, the clarity block, the tone guardrail, the user message of every flow, the Wikidata records note, the whole journey-rewrite prompt, and every eval judge prompt. A change to that text had no version, and the rewrite prompt and four of the judges had no eval.
