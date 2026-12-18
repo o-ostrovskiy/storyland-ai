@@ -46,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from common.logging import get_logger
 from evaluation.tools.llm_scorer import _DEFAULT_JUDGE_MODEL
 from evaluation.tools.judge_prompts import judge_prompt_versions
+from evaluation.tools.eval_tracing import add_trace_args, configure_tracing, tracing_enabled
 from evaluation.tools.experiment_run import link_experiment_item
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
 from evaluation.tools.research_source import LIVE  # noqa: E402
@@ -510,7 +511,8 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
     print("mechanism:")
     print(json.dumps(summary["mechanism"], indent=2))
     print("=" * 72)
-    print(f"Result: {passed}/{len(evaluated)} PASS | Langfuse run: {run_name}")
+    print(f"Result: {passed}/{len(evaluated)} PASS | Langfuse run: "
+          f"{run_name if tracing_enabled() else 'none (--no-trace)'}")
     print(f"Results saved to {out_path}")
     summary["_results_path"] = str(out_path)
     return summary
@@ -535,8 +537,10 @@ def main():
         "--no-register", action="store_true",
         help="Skip refreshing dataset items from the evalset (assume already correct)",
     )
+    add_trace_args(parser)
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args()
+    configure_tracing(args.no_trace)
     summary = asyncio.run(run(max_cases=args.max_cases, register=not args.no_register,
                               output_dir=args.output_dir))
     path = summary.pop("_results_path", None)

@@ -27,6 +27,7 @@ book could be scored (infrastructure failure).
 Usage:
     python evaluation/tools/run_place_recall_eval.py [--max-cases N] [--books "Ulysses" ...]
     python evaluation/tools/run_place_recall_eval.py --outputs evaluation/results/place_recall_outputs_<stamp>.json
+    ... --batch-judge    # the judge calls as one Gemini Batch job, at half the price (batch_judge.py)
 """
 
 from __future__ import annotations
@@ -42,12 +43,20 @@ from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from evaluation.tools.batch_judge import (  # noqa: E402
+    BatchJudge,
+    BatchJudgeError,
+    BatchRequestError,
+    add_batch_args,
+)
+from evaluation.tools.eval_tracing import add_trace_args, configure_tracing  # noqa: E402
 from evaluation.tools.judge_prompts import judge_prompt_versions  # noqa: E402
 from evaluation.tools.research_source import (  # noqa: E402
     add_research_args,
     case_research,
     configure_research,
     outputs_research,
+    research_model_meta,
 )
 from evaluation.tools.place_recall_scorers import (  # noqa: E402
     STAGES,
@@ -122,6 +131,26 @@ class GeminiJudge:
             + self.output_tokens / 1e6 * JUDGE_PRICE_PER_M["output"],
             4,
         )
+
+
+def check_batch_args(parser, args) -> None:
+    """Combinations that cannot work, refused before anything is spent."""
+    if args.no_judge and (args.batch_judge or args.batch_resume):
+        parser.error("--no-judge and --batch-judge exclude each other")
+    if args.batch_resume and not args.outputs:
+        parser.error("--batch-resume needs --outputs: the file the job is scoring")
+
+
+def make_judge(api_key: str, args, out_dir: Path, stamp: str):  # pragma: no cover - live only
+    """One call at a time, or one batch job with ``--batch-judge``."""
+    if not (args.batch_judge or args.batch_resume):
+        return GeminiJudge(api_key, model_name=args.judge_model)
+    from evaluation.tools.llm_scorer import _DEFAULT_JUDGE_MODEL
+
+    return BatchJudge(
+        args.judge_model or _DEFAULT_JUDGE_MODEL, out_dir / f"batch_judge_{stamp}.json",
+        api_key=api_key, resume=args.batch_resume,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +248,12 @@ def score_outputs(
             results.append({"eval_id": case["eval_id"], "book_title": case["book_title"],
                             "status": "skipped", "reason": (output or {}).get("status", "no output")})
             continue
-        scored = score_case(case, output, judge=judge)
+        try:
+            scored = score_case(case, output, judge=judge)
+        except BatchRequestError as exc:  # the batch answered the other books
+            results.append({"eval_id": case["eval_id"], "book_title": case["book_title"],
+                            "status": "skipped", "reason": str(exc)})
+            continue
         results.append({"eval_id": case["eval_id"], "shape": case.get("shape"), "status": "scored", **scored})
     return results
 
@@ -310,11 +344,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help=f"Release ceiling for the route filler rate, judged runs only "
                              f"(default {FILLER_RATE_CEILING})")
     add_research_args(parser)
+    add_batch_args(parser)
+    add_trace_args(parser)
     args = parser.parse_args(argv)
+    check_batch_args(parser, args)
 
-    from dotenv import load_dotenv
-
-    load_dotenv()
+    configure_tracing(args.no_trace)  # also loads .env
     cases = select_cases(load_cases(args.evalset), args.books, args.max_cases)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_dir = Path(args.output_dir)
@@ -327,8 +362,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "model_under_test": os.getenv("MODEL_NAME") or "gemini-3.1-flash-lite",
         # Place research can run on its own model (ai-private#110); stamp it so a
         # model switch reads as a re-baseline, not a regression.
-        "research_model": os.getenv("DISCOVERY_RESEARCH_MODEL_NAME") or None,
-        "research_thinking_level": os.getenv("DISCOVERY_RESEARCH_THINKING_LEVEL") or None,
+        **research_model_meta(),
         "label": args.label,
         "max_regions": args.max_regions,
     }
@@ -337,6 +371,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         outputs = json.loads(Path(args.outputs).read_text())
         meta["outputs_file"] = args.outputs
         saved_meta = outputs.pop("_meta", None)
+        # This process did no research: None = the file does not say which model did.
+        meta.update(research_model=None, research_thinking_level=None)
         if saved_meta:  # the generating run's identity wins over this process's
             meta.update({k: v for k, v in saved_meta.items() if k in (
                 "prompt_version", "model_under_test", "label", "research_model", "research_thinking_level")})
@@ -357,7 +393,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not api_key:
             print("GOOGLE_API_KEY missing — run with --no-judge for the deterministic numbers only")
             return 1
-        judge = GeminiJudge(api_key, model_name=args.judge_model)
+        judge = make_judge(api_key, args, out_dir, stamp)
         meta["judge_model"] = judge.model_name
     else:
         meta["judge_model"] = None
@@ -365,7 +401,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         judge_prompt_versions(["place_recall_alias", "place_recall_filler"]) if judge is not None else None
     )
 
-    results = score_outputs(cases, outputs, judge=judge)
+    if isinstance(judge, BatchJudge):
+        try:
+            results = judge.score(lambda ask: score_outputs(cases, outputs, judge=ask))
+        except BatchJudgeError as exc:
+            print(f"Batch judge failed: {exc}. Outputs kept at {meta['outputs_file']}")
+            return 1
+        meta["judge_batch"] = True
+    else:
+        results = score_outputs(cases, outputs, judge=judge)
     if judge is not None:  # pragma: no cover - live only
         meta["judge_calls"] = judge.calls
         meta["judge_cost_usd_estimate"] = judge.cost_usd()

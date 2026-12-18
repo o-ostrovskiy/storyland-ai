@@ -43,6 +43,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from evaluation.tools.batch_judge import BatchJudge, BatchJudgeError, add_batch_args  # noqa: E402
+from evaluation.tools.eval_tracing import add_trace_args, configure_tracing  # noqa: E402
 from evaluation.tools.judge_prompts import (  # noqa: E402
     BOOK_RECOMMENDATION_JUDGE_VERSION,
     judge_prompt_versions,
@@ -629,14 +631,18 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
                         help="Judge model id (default: the pinned _DEFAULT_JUDGE_MODEL in llm_scorer.py)")
     parser.add_argument("--log-langfuse", action="store_true",
                         help="Write the run as a Langfuse experiment on the book_recommendation_v1 dataset")
+    add_batch_args(parser)
+    add_trace_args(parser)
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args(argv)
 
-    from dotenv import load_dotenv
-
     from agents.prompts import CURRENT_PROMPT_VERSION
+    from evaluation.tools.run_place_recall_eval import check_batch_args, make_judge
 
-    load_dotenv()
+    check_batch_args(parser, args)
+    if args.no_trace and args.log_langfuse:
+        parser.error("--no-trace and --log-langfuse exclude each other")
+    configure_tracing(args.no_trace)  # also loads .env
     cases = load_cases(args.evalset)
     if args.max_cases:
         cases = cases[: args.max_cases]
@@ -670,9 +676,7 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
         if not api_key:
             print("GOOGLE_API_KEY missing — run with --no-judge for the deterministic checks only")
             return 1
-        from evaluation.tools.run_place_recall_eval import GeminiJudge
-
-        judge = GeminiJudge(api_key, model_name=args.judge_model)
+        judge = make_judge(api_key, args, out_dir, stamp)
     if args.no_judge:
         judge = None
     meta["judge_model"] = getattr(judge, "model_name", "custom") if judge is not None else None
@@ -681,7 +685,15 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
     )
     library = library or OpenLibrary()
 
-    results = score_outputs(cases, outputs, library, judge=judge)
+    if isinstance(judge, BatchJudge):
+        try:
+            results = judge.score(lambda ask: score_outputs(cases, outputs, library, judge=ask))
+        except BatchJudgeError as exc:
+            print(f"Batch judge failed: {exc}. Outputs kept at {meta['outputs_file']}")
+            return 1
+        meta["judge_batch"] = True
+    else:
+        results = score_outputs(cases, outputs, library, judge=judge)
     if judge is not None and hasattr(judge, "cost_usd"):  # pragma: no cover - live only
         meta["judge_calls"] = judge.calls
         meta["judge_cost_usd_estimate"] = judge.cost_usd()

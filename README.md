@@ -473,7 +473,7 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 | Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_research_store.py`, `test_shared_runs.py` |
 | Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_to_book_eval.py` |
 | Quality & guardrails | `test_llm_scorer.py`, `test_tone_guardrail.py`, `test_recommendation_floor.py`, `test_judge_calibration.py`, `test_spot_check.py` |
-| Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py`, `test_journey_rewrite_eval.py`, `test_eval_research_source.py` |
+| Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py`, `test_journey_rewrite_eval.py`, `test_eval_research_source.py`, `test_eval_cost.py` |
 | Prompt versioning | `test_prompt_renders_unchanged.py` (471 rendered prompts pinned to origin/main), `test_versioned_prompt_files.py`, `test_sync_prompts_to_langfuse.py` |
 | Observability | `test_sentry.py`, `test_langfuse_plugin_concurrency.py`, `test_langfuse_export_guard.py`, `test_langfuse_pricing.py`, `test_langfuse_unpriced_model.py`, `test_search_grounding.py`, `test_langfuse_search_grounding.py`, `test_discovery_grounding_audit.py`, `test_unverified_discovery_downgrade.py`, `test_latency_report.py` |
 | Sessions & ops | `test_services.py`, `test_session_retention.py` |

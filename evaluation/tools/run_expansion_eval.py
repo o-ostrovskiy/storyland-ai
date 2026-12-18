@@ -46,6 +46,7 @@ from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from evaluation.tools.eval_tracing import add_trace_args, configure_tracing, tracing_enabled  # noqa: E402
 from evaluation.tools.experiment_run import link_experiment_item  # noqa: E402
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
 from evaluation.tools.research_source import (  # noqa: E402
@@ -53,6 +54,7 @@ from evaluation.tools.research_source import (  # noqa: E402
     case_research,
     combine,
     configure_research,
+    research_model_meta,
 )
 
 from common.logging import get_logger
@@ -248,6 +250,7 @@ async def run(
         "dataset_name": DATASET_NAME,
         "evaluation_type": "expansion",
         "model_under_test": config.model_name,
+        **research_model_meta(),
     }
     case_results: List[Dict[str, Any]] = []
 
@@ -365,6 +368,7 @@ async def run(
         "dataset_name": DATASET_NAME,
         "run_name": run_name,
         "model_under_test": config.model_name,
+        **research_model_meta(),
         "timestamp": datetime.now().isoformat(),
         # The discovery behind each case; the expansion itself always searches.
         "research": combine(c["research"] for c in case_results if c.get("research")),
@@ -406,7 +410,8 @@ async def run(
     print("mechanism:")
     print(json.dumps(summary["mechanism"], indent=2))
     print("=" * 72)
-    print(f"Result: {passed}/{len(evaluated)} PASS | Langfuse run: {run_name}")
+    print(f"Result: {passed}/{len(evaluated)} PASS | Langfuse run: "
+          f"{run_name if tracing_enabled() else 'none (--no-trace)'}")
     print(f"Results saved to {out_path} | discovery research: {summary['research']}")
     summary["_results_path"] = str(out_path)
     return summary
@@ -525,8 +530,10 @@ def main():
         help="Skip refreshing dataset items from the evalset (assume already correct)",
     )
     add_research_args(parser)
+    add_trace_args(parser)
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args()
+    configure_tracing(args.no_trace)
     summary = asyncio.run(run(max_cases=args.max_cases, register=not args.no_register,
                               output_dir=args.output_dir, reuse_research=args.reuse_research))
     path = summary.pop("_results_path", None)

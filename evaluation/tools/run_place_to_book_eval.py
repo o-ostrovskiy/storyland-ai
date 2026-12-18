@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from evaluation.tools.eval_tracing import add_trace_args, configure_tracing, tracing_enabled  # noqa: E402
 from evaluation.tools.experiment_run import link_experiment_item  # noqa: E402
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
 from evaluation.tools.research_source import LIVE  # noqa: E402
@@ -432,7 +433,8 @@ async def _run(
         else:
             print(f"  [SKIP] {c['item_id']} ({c.get('reason')})")
     print("=" * 60)
-    print(f"Result: {passed}/{len(evaluated)} PASS | Langfuse run: {run_name}")
+    print(f"Result: {passed}/{len(evaluated)} PASS | Langfuse run: "
+          f"{run_name if tracing_enabled() else 'none (--no-trace)'}")
     print(f"Metrics: {json.dumps(summary['metrics'])}")
     print(f"Variant {label}: {json.dumps(summary['variant_stats'])}")
     print(f"Variant {label} cost: {format_variant_cost(summary['variant_stats'])}")
@@ -465,8 +467,10 @@ def main():
         "--transport", choices=TRANSPORTS, default="http",
         help="How a wikidata/both run reaches Wikidata: http (query.wikidata.org) · mcp (the Wikidata MCP server)",
     )
+    add_trace_args(parser)
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args()
+    configure_tracing(args.no_trace)
     summary = asyncio.run(run(
         max_cases=args.max_cases, register=not args.no_register,
         output_dir=args.output_dir, variant=args.variant, transport=args.transport,
