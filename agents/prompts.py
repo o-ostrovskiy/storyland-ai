@@ -113,7 +113,18 @@ from pathlib import Path
 # (tests/unit/test_prompt_renders_unchanged.py), but the content hash and this
 # source changed, so the discovery and compose caches refill once, and the
 # place2book key moves to place2book:v2:v15:….
-CURRENT_PROMPT_VERSION = "v15"
+# v16 (2026-12-17, Olga: "the search became very long"): v15 + landmark_researcher
+# writes one line per place (name | address | city | label | scene | source) and
+# no introduction or summary, instead of free text. The step is the longest in a
+# book's discovery and its time is the time the research model needs to write
+# its answer (about 87 tokens a second on gemini-3.8-flash). On the 17-book
+# place recall eval the answer fell from about 2,700 to 1,000 tokens and the
+# step from 24.6 s to 13.5 s (median), with route recall 78% vs 76% and filler
+# 9% vs 7%, one run each. Only landmark_researcher changed; films and series
+# replace that agent (screen overlay). The landmark research key moves, so each
+# book's landmark research runs once more; the discovery and compose caches
+# refill once, and the place2book key moves to place2book:v2:v16:….
+CURRENT_PROMPT_VERSION = "v16"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
