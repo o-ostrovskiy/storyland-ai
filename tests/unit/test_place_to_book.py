@@ -97,9 +97,26 @@ class TestNormalize:
     def test_lower_and_strip(self):
         assert normalize_place("  Lisbon  ") == "lisbon"
 
-    def test_strips_trailing_country(self):
-        assert normalize_place("Lisbon, Portugal") == "lisbon"
-        assert normalize_place("Dublin, Ireland") == "dublin"
+    def test_keeps_the_country_as_a_code(self):
+        # ai-private#114: the country stays in the key, as the backend's
+        # qualified_key keeps it (services#141): "<place>|<ISO code>".
+        assert normalize_place("Lisbon, Portugal") == "lisbon|pt"
+        assert normalize_place("Dublin, Ireland") == "dublin|ie"
+
+    def test_same_town_in_two_countries_gets_two_keys(self):
+        """ai-private#114: on 2026-12-08 "Saint Petersburg, USA" was answered
+        with Russia's books from the cache entry "Saint Petersburg, Russia" had
+        filled at 13:54 UTC (Langfuse: no model run for the USA query)."""
+        usa = cache_key("Saint Petersburg, USA")
+        assert usa != cache_key("Saint Petersburg, Russia")
+        assert usa == cache_key("Saint Petersburg, United States")
+        assert normalize_place("Saint Petersburg, USA") == "saint petersburg|us"
+        assert normalize_place("Saint Petersburg, Russia") == "saint petersburg|ru"
+
+    def test_an_unqualified_place_keys_as_before(self):
+        assert normalize_place("Lisbon") == "lisbon"
+        assert cache_key("Lisbon") == cache_key("  lisbon ")
+        assert cache_key("Lisbon") != cache_key("Lisbon, Portugal")
 
     def test_keeps_non_country_comma_tail(self):
         # "Baixa, Lisbon" — Lisbon is not a country suffix, so keep as-is.
@@ -113,7 +130,7 @@ class TestNormalize:
         assert normalize_place(123) == ""
 
     def test_cache_key_versioned(self):
-        assert cache_key("NYC") == f"place2book:v2:{CURRENT_PROMPT_VERSION}:nyc"
+        assert cache_key("NYC") == f"place2book:v3:{CURRENT_PROMPT_VERSION}:nyc"
 
     def test_a_prompt_bump_changes_the_key(self, monkeypatch):
         """On disk nothing restarts the cache any more, so the key must move."""
@@ -553,11 +570,26 @@ class TestResolver:
         resolver = _make_resolver(monkeypatch, researcher_text, cands, run_counter=runs)
 
         first = await resolver.resolve("Bath")
-        second = await resolver.resolve("Bath, England")  # normalizes to "bath"
+        second = await resolver.resolve("  bath ")  # normalizes to "bath"
 
         assert first.found and second.found
         assert len(runs) == 1  # second call served from cache
         assert first.query == second.query == "bath"
+
+    async def test_a_country_qualified_place_is_never_served_another_countrys_answer(self, monkeypatch):
+        """ai-private#114: "Saint Petersburg, USA" was served the entry that
+        "Saint Petersburg, Russia" had filled, so the reader got Russia's books."""
+        cands = [_candidate("Crime and Punishment", match_type="literal", maps_to="Saint Petersburg")]
+        runs = []
+        resolver = _make_resolver(monkeypatch, "Crime and Punishment is set in Saint Petersburg.", cands, run_counter=runs)
+
+        russia = await resolver.resolve("Saint Petersburg, Russia")
+        usa = await resolver.resolve("Saint Petersburg, USA")
+        again = await resolver.resolve("Saint Petersburg, United States")
+
+        assert len(runs) == 2  # the USA query runs; the second USA spelling hits its entry
+        assert russia.query == "saint petersburg|ru"
+        assert usa.query == again.query == "saint petersburg|us"
 
     async def test_blank_place_short_circuits(self, monkeypatch):
         runs = []

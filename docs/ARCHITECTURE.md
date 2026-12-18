@@ -1513,7 +1513,7 @@ with validated QIDs, a name resolved only to one clear place, written works only
 4. The receipts live on `PlaceBookCandidateWithReceipts`, used only in `PlaceToBookResult`. The formatter's
    `output_schema` stays `PlaceBookCandidate`. All three fields are optional and null under `search`, so
    `/place-to-book` stays backward compatible and answers cached before this change still validate.
-5. Each non-search variant gets its own cache-key segment (`place2book:v2:<prompt>:<variant>:<place>`); the `search`
+5. Each non-search variant gets its own cache-key segment (`place2book:v3:<prompt>:<variant>:<place>`; v3 since ai-private#114, see 55); the `search`
    key is unchanged. `run_place_to_book_eval.py --variant` runs any of the three and records latency, search calls,
    tokens, cost and the cases where Wikidata returned nothing. Tokens and search calls add up over every pipeline run
    one `resolve()` makes (the no-book-search retry runs it twice), because latency covers the whole call.
@@ -1849,6 +1849,20 @@ Yes. The disk budget is in bytes: 5000 entries × 32 KB = 160 MB. A saved three-
 - The compose cache goes cold once, because every digest changes. A Discovery entry goes cold once only if its title has an accent, punctuation, a repeated space or a dropped subtitle.
 - A saved journey whose text breaks a wording rule is still rewritten on each hit (one text-only model call, no search), as before.
 - The order of words, translations and numerals ("1984" and "Nineteen Eighty-Four") still make different keys.
+
+## 55. The Place Cache Key Keeps the Country (2026-12-18, ai-private#114)
+
+**Decision:** `normalize_place` turns a trailing ", <country>" into `|<country code>` ("Saint Petersburg, USA" ->
+`saint petersburg|us`) instead of dropping it, and the place→book key prefix moves to `place2book:v3:`. The codes are
+the backend's `_SUFFIX_COUNTRY` map (`qualified_key`, services#141), plus Spain. A place with no country keys as before.
+
+**Why:** the answer depends on the country. With the country dropped, "Saint Petersburg, USA" and "Saint Petersburg,
+Russia" shared one entry, and whichever was asked first answered both. On 2026-12-08 Langfuse shows a model run for the
+Russia query at 13:54 UTC and none for the USA query, which was served Russia's books from that entry. The backend's own
+caches had kept the country since services#141; this was the last store that merged them.
+
+**Cost:** "Lisbon, Portugal" no longer shares "Lisbon"'s entry, so a qualified query runs once more before it is
+cached. The prefix bump empties the cache once; the prompt is unchanged.
 
 ## Summary: Key Architectural Patterns
 
