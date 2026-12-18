@@ -256,7 +256,7 @@ def _fake_the_runner(monkeypatch, runner):
         "Runner": _FakeRunner,
         "create_book_to_place_discovery_workflow": lambda *a, **k: SimpleNamespace(name="discovery"),
         "create_book_to_place_composition_workflow": lambda *a, **k: SimpleNamespace(name="composition"),
-        "select_all_regions": lambda _: [{"region_name": "Porto"}],
+        "select_first_region": lambda _: [{"region_name": "Porto"}],
         "build_composition_prompt": lambda *a, **k: "compose",
         "apply_production_grounding_downgrade": lambda data, _: data,
         "apply_production_reading_highlights": lambda data, *a: data,
@@ -274,6 +274,7 @@ async def test_the_scheduled_eval_records_it_per_case_rolls_it_up_and_prints_it(
         langfuse_secret_key="s", langfuse_public_key="p", langfuse_host=None,
         retry_attempts=1, retry_exp_base=2, retry_max_delay=1,
         model_name="m", google_api_key="k",
+        discovery_research_model_name="m", discovery_research_thinking_level=None,
     )
 
     result = await runner.run_evaluation_on_dataset("itinerary_v1", config, max_cases=1)

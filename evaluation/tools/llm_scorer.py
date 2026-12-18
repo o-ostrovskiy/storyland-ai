@@ -165,6 +165,37 @@ def _build_scoring_prompt(
     return prompt
 
 
+def _strip_code_fences(text: str) -> str:
+    text = text.strip()
+    if text.startswith("```json"):
+        text = text[7:]
+    if text.startswith("```"):
+        text = text[3:]
+    if text.endswith("```"):
+        text = text[:-3]
+    return text.strip()
+
+
+def parse_itinerary_scores(text: str, score_preferences: bool) -> ItineraryScores:
+    """The itinerary judge's answer as scores; raises when it cannot be used."""
+    scores = ItineraryScores.model_validate_json(_strip_code_fences(text))
+    if not score_preferences and scores.preference_adherence is not None:
+        # Judge scored a dimension it was told to skip — force honesty.
+        scores = scores.model_copy(update={"preference_adherence": None})
+    if score_preferences and scores.preference_adherence is None:
+        # The inverse gap (Codex P2 on PR #228): the field is Optional for
+        # the no-preference shape, so a judge that OMITS it on a
+        # preference-carrying case would silently produce a 5-dimension
+        # average — the API-contract shape passing without adherence ever
+        # being measured. A missing demanded dimension is a scoring
+        # FAILURE, not a thinner success: raise into the existing
+        # scoring-failed path so the case shows up unscored and visible.
+        raise ValueError(
+            "judge omitted preference_adherence on a preference-carrying case"
+        )
+    return scores
+
+
 @observe(name="llm_score_itinerary", as_type="generation")
 async def score_itinerary(
     api_key: str,
@@ -240,31 +271,7 @@ async def score_itinerary(
             ),
         )
 
-        # Strip potential markdown code fences before parsing
-        response_text = response.text.strip()
-        if response_text.startswith("```json"):
-            response_text = response_text[7:]
-        if response_text.startswith("```"):
-            response_text = response_text[3:]
-        if response_text.endswith("```"):
-            response_text = response_text[:-3]
-        response_text = response_text.strip()
-
-        scores = ItineraryScores.model_validate_json(response_text)
-        if not score_preferences and scores.preference_adherence is not None:
-            # Judge scored a dimension it was told to skip — force honesty.
-            scores = scores.model_copy(update={"preference_adherence": None})
-        if score_preferences and scores.preference_adherence is None:
-            # The inverse gap (Codex P2 on PR #228): the field is Optional for
-            # the no-preference shape, so a judge that OMITS it on a
-            # preference-carrying case would silently produce a 5-dimension
-            # average — the API-contract shape passing without adherence ever
-            # being measured. A missing demanded dimension is a scoring
-            # FAILURE, not a thinner success: raise into the existing
-            # scoring-failed path so the case shows up unscored and visible.
-            raise ValueError(
-                "judge omitted preference_adherence on a preference-carrying case"
-            )
+        scores = parse_itinerary_scores(response.text, score_preferences)
 
         usage = response.usage_metadata
         get_client().update_current_generation(
@@ -340,6 +347,11 @@ def _build_coverage_prompt(
     )
 
 
+def parse_criteria_coverage(text: str) -> int:
+    """The coverage judge's answer as 1-5; raises when it cannot be used."""
+    return CriteriaCoverage.model_validate_json(_strip_code_fences(text)).criteria_coverage
+
+
 @observe(name="llm_score_criteria_coverage", as_type="generation")
 async def score_criteria_coverage(
     api_key: str,
@@ -370,20 +382,11 @@ async def score_criteria_coverage(
             config=types.GenerateContentConfig(temperature=0.0),
         )
 
-        response_text = response.text.strip()
-        if response_text.startswith("```json"):
-            response_text = response_text[7:]
-        if response_text.startswith("```"):
-            response_text = response_text[3:]
-        if response_text.endswith("```"):
-            response_text = response_text[:-3]
-        response_text = response_text.strip()
-
-        coverage = CriteriaCoverage.model_validate_json(response_text)
+        coverage = parse_criteria_coverage(response.text)
 
         usage = response.usage_metadata
         get_client().update_current_generation(
-            output={"criteria_coverage": coverage.criteria_coverage},
+            output={"criteria_coverage": coverage},
             usage_details={
                 "input": usage.prompt_token_count or 0,
                 "output": usage.candidates_token_count or 0,
@@ -395,9 +398,9 @@ async def score_criteria_coverage(
         logger.info(
             "criteria_coverage_complete",
             book_title=book_title,
-            criteria_coverage=coverage.criteria_coverage,
+            criteria_coverage=coverage,
         )
-        return coverage.criteria_coverage
+        return coverage
 
     except Exception as e:
         get_client().update_current_generation(

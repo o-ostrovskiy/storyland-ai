@@ -99,9 +99,63 @@ measurement itself broke, reported a clean 4/4. `cases_fully_grounded` reads
 ```bash
 # Itinerary (book→place) — LLM-as-judge scoring on the storyland_eval / books_v1 datasets
 make eval-run
+# Print the models and calls a run would use, and call nothing:
+make eval-run ARGS=--dry-run
 # Or directly:
 python evaluation/tools/run_scheduled_eval.py
 ```
+
+**Regions.** A run composes the first region of each book, which is what the Home page composes
+(`--region-selection first`, the default since 2026-12-16). `--region-selection all` composes every region into one
+itinerary, as runs did before that date. **Scores from the two settings are not comparable**: the judge reads a
+different itinerary. Each results file says which one it used (`region_selection`); a file without that field
+used `all` unless its run was started with `first`.
+
+**Research model.** The runners that discover places (itinerary, place recall, screen, expansion) read
+`DISCOVERY_RESEARCH_MODEL_NAME` and `DISCOVERY_RESEARCH_THINKING_LEVEL`, as the service does, and write
+`research_model` and `research_thinking_level` into the results file. Until 2026-12-16 the itinerary runner ignored
+both, so its city and landmark research ran on `MODEL_NAME`. Set both variables to production's values before a run
+that should speak for production: when they are unset, research still runs on `MODEL_NAME`, and the file says so.
+For a saved file that does not name its research model, the two fields are `null`.
+
+### Judge in a batch (half price)
+
+`--batch-judge` sends the judge calls as one [Gemini Batch job](https://ai.google.dev/gemini-api/docs/batch-api)
+instead of one call at a time. Batch calls cost half as much. Google aims to finish a job within 24 hours and says
+most finish much sooner; a job still waiting after 48 hours expires with no results. The default stays synchronous.
+
+| Runner | What it can batch |
+|---|---|
+| `run_scheduled_eval.py` | a live run (every itinerary first, then one job) or `--outputs <eval_outputs_*.json or eval_results_*.json>` |
+| `run_place_recall_eval.py` | a live run or `--outputs` |
+| `run_book_recommendation_eval.py` | a live run or `--outputs` |
+
+The local-atmosphere runner cannot score a saved file, so it has no batch option. The screen and journey-rewrite
+runners have no judge.
+
+```bash
+python evaluation/tools/run_scheduled_eval.py --batch-judge
+python evaluation/tools/run_place_recall_eval.py --outputs evaluation/results/place_recall_outputs_<stamp>.json --batch-judge
+# The run was stopped while it waited: read the job it already sent, instead of paying for a second one
+python evaluation/tools/run_place_recall_eval.py --outputs <the same file> --batch-resume evaluation/results/batch_judge_<stamp>.json
+```
+
+The prompts, the judge model and the rules for reading an answer are the same either way. A request that fails leaves
+its case unscored with the reason; the other cases keep their scores. A live itinerary run saves
+`eval_outputs_<stamp>.json` before it waits. `--outputs` on the itinerary runner also works without a batch; it
+refuses files saved before 2026-12-16, which do not hold everything the judges read.
+
+### Where eval traces go
+
+Every runner that writes to Langfuse sets the tracing environment to `eval`, unless `LANGFUSE_TRACING_ENVIRONMENT` is
+already set in the shell or in `.env` (`evaluation/tools/eval_tracing.py`). Before 2026-12-16 a local run landed in
+`default`. One exception: the root span of a case linked to a dataset stays in `sdk-experiment`, because Langfuse
+requires that for an experiment item. So filter on both `eval` and `sdk-experiment` to see a whole run.
+
+`--no-trace` sends nothing to Langfuse: no traces, no scores, no dataset run. Use it when you only need the local
+results file, which is written as usual. The runners that keep their cases in a Langfuse dataset (itinerary,
+place→book, local-atmosphere, expansion) still read them from there, so they still need the credentials.
+`--no-trace` cannot be combined with `--log-langfuse`.
 
 ### Place→Book grounding eval (reverse routing)
 
@@ -281,6 +335,8 @@ make eval-place-recall ARGS='--books "The Shadow of the Wind" Ulysses'
 python evaluation/tools/run_place_recall_eval.py --label "v8 prompt" --max-cases 5
 # Re-score a saved run without generating (e.g. after a gold-list edit):
 python evaluation/tools/run_place_recall_eval.py --outputs evaluation/results/place_recall_outputs_<stamp>.json
+# The same, with the judge calls in one batch job at half the price:
+python evaluation/tools/run_place_recall_eval.py --outputs <file> --batch-judge
 # No API key: deterministic matching only (a lower bound on recall, no filler rate):
 python evaluation/tools/run_place_recall_eval.py --outputs <file> --no-judge
 ```
@@ -754,6 +810,8 @@ runner = Runner(
 
 **Option 2:** Remove credentials from `.env`.
 
+**Option 3 (evals):** pass `--no-trace`.
+
 ## Viewing Data in Langfuse
 
 1. Log in to [cloud.langfuse.com](https://cloud.langfuse.com)
@@ -779,6 +837,8 @@ evaluation/
 │   ├── run_journey_rewrite_eval.py  # Journey text rewrite eval (deterministic checks)
 │   ├── judge_prompts.py           # Judge prompt versions + loader for evaluation/judges/
 │   ├── research_source.py         # live / reused label and the --reuse-research flag
+│   ├── batch_judge.py             # --batch-judge: judge calls as one Gemini Batch job
+│   ├── eval_tracing.py            # Langfuse environment for evals and --no-trace
 │   ├── place_recall_scorers.py    # Matching and scoring for place_recall_v1
 │   ├── eval_dashboard.py          # Dashboard and reporting
 │   ├── langfuse_eval.py           # Dataset creation pipeline
@@ -804,6 +864,8 @@ evaluation/
 ### Result Files
 
 - **`results/eval_results_YYYYMMDD_HHMMSS.json`** — Per-run evaluation results
+- **`results/eval_outputs_YYYYMMDD_HHMMSS.json`** — Itineraries of a `--batch-judge` run, saved before the judge's answers arrive
+- **`results/batch_judge_YYYYMMDD_HHMMSS.json`** — The batch job a run sent, for `--batch-resume`
 - **`trend_report.md`** — Markdown report with recent evaluation status
 - **`metrics.json`** — JSON export for external dashboards (Grafana, Datadog, etc.)
 

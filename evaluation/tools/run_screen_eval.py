@@ -39,12 +39,14 @@ from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from evaluation.tools.eval_tracing import add_trace_args, configure_tracing  # noqa: E402
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
 from evaluation.tools.research_source import (  # noqa: E402
     add_research_args,
     case_research,
     configure_research,
     outputs_research,
+    research_model_meta,
 )
 from evaluation.tools.screen_scorers import (  # noqa: E402
     BOOK_PAIRING_HONESTY,
@@ -71,7 +73,9 @@ def load_cases(path: str = EVALSET_FILE) -> List[Dict[str, Any]]:
     return json.loads(Path(path).read_text())["eval_cases"]
 
 
-def score_outputs(cases: List[Dict[str, Any]], outputs: Dict[str, Any], run_name: str) -> Dict[str, Any]:
+def score_outputs(
+    cases: List[Dict[str, Any]], outputs: Dict[str, Any], run_name: str, meta: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Summary in the shape ``release_gate`` reads. A case with no output is unscored (blocks the release)."""
     case_results: List[Dict[str, Any]] = []
     for case in cases:
@@ -88,6 +92,7 @@ def score_outputs(cases: List[Dict[str, Any]], outputs: Dict[str, Any], run_name
         "run_name": run_name,
         "timestamp": datetime.now().isoformat(),
         "research": outputs_research(outputs),
+        **(meta or {}),
         "total": len(case_results),
         "evaluated": len(evaluated),
         "passed": passed,
@@ -112,7 +117,9 @@ def log_to_langfuse(summary: Dict[str, Any], outputs: Dict[str, Any]) -> None:  
         host=config.langfuse_host or "https://cloud.langfuse.com",
     )
     dataset = langfuse.get_dataset(DATASET_NAME)
-    run_metadata = {"dataset_name": DATASET_NAME, "evaluation_type": "screen_claims", "research": summary["research"]}
+    run_metadata = {"dataset_name": DATASET_NAME, "evaluation_type": "screen_claims", "research": summary["research"],
+                    "research_model": summary.get("research_model"),
+                    "research_thinking_level": summary.get("research_thinking_level")}
     for case in summary["case_results"]:
         if "pass" not in case:
             continue
@@ -230,24 +237,29 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--output-dir", default="evaluation/results")
     parser.add_argument("--log-langfuse", action="store_true", help="Write the run as a Langfuse experiment")
     add_research_args(parser)
+    add_trace_args(parser)
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args(argv)
+    if args.no_trace and args.log_langfuse:
+        parser.error("--no-trace and --log-langfuse exclude each other")
+    configure_tracing(args.no_trace)  # also loads .env
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     if args.live:  # pragma: no cover - live only
         import asyncio
 
-        from dotenv import load_dotenv
-
-        load_dotenv()
+        meta = research_model_meta()
         outputs = asyncio.run(generate_outputs(load_cases(args.evalset), args.max_regions, args.reuse_research))
         gen_path = Path(args.output_dir) / f"screen_outputs_{stamp}.json"
         gen_path.parent.mkdir(parents=True, exist_ok=True)
-        gen_path.write_text(json.dumps(outputs, indent=2, ensure_ascii=False, default=str))
+        gen_path.write_text(json.dumps({"_meta": meta, **outputs}, indent=2, ensure_ascii=False, default=str))
         print(f"Outputs saved: {gen_path} | generation cost ${sum(o.get('generation_cost_usd', 0) for o in outputs.values()):.4f}")
     else:
         outputs = json.loads(Path(args.outputs).read_text())
-    summary = score_outputs(load_cases(args.evalset), outputs, run_name=f"screen_eval_{stamp}")
+        # The generating run's models, never this process's; None = the file does not say.
+        saved = outputs.pop("_meta", None) or {}
+        meta = {k: saved.get(k) for k in ("research_model", "research_thinking_level")}
+    summary = score_outputs(load_cases(args.evalset), outputs, run_name=f"screen_eval_{stamp}", meta=meta)
 
     # The local results are written before anything that talks to Langfuse, so a
     # Langfuse failure (e.g. screen_v1 not registered yet) never loses a run.

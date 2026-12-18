@@ -41,13 +41,25 @@ from google.genai import types
 import uuid
 
 # LLM-as-judge scorer (Issue #96)
-from evaluation.tools.llm_scorer import score_itinerary, score_criteria_coverage
+from evaluation.tools.llm_scorer import (
+    _DEFAULT_JUDGE_MODEL,
+    ItineraryScores,
+    _build_coverage_prompt,
+    _build_scoring_prompt,
+    json_instruction,
+    parse_criteria_coverage,
+    parse_itinerary_scores,
+    score_criteria_coverage,
+    score_itinerary,
+)
+from evaluation.tools.batch_judge import BatchJudge, BatchJudgeError, add_batch_args
+from evaluation.tools.eval_tracing import add_trace_args, configure_tracing, tracing_enabled
 from evaluation.tools.judge_prompts import judge_prompt_versions
 
 #: The judges this runner calls; their prompt versions go into every run's metadata and results.
 JUDGES_USED = ("itinerary_quality", "criteria_coverage")
 from evaluation.tools.experiment_run import link_experiment_item
-from evaluation.tools.research_source import LIVE
+from evaluation.tools.research_source import LIVE, research_model_meta
 from evaluation.tools.invented_reason import aggregate_invented_reasons, summarize_invented_reasons
 
 try:
@@ -69,6 +81,40 @@ DEDICATED_RUNNERS = {
     "book_recommendation": "evaluation/tools/run_book_recommendation_eval.py",
     "journey_rewrite": "evaluation/tools/run_journey_rewrite_eval.py",
 }
+
+
+#: What the Home page composes: the first region of a book's discovery.
+DEFAULT_REGION_SELECTION = "first"
+
+
+def build_model(config: Any, model_name: Optional[str] = None) -> Gemini:
+    """A Gemini model with the service's retry settings."""
+    # ADK 2.x: the api_key goes through client_kwargs (a bare api_key=
+    # kwarg is silently dropped and auth falls back to env).
+    return Gemini(
+        model=model_name or config.model_name,
+        client_kwargs={"api_key": config.google_api_key},
+        retry_options=build_retry_options(
+            attempts=config.retry_attempts,
+            exp_base=config.retry_exp_base,
+            initial_delay=1,
+            max_delay=config.retry_max_delay,
+        ),
+    )
+
+
+def build_discovery_workflow(config: Any, model: Any, title: str, author: str, prompts: AgentPrompts | None = None):
+    """The discovery workflow wired as ``WorkflowExecutor`` wires it: the place
+    researchers get their own model and thinking level (ai-private#110, #160)."""
+    research_name = config.discovery_research_model_name
+    return create_book_to_place_discovery_workflow(
+        model,
+        book_title=title,
+        author=author,
+        prompts=prompts,
+        research_model=model if research_name == config.model_name else build_model(config, research_name),
+        research_thinking_level=config.discovery_research_thinking_level,
+    )
 
 
 def count_itinerary_cities(itinerary_data: Optional[Dict[str, Any]]) -> int:
@@ -666,11 +712,12 @@ async def run_evaluation_on_dataset(
     dataset_name: str,
     config: Any,
     max_cases: int = 10,
-    region_selection: str = "all",
+    region_selection: str = DEFAULT_REGION_SELECTION,
     item_ids: Optional[List[str]] = None,
     start_time: Optional[float] = None,
     timeout_seconds: Optional[float] = None,
     prompt_version: str = CURRENT_PROMPT_VERSION,
+    defer_judge: bool = False,
 ) -> Dict[str, Any]:
     """
     Run evaluation on a Langfuse dataset.
@@ -754,6 +801,8 @@ async def run_evaluation_on_dataset(
         "evaluation_type": "scheduled",
         "max_cases": max_cases,
         "research": LIVE,
+        **research_model_meta(),
+        "region_selection": region_selection,
         "prompt_version": prompt_version,
         "judge_prompt_versions": judge_prompt_versions(JUDGES_USED),
     }
@@ -810,6 +859,7 @@ async def run_evaluation_on_dataset(
                         region_selection=region_selection,
                         prompts=prompts,
                         prompt_version=prompt_version,
+                        defer_judge=defer_judge,
                     )
 
                     case_status = result.get("status", "unknown")
@@ -842,7 +892,7 @@ async def run_evaluation_on_dataset(
                 "run_name": run_name,
                 # Langfuse trace link — lets the human spot-check and the
                 # calibration tooling find this exact generation later.
-                "trace_id": root_span.trace_id,
+                "trace_id": root_span.trace_id if tracing_enabled() else None,
                 **result,
             }
             case_results.append(case_result)
@@ -941,9 +991,10 @@ async def _run_evaluation_case(
     item_metadata: Dict[str, Any],
     config: Any,
     root_span: Any,
-    region_selection: str = "all",
+    region_selection: str = DEFAULT_REGION_SELECTION,
     prompts: AgentPrompts | None = None,
     prompt_version: str = CURRENT_PROMPT_VERSION,
+    defer_judge: bool = False,
 ) -> Dict[str, Any]:
     """
     Run evaluation for a single test case.
@@ -961,6 +1012,7 @@ async def _run_evaluation_case(
         config: Application configuration
         root_span: Langfuse root span (from item.run() context manager)
         prompt_version: Version `prompts` was loaded from, written on the traces
+        defer_judge: Leave the case unscored; the batch judge scores it later
 
     Returns:
         Evaluation result with status "evaluated" on success
@@ -979,20 +1031,7 @@ async def _run_evaluation_case(
             author=author or "unknown",
         )
 
-        # Same retry config as main.py
-        retry_config = build_retry_options(
-            attempts=config.retry_attempts,
-            exp_base=config.retry_exp_base,
-            initial_delay=1,
-            max_delay=config.retry_max_delay,
-        )
-        # ADK 2.x: the api_key goes through client_kwargs (a bare api_key=
-        # kwarg is silently dropped and auth falls back to env).
-        model = Gemini(
-            model=config.model_name,
-            client_kwargs={"api_key": config.google_api_key},
-            retry_options=retry_config
-        )
+        model = build_model(config)
 
         session_service = create_session_service(
             connection_string=None,
@@ -1069,9 +1108,7 @@ async def _run_evaluation_case(
         root_span.update(metadata={"current_phase": "discovery"})
 
         try:
-            discovery_workflow = create_book_to_place_discovery_workflow(
-                model, book_title=exact_title, author=exact_author, prompts=prompts
-            )
+            discovery_workflow = build_discovery_workflow(config, model, exact_title, exact_author, prompts)
             langfuse_plugin.root_name = discovery_workflow.name
             discovery_runner = Runner(
                 app=App(
@@ -1290,7 +1327,7 @@ Find cities, landmarks, and author-related sites, then group them into practical
 
         # Phase 4: LLM-as-judge scoring (Issue #96)
         scores_data = None
-        if itinerary_data:
+        if itinerary_data and not defer_judge:
             logger.info("eval_phase_4_start", phase="llm_scoring")
 
             try:
@@ -1344,19 +1381,7 @@ Find cities, landmarks, and author-related sites, then group them into practical
                     comment="LLM-as-judge: Engaging descriptions that evoke book's spirit (1-5)",
                 )
 
-                scores_data = {
-                    "book_relevance": scores.book_relevance,
-                    "completeness": scores.completeness,
-                    "actionability": scores.actionability,
-                    "geographical_accuracy": scores.geographical_accuracy,
-                    "engagement": scores.engagement,
-                    "average": round(scores.average_score(), 2),
-                    "scoring_method": "llm_judge",
-                    "scored_at": datetime.now().isoformat(),
-                }
-                # Present only when scored (no-preference cases average 5 dims).
-                if scores.preference_adherence is not None:
-                    scores_data["preference_adherence"] = scores.preference_adherence
+                scores_data = scores_payload(scores)
 
                 # Compliance with book-specific criteria: a SEPARATE score,
                 # never blended into the quality average — one number carrying
@@ -1430,6 +1455,9 @@ Find cities, landmarks, and author-related sites, then group them into practical
             # (previously only Langfuse traces carried the itinerary).
             "preferences": initial_state.get("user:preferences"),
             "itinerary": itinerary_data,
+            # With the itinerary, everything the judges read: --outputs can
+            # score this file again without the dataset.
+            "judge_inputs": {"expected_output": expected_output, "quality_criteria": quality_criteria},
         }
 
         if scores_data:
@@ -1442,14 +1470,176 @@ Find cities, landmarks, and author-related sites, then group them into practical
         raise
 
 
+def scores_payload(scores: ItineraryScores) -> Dict[str, Any]:
+    """The ``scores`` block of a case result."""
+    payload = {
+        "book_relevance": scores.book_relevance,
+        "completeness": scores.completeness,
+        "actionability": scores.actionability,
+        "geographical_accuracy": scores.geographical_accuracy,
+        "engagement": scores.engagement,
+        "average": round(scores.average_score(), 2),
+        "scoring_method": "llm_judge",
+        "scored_at": datetime.now().isoformat(),
+    }
+    # Present only when scored (no-preference cases average 5 dims).
+    if scores.preference_adherence is not None:
+        payload["preference_adherence"] = scores.preference_adherence
+    return payload
+
+
+def saved_cases(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The cases of a saved run that a judge can score, oldest scores dropped."""
+    cases = [
+        c for r in results for c in r.get("case_results") or []
+        if c.get("status") == "evaluated" and c.get("itinerary")
+    ]
+    if any("judge_inputs" not in c for c in cases):
+        raise ValueError(
+            "this results file was saved before 2026-12-16 and does not hold what the judges read "
+            "(expected output, quality criteria), so its cases cannot be scored again"
+        )
+    for case in cases:
+        case.pop("scores", None)
+        case.pop("judge_error", None)
+    return cases
+
+
+def batch_score_cases(results: List[Dict[str, Any]], judge: BatchJudge) -> None:
+    """Score every case of ``results`` in place, with the same prompts and the
+    same answer rules as the synchronous judges. A case whose answer is missing
+    or unusable stays unscored and says why."""
+    cases = saved_cases(results)
+    quality: Dict[int, str] = {}
+    coverage: Dict[int, str] = {}
+    for i, case in enumerate(cases):
+        inputs = case["judge_inputs"]
+        # Preferences are parked (2026-12-08), as in _run_evaluation_case.
+        quality[i] = _build_scoring_prompt(
+            book_title=case["book_title"], author=case["author"], input_text=case["input"],
+            itinerary=case["itinerary"], preferences=None, expected_output=inputs["expected_output"],
+        ) + json_instruction(False)
+        if inputs["quality_criteria"]:
+            coverage[i] = _build_coverage_prompt(
+                case["book_title"], case["author"], inputs["quality_criteria"], case["itinerary"]
+            )
+    answers = judge.answer([*quality.values(), *coverage.values()])
+
+    def parsed(prompt: str, parse):
+        found = answers[prompt]
+        if isinstance(found, Exception):
+            raise found
+        return parse(found)
+
+    for i, case in enumerate(cases):
+        try:
+            case["scores"] = scores_payload(parsed(quality[i], lambda text: parse_itinerary_scores(text, False)))
+        except Exception as e:
+            case["judge_error"] = str(e)
+            logger.warning("eval_scoring_failed", error=str(e), book_title=case["book_title"])
+            continue
+        if i in coverage:
+            try:
+                case["scores"]["criteria_coverage"] = parsed(coverage[i], parse_criteria_coverage)
+            except Exception as e:
+                case["scores"]["criteria_coverage"] = None
+                logger.warning("criteria_coverage_failed", error=str(e), book_title=case["book_title"])
+    for result in results:
+        if result.get("case_results"):
+            result["by_shape"] = _summarize_by_shape(result["case_results"])
+
+
+async def rescore_cases(results: List[Dict[str, Any]], api_key: str) -> None:
+    """``batch_score_cases`` one synchronous judge call at a time."""
+    for case in saved_cases(results):
+        inputs = case["judge_inputs"]
+        try:
+            case["scores"] = scores_payload(await score_itinerary(
+                api_key=api_key, book_title=case["book_title"], author=case["author"], input_text=case["input"],
+                itinerary=case["itinerary"], preferences=None, expected_output=inputs["expected_output"],
+            ))
+        except Exception as e:  # logged by the scorer
+            case["judge_error"] = str(e)
+            continue
+        if inputs["quality_criteria"]:
+            try:
+                case["scores"]["criteria_coverage"] = await score_criteria_coverage(
+                    api_key=api_key, book_title=case["book_title"], author=case["author"],
+                    quality_criteria=inputs["quality_criteria"], itinerary=case["itinerary"],
+                )
+            except Exception:  # logged by the scorer
+                case["scores"]["criteria_coverage"] = None
+    for result in results:
+        if result.get("case_results"):
+            result["by_shape"] = _summarize_by_shape(result["case_results"])
+
+
+def send_scores_to_langfuse(config: Any, results: List[Dict[str, Any]]) -> None:
+    """Attach late (batch) scores to the traces this run already sent."""
+    langfuse = Langfuse(
+        secret_key=config.langfuse_secret_key,
+        public_key=config.langfuse_public_key,
+        host=config.langfuse_host or "https://cloud.langfuse.com",
+    )
+    for result in results:
+        for case in result.get("case_results") or []:
+            if not case.get("trace_id"):
+                continue
+            for name, value in (case.get("scores") or {}).items():
+                if isinstance(value, (int, float)) and name != "average":
+                    langfuse.create_score(
+                        name=name, value=float(value), trace_id=case["trace_id"], comment="LLM-as-judge, batch (1-5)",
+                    )
+    langfuse.flush()
+
+
+def write_results(output_dir: str, name: str, payload: Dict[str, Any]) -> str:
+    os.makedirs(output_dir, exist_ok=True)
+    path = os.path.join(output_dir, name)
+    with open(path, 'w') as f:
+        json.dump({'timestamp': datetime.now().isoformat(), **payload}, f, indent=2)
+    return path
+
+
+async def score_saved_outputs(
+    path: str, output_dir: str, api_key: str, judge: Optional[BatchJudge] = None,
+) -> List[Dict[str, Any]]:
+    """Score a file an earlier run saved; no agent runs and no dataset is read."""
+    saved = json.loads(Path(path).read_text())
+    results = saved["results"]
+    if judge is not None:
+        batch_score_cases(results, judge)
+    else:
+        await rescore_cases(results, api_key)
+    output_file = write_results(
+        output_dir, f"eval_results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+        {
+            # The generating run's identity; only the judge's is this run's.
+            **{k: v for k, v in saved.items() if k not in ("timestamp", "judge_batch")},
+            'outputs_file': path,
+            'judge_prompt_versions': judge_prompt_versions(JUDGES_USED),
+            **batch_meta(judge),
+        },
+    )
+    print(f"Results: {output_file}")
+    return results
+
+
+def batch_meta(judge: Optional[BatchJudge]) -> Dict[str, Any]:
+    if judge is None:
+        return {}
+    return {'judge_batch': {'calls': judge.calls, 'cost_usd_estimate': judge.cost_usd()}}
+
+
 async def run_all_evaluations(
     output_dir: str = "evaluation/results",
     max_cases_per_dataset: int = 10,
     dataset_names: Optional[List[str]] = None,
-    region_selection: str = "all",
+    region_selection: str = DEFAULT_REGION_SELECTION,
     item_ids: Optional[List[str]] = None,
     timeout_minutes: Optional[float] = None,
     prompt_version: str = CURRENT_PROMPT_VERSION,
+    batch_judge: Optional[BatchJudge] = None,
 ) -> List[Dict[str, Any]]:
     """
     Run evaluations on specified or all available datasets.
@@ -1460,6 +1650,7 @@ async def run_all_evaluations(
         dataset_names: List of dataset names to evaluate. If None, evaluates
                       datasets found in evaluation/langfuse_datasets.json or
                       defaults to ["storyland_eval", "books_v1"]
+        batch_judge: Score every case in one batch job after all of them ran
 
     Returns:
         List of evaluation result summaries
@@ -1558,6 +1749,7 @@ async def run_all_evaluations(
                 start_time=start_time,
                 timeout_seconds=timeout_seconds,
                 prompt_version=prompt_version,
+                defer_judge=batch_judge is not None,
             )
             results.append(result)
         except Exception as e:
@@ -1575,6 +1767,27 @@ async def run_all_evaluations(
                 "evaluated_cases": 0,
             })
 
+    run_meta = {
+        'research': LIVE,  # this runner builds its own workflow, without the research store
+        **research_model_meta(),
+        'region_selection': region_selection,
+        'prompt_version': prompt_version,
+    }
+    if batch_judge is not None:
+        # Saved before the wait, so a stopped run loses no itinerary. Not named
+        # eval_results_*: the trend report must not read an unscored copy.
+        outputs_file = write_results(
+            output_dir, f"eval_outputs_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+            {**run_meta, 'results': results},
+        )
+        print(f"Itineraries saved: {outputs_file}")
+        batch_score_cases(results, batch_judge)
+        if tracing_enabled() and LANGFUSE_AVAILABLE:
+            try:
+                send_scores_to_langfuse(config, results)
+            except Exception as e:  # the local file below still has every score
+                logger.warning("batch_scores_not_sent", error=str(e))
+
     # Human spot-check: flag 1-2 scored cases per run for hand review.
     # The record lives in the results JSON regardless of what happens in
     # Langfuse, so a review that never happens stays visible as
@@ -1590,7 +1803,7 @@ async def run_all_evaluations(
         "enqueued": 0,
     }
     review_queue_id = os.getenv("LANGFUSE_REVIEW_QUEUE_ID")
-    if selected and review_queue_id and LANGFUSE_AVAILABLE:
+    if selected and review_queue_id and LANGFUSE_AVAILABLE and tracing_enabled():
         try:
             langfuse = Langfuse(
                 secret_key=config.langfuse_secret_key,
@@ -1614,26 +1827,58 @@ async def run_all_evaluations(
         enqueued=human_spot_check["enqueued"],
     )
 
-    os.makedirs(output_dir, exist_ok=True)
-    output_file = os.path.join(
-        output_dir,
-        f"eval_results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
-    )
-
-    with open(output_file, 'w') as f:
-        json.dump({
-            'timestamp': datetime.now().isoformat(),
+    output_file = write_results(
+        output_dir, f"eval_results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+        {
             'judge_prompt_versions': judge_prompt_versions(JUDGES_USED),
-            'research': LIVE,  # this runner builds its own workflow, without the research store
+            **run_meta,
+            **batch_meta(batch_judge),
             'results': results,
             'human_spot_check': human_spot_check,
-        }, f, indent=2)
+        },
+    )
 
     logger.info("all_evaluations_complete", output_file=output_file)
     return results
 
 
-def main():
+def planned_calls(
+    config: Any, datasets: Optional[List[str]], max_cases: int, region_selection: str, prompt_version: str,
+    batch_judge: bool,
+) -> str:
+    """What a run would ask, read off the workflows it would build. No model is called."""
+    prompts = load_prompts(prompt_version)
+    model = build_model(config)
+
+    def agent_lines(workflow) -> List[str]:
+        agents = {}
+        for edge in workflow.graph.edges:
+            for node in (edge.from_node, edge.to_node):
+                if getattr(node, "model", None):
+                    agents[node.name] = node
+        lines = []
+        for name, agent in agents.items():
+            thinking = getattr(agent.generate_content_config, "thinking_config", None)
+            level = getattr(thinking, "thinking_level", None)
+            level = getattr(level, "value", level)
+            used = getattr(agent.model, "model", None) or agent.model
+            searches = " + Google Search" if any("search" in getattr(t, "name", "") for t in agent.tools or []) else ""
+            lines.append(f"  {name}: {used}{f', thinking {str(level).lower()}' if level else ''}{searches}")
+        return lines
+
+    return "\n".join([
+        "Planned run (nothing is called):",
+        f"Datasets: {', '.join(datasets) if datasets else 'every itinerary dataset'}; up to {max_cases} case(s) each",
+        "Discovery, per case:",
+        *agent_lines(build_discovery_workflow(config, model, "Title", "Author", prompts)),
+        f"Composition, per case ({region_selection} region{'s' if region_selection == 'all' else ''}):",
+        *agent_lines(create_book_to_place_composition_workflow(model, prompts=prompts)),
+        f"Judge, per case: 1-2 calls to {_DEFAULT_JUDGE_MODEL}, {'one batch job' if batch_judge else 'one at a time'}",
+        f"Langfuse: {'environment ' + os.environ['LANGFUSE_TRACING_ENVIRONMENT'] if tracing_enabled() else 'no traces'}",
+    ])
+
+
+def main(argv: Optional[List[str]] = None):
     import argparse
 
     parser = argparse.ArgumentParser(description='Run scheduled evaluations')
@@ -1657,8 +1902,9 @@ def main():
     parser.add_argument(
         '--region-selection',
         choices=['first', 'all'],
-        default='all',
-        help="Region selection strategy: 'first' (single region) or 'all' (all regions). Default: all",
+        default=DEFAULT_REGION_SELECTION,
+        help="Regions composed per book: 'first' (one region, as the Home page does) or 'all'. "
+             "Scores from the two settings are not comparable. Default: first",
     )
     parser.add_argument(
         '--item-ids',
@@ -1679,19 +1925,61 @@ def main():
              'Included in the run name and metadata so runs can be filtered by version.',
     )
 
-    args = parser.parse_args()
-
-    results = asyncio.run(
-        run_all_evaluations(
-            output_dir=args.output_dir,
-            max_cases_per_dataset=args.max_cases,
-            dataset_names=args.datasets,
-            region_selection=args.region_selection,
-            item_ids=args.item_ids,
-            timeout_minutes=args.timeout_minutes,
-            prompt_version=args.prompt_version,
-        )
+    parser.add_argument(
+        '--outputs',
+        metavar='FILE',
+        help='Only score the itineraries in this eval_outputs_*.json or eval_results_*.json file; run no agent',
     )
+    parser.add_argument(
+        '--dry-run',
+        action='store_true',
+        help='Print the models and calls this run would use, then stop. Calls nothing',
+    )
+    add_batch_args(parser)
+    add_trace_args(parser)
+
+    args = parser.parse_args(argv)
+    if args.batch_resume and not args.outputs:
+        parser.error('--batch-resume needs --outputs: the file whose itineraries the job is scoring')
+    configure_tracing(args.no_trace)
+    batch = args.batch_judge or bool(args.batch_resume)
+
+    if args.dry_run:
+        print(planned_calls(
+            load_config(), args.datasets, args.max_cases, args.region_selection, args.prompt_version, batch,
+        ))
+        return
+
+    judge = None
+    if batch:
+        judge = BatchJudge(
+            _DEFAULT_JUDGE_MODEL,
+            Path(args.output_dir) / f"batch_judge_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+            api_key=os.getenv('GOOGLE_API_KEY'),
+            resume=args.batch_resume,
+        )
+
+    try:
+        if args.outputs:
+            results = asyncio.run(
+                score_saved_outputs(args.outputs, args.output_dir, os.getenv('GOOGLE_API_KEY', ''), judge)
+            )
+        else:
+            results = asyncio.run(
+                run_all_evaluations(
+                    output_dir=args.output_dir,
+                    max_cases_per_dataset=args.max_cases,
+                    dataset_names=args.datasets,
+                    region_selection=args.region_selection,
+                    item_ids=args.item_ids,
+                    timeout_minutes=args.timeout_minutes,
+                    prompt_version=args.prompt_version,
+                    batch_judge=judge,
+                )
+            )
+    except (BatchJudgeError, ValueError) as e:
+        print(f"\n❌ ERROR: {e}")
+        sys.exit(1)
 
     print("\n" + "=" * 60)
     print("Evaluation Summary")
