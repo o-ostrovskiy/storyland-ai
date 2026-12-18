@@ -24,12 +24,14 @@ def _current_block(instruction: str) -> str:
     return instruction.replace(READER_CLARITY_RULES, clarity_block())
 
 
-def test_v8_landmark_agents_are_still_current():
+def test_v8_landmark_formatter_is_still_current_and_the_researcher_was_until_v15():
     # v9 (ai-private#108) and v10 (ai#343) changed only the itinerary writers, so
-    # the current landmark agents are v8's (pinned in test_prompt_v9_composer_keeps_book_places).
+    # the landmark agents stayed v8's (pinned in test_prompt_v9_composer_keeps_book_places).
     # v12 (2026-12-09) swaps only the appended clarity block on the formatter.
-    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15")
-    assert load_prompts().landmark_researcher == load_prompts("v8").landmark_researcher
+    # v16 (2026-12-17) changes how the researcher writes its answer, not what it
+    # looks for (test_prompt_v16_compact_landmark_research.py).
+    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16")
+    assert load_prompts("v15").landmark_researcher == load_prompts("v8").landmark_researcher
     assert load_prompts().landmark_formatter == _current_block(load_prompts("v8").landmark_formatter)
 
 
