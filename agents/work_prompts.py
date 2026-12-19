@@ -39,6 +39,7 @@ from agents.prompts import (
     _inject_clarity_rules,
     _inject_tone_guardrail,
     load_prompts,
+    with_version,
 )
 from models.work import DEFAULT_WORK_KIND, WorkKind
 
@@ -88,7 +89,8 @@ def for_kind(kind: str, version: str = CURRENT_PROMPT_VERSION) -> AgentPrompts:
         )
         for name, extra in data.get("append", {}).items():
             changes[name] = changes.get(name, getattr(base, name)) + extra
-        _cache[version] = dataclasses.replace(base, **changes)
+        # ai-private#153: the copy keeps the version its blocks are read from.
+        _cache[version] = with_version(dataclasses.replace(base, **changes), version)
     return _cache[version]
 
 
