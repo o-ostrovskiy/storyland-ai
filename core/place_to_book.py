@@ -4,7 +4,7 @@ Place→book reverse-routing capability (AI layer).
 Resolves a destination to grounded, literal/vibe-labelled book candidates by
 running the place_to_book pipeline, then applying an output-side grounding
 filter and label invariants. Results are cached under the key
-``place2book:v1:<prompt version>:<normalized place>``, on disk in the deployed
+``place2book:v3:<prompt version>:<normalized place>``, on disk in the deployed
 app (see ``build_place_to_book_cache``), so they survive a restart.
 
 What gets cached (engineering-standards §2): a ``found`` answer for 30 days, a
@@ -77,7 +77,9 @@ APP_NAME = "storyland"
 # to wash out answers an older prompt gave. v2 (2026-11-22): the formatter gained
 # READER_CLARITY_RULES (agents/prompts.py) without a prompt-version bump, so the
 # prefix moves instead and no answer written under the old wording is served.
-_CACHE_KEY_PREFIX = "place2book:v2:"
+# v3 (ai-private#114): the key keeps the country ("saint petersburg|us"); a v2
+# key had merged "Saint Petersburg, USA" with "Saint Petersburg, Russia".
+_CACHE_KEY_PREFIX = "place2book:v3:"
 
 # Cache sizing: place→book lookups are cheap to keep and repeat often for the
 # seeded/landing destinations. A found answer is kept 30 days (Olga, 2026-12-10,
@@ -94,31 +96,30 @@ _NOT_FOUND_TTL_SECONDS = 60 * 60
 # Room for 30 days of places, so entries are not evicted before they expire.
 PLACE_TO_BOOK_MAX_ENTRIES = 5000
 
-_COUNTRY_SUFFIXES = (
-    "usa",
-    "united states",
-    "uk",
-    "united kingdom",
-    "england",
-    "scotland",
-    "ireland",
-    "france",
-    "italy",
-    "spain",
-    "portugal",
-    "japan",
-    "russia",
-)
+# A trailing ", <country>" and the code the key keeps for it: the backend's
+# map (storyland-services app/place_to_book/seed.py `_SUFFIX_COUNTRY`, ISO 3166,
+# England and Scotland as GB subdivisions), plus Spain, which this list had.
+_SUFFIX_COUNTRY = {
+    "portugal": "pt", "france": "fr", "japan": "jp", "italy": "it", "spain": "es",
+    "ireland": "ie", "russia": "ru",
+    "scotland": "gb-sct", "england": "gb-eng", "uk": "gb", "united kingdom": "gb",
+    "usa": "us", "united states": "us", "us": "us", "america": "us",
+}
 
 
 def normalize_place(place: object) -> str:
     """Normalize a free-text place into a stable cache key.
 
-    Lowercases, strips surrounding punctuation/whitespace, collapses internal
-    whitespace, and removes a single trailing ", <country>" qualifier so
-    "Lisbon" and "Lisbon, Portugal" share a key. Intentionally lighter than the
-    BE normalizer (which owns the canonical alias map) — this only needs to be a
-    consistent in-process cache key on the AI side.
+    Lowercases, strips surrounding punctuation/whitespace and collapses internal
+    whitespace. A single trailing ", <country>" becomes "|<country code>", so
+    "Saint Petersburg, USA" and "Saint Petersburg, United States" share a key and
+    "Saint Petersburg, Russia" gets its own (ai-private#114). It is the backend's
+    ``qualified_key`` rule (services#141): an unqualified place keys as before.
+    Intentionally lighter than the BE normalizer (which owns the canonical alias
+    map) — this only needs to be a consistent cache key on the AI side.
+
+    Why the country stays: the answer depends on it. Dropping it let whichever
+    of two same-named towns was asked first answer both, from the cache.
     """
     if not isinstance(place, str):
         return ""
@@ -128,8 +129,8 @@ def normalize_place(place: object) -> str:
         head, _, tail = text.rpartition(",")
         head = head.strip()
         tail = tail.strip()
-        if head and tail in _COUNTRY_SUFFIXES:
-            text = head
+        if head and tail in _SUFFIX_COUNTRY:
+            text = f"{head}|{_SUFFIX_COUNTRY[tail]}"
     return text
 
 
