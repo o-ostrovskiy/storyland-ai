@@ -213,23 +213,28 @@ def rewrite_journeys() -> Dict[str, dict]:
     return {"book": book, "film": film}
 
 
+#: ai-private#146: the rewrite cases pin v1 explicitly (as the agent cases pin v15),
+#: so a rewrite version bump does not touch them.
+REWRITE_RENDER_VERSION = "journey_rewrite_v1"
+
+
 def _journey_rewrite(out: Dict[str, str]) -> None:
     from core.journey_rewrite import build_prompt
 
     journeys = rewrite_journeys()
-    out["rewrite/book/note"] = build_prompt(journeys["book"], "Harry Potter", "J.K. Rowling", "book", "Old note on a budget")
-    out["rewrite/book/empty_note"] = build_prompt(journeys["book"], "Harry Potter", "J.K. Rowling", "book", "")
-    out["rewrite/book/no_note"] = build_prompt(journeys["book"], "Harry Potter", "J.K. Rowling", "book", None)
-    out["rewrite/film"] = build_prompt(journeys["film"], "The Great Gatsby", "Baz Luhrmann", "film", None)
-    out["rewrite/series"] = build_prompt(journeys["film"], ODD_TITLE, ODD_AUTHOR, "series", "A note")
+    out["rewrite/book/note"] = build_prompt(journeys["book"], "Harry Potter", "J.K. Rowling", "book", "Old note on a budget", version=REWRITE_RENDER_VERSION)
+    out["rewrite/book/empty_note"] = build_prompt(journeys["book"], "Harry Potter", "J.K. Rowling", "book", "", version=REWRITE_RENDER_VERSION)
+    out["rewrite/book/no_note"] = build_prompt(journeys["book"], "Harry Potter", "J.K. Rowling", "book", None, version=REWRITE_RENDER_VERSION)
+    out["rewrite/film"] = build_prompt(journeys["film"], "The Great Gatsby", "Baz Luhrmann", "film", None, version=REWRITE_RENDER_VERSION)
+    out["rewrite/series"] = build_prompt(journeys["film"], ODD_TITLE, ODD_AUTHOR, "series", "A note", version=REWRITE_RENDER_VERSION)
     clean = {"headline": "", "summary_text": "", "cities": [{"name": "Bern", "stops": [{"name": "Bridge"}]}]}
-    out["rewrite/clean_no_avoid"] = build_prompt(clean, "Night Train to Lisbon", "Pascal Mercier", "book", "")
+    out["rewrite/clean_no_avoid"] = build_prompt(clean, "Night Train to Lisbon", "Pascal Mercier", "book", "", version=REWRITE_RENDER_VERSION)
 
 
 def _retry(out: Dict[str, str]) -> None:
     from core.journey_rewrite import retry_prompt
 
-    out["rewrite/retry"] = retry_prompt("PROMPT", "stock wording: 'vibrant' in 'Vibrant views.'" * 10)
+    out["rewrite/retry"] = retry_prompt("PROMPT", "stock wording: 'vibrant' in 'Vibrant views.'" * 10, REWRITE_RENDER_VERSION)
 
 
 def _judges(out: Dict[str, str]) -> None:
