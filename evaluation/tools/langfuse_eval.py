@@ -244,106 +244,19 @@ class LangfuseEvalPipeline:
 
     def create_scoring_functions(self) -> List[str]:
         """
-        Create scoring functions in Langfuse for StoryLand AI evaluation.
+        The names of StoryLand AI's itinerary scoring functions.
+
+        The rubric texts live in one place, the versioned judge file
+        ``evaluation/judges/itinerary_quality_v1.json`` (read through
+        ``llm_scorer.SCORING_CRITERIA``). ai-private#148: this method used to
+        hold its own stale copy of the six texts, which it never sent anywhere.
 
         Returns:
-            List of created scoring function IDs
+            List of scoring function names, in the judge file's order
         """
-        scoring_functions = [
-            {
-                'name': 'book_relevance',
-                'description': 'Evaluates if itinerary locations are connected to the book\'s settings, themes, or author',
-                'prompt': (
-                    'Evaluate if the travel itinerary locations are directly connected to the book\'s '
-                    'settings, themes, characters, or author. Each suggested place should have a clear '
-                    'and meaningful connection to the literary work.\n\n'
-                    'Score 1-5 where:\n'
-                    '5 = All locations strongly connected to book\n'
-                    '4 = Most locations clearly relevant\n'
-                    '3 = Some locations relevant, some generic\n'
-                    '2 = Few relevant locations\n'
-                    '1 = No clear connection to book'
-                ),
-            },
-            {
-                'name': 'preference_adherence',
-                'description': 'Evaluates if recommendations respect user preferences (budget, pace, accessibility)',
-                'prompt': (
-                    'Evaluate if the travel recommendations respect the user\'s stated preferences '
-                    'including budget level, travel pace, accessibility needs, and interest in museums. '
-                    'The response should acknowledge and adapt to these preferences.\n\n'
-                    'Score 1-5 where:\n'
-                    '5 = Perfectly aligned with all preferences\n'
-                    '4 = Respects most preferences well\n'
-                    '3 = Acknowledges some preferences\n'
-                    '2 = Ignores most preferences\n'
-                    '1 = No consideration of preferences'
-                ),
-            },
-            {
-                'name': 'completeness',
-                'description': 'Evaluates if itinerary includes comprehensive details (cities, landmarks, author sites)',
-                'prompt': (
-                    'Evaluate if the response includes a comprehensive itinerary with cities, landmarks, '
-                    'and author-related sites. The itinerary should provide enough detail for the traveler '
-                    'to plan their trip.\n\n'
-                    'Score 1-5 where:\n'
-                    '5 = Comprehensive with all components\n'
-                    '4 = Good coverage of main elements\n'
-                    '3 = Basic itinerary, missing some details\n'
-                    '2 = Minimal information\n'
-                    '1 = Incomplete or vague response'
-                ),
-            },
-            {
-                'name': 'actionability',
-                'description': 'Evaluates if itinerary is practical with specific places and logistics',
-                'prompt': (
-                    'Evaluate if the itinerary is practical and actionable with specific places, '
-                    'suggested times of day to visit, and logistical notes. The traveler should be '
-                    'able to use this information to actually plan their trip.\n\n'
-                    'Score 1-5 where:\n'
-                    '5 = Highly detailed and actionable\n'
-                    '4 = Good practical details\n'
-                    '3 = Some actionable information\n'
-                    '2 = Vague suggestions\n'
-                    '1 = No practical details'
-                ),
-            },
-            {
-                'name': 'geographical_accuracy',
-                'description': 'Evaluates accuracy of locations and geographical information',
-                'prompt': (
-                    'Evaluate if the locations mentioned are real places that can be visited. '
-                    'Cities and landmarks should be correctly associated with their countries. '
-                    'The geographical information should be accurate.\n\n'
-                    'Score 1-5 where:\n'
-                    '5 = All locations accurate and real\n'
-                    '4 = Minor geographical details off\n'
-                    '3 = Some questionable locations\n'
-                    '2 = Multiple inaccuracies\n'
-                    '1 = Fictional or incorrect locations'
-                ),
-            },
-            {
-                'name': 'engagement',
-                'description': 'Evaluates if descriptions are engaging and evoke the spirit of the book',
-                'prompt': (
-                    'Evaluate if the summary and descriptions are engaging and evoke the spirit of '
-                    'the book. The language should capture the literary connection and make the trip '
-                    'feel like a meaningful journey.\n\n'
-                    'Score 1-5 where:\n'
-                    '5 = Highly engaging, captures book\'s spirit\n'
-                    '4 = Good descriptions, engaging tone\n'
-                    '3 = Adequate but generic descriptions\n'
-                    '2 = Dry or uninspiring\n'
-                    '1 = No literary connection in writing'
-                ),
-            },
-        ]
-
-        logger.info("creating_scoring_functions", count=len(scoring_functions))
-        return [sf['name'] for sf in scoring_functions]
+        names = list(SCORING_CRITERIA)
+        logger.info("creating_scoring_functions", count=len(names))
+        return names
 
     def export_evaluation_results(
         self,
