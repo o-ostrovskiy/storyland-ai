@@ -39,7 +39,7 @@ def create_city_agents(
         # Graph-scoped context (ADR #24): this researcher's only implicit
         # input is the BookContext from its direct predecessor, which has
         # no title/author/vibe — restore them explicitly.
-        instruction=book_facts_block(book_title, author, vibe, taste_context)
+        instruction=book_facts_block(book_title, author, vibe, taste_context, version=prompts.version)
         + prompts.city_researcher,
     )
 
@@ -49,7 +49,7 @@ def create_city_agents(
         output_schema=CityDiscovery,
         output_key="city_discovery",
         # storyland-ai-private#12: the formatter keeps or drops places too.
-        instruction=book_identity_block(book_title, author) + prompts.city_formatter,
+        instruction=book_identity_block(book_title, author, version=prompts.version) + prompts.city_formatter,
     )
 
     return city_researcher, city_formatter
@@ -85,7 +85,7 @@ def create_landmark_agents(
         # Graph-scoped context (ADR #24): this researcher's only implicit
         # input is the BookContext from its direct predecessor, which has
         # no title/author/vibe — restore them explicitly.
-        instruction=book_facts_block(book_title, author, vibe, taste_context)
+        instruction=book_facts_block(book_title, author, vibe, taste_context, version=prompts.version)
         + prompts.landmark_researcher,
     )
 
@@ -95,7 +95,7 @@ def create_landmark_agents(
         output_schema=LandmarkDiscovery,
         output_key="landmark_discovery",
         # storyland-ai-private#12: the formatter keeps or drops places too.
-        instruction=book_identity_block(book_title, author) + prompts.landmark_formatter,
+        instruction=book_identity_block(book_title, author, version=prompts.version) + prompts.landmark_formatter,
     )
 
     return landmark_researcher, landmark_formatter
@@ -131,7 +131,7 @@ def create_author_agents(
         # Graph-scoped context (ADR #24): this researcher's only implicit
         # input is the BookContext from its direct predecessor, which has
         # no title/author/vibe — restore them explicitly.
-        instruction=book_facts_block(book_title, author, vibe, taste_context)
+        instruction=book_facts_block(book_title, author, vibe, taste_context, version=prompts.version)
         + prompts.author_researcher,
     )
 
@@ -141,7 +141,7 @@ def create_author_agents(
         output_schema=AuthorSites,
         output_key="author_sites",
         # storyland-ai-private#12: the formatter keeps or drops places too.
-        instruction=book_identity_block(book_title, author) + prompts.author_formatter,
+        instruction=book_identity_block(book_title, author, version=prompts.version) + prompts.author_formatter,
     )
 
     return author_researcher, author_formatter

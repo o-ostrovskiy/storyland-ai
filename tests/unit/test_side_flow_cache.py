@@ -406,7 +406,9 @@ async def test_every_prompt_a_flow_reads_is_in_its_namespace(monkeypatch, flow):
 
     class Watched:
         def __getattr__(self, name):
-            read["agents"].add(name)
+            # ai-private#153: `version` names the prompt set, not an agent instruction.
+            if name != "version":
+                read["agents"].add(name)
             return getattr(real, name)
 
     def watch(module, name, kind, found):

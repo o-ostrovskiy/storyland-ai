@@ -659,7 +659,7 @@ its numbers say how the judge sees the output, not how a reader would. `judge_ca
 itinerary judge's six Langfuse score dimensions and does not fit these judges without new work. Nothing in the repo
 labels them for now.
 
-Use `--prompt-version <label>` to tag a run in Langfuse before merging a prompt change. Compare against previous runs by filtering on `prompt_version` in the Langfuse Runs view. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](PROMPT_CHANGELOG.md).
+Use `--prompt-version <label>` to tag a run in Langfuse before merging a prompt change. Compare against previous runs by filtering on `prompt_version` in the Langfuse Runs view. A run with `--prompt-version vN` sends all of vN: its agent instructions, its user messages, and the fixed blocks every agent factory adds (book identity and facts, the book-context reference and search hints, the place-to-book story searches). The loaded prompts carry their version (`AgentPrompts.version`) and each factory reads its blocks from it (storyland-ai-private#153; `tests/unit/test_factory_blocks_follow_version.py`). Before that fix, a candidate that edited `blocks` was evaluated with the current version's blocks. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](PROMPT_CHANGELOG.md).
 
 Production traces carry the prompt identity too: `LangfusePlugin` sets the trace `version` to `CURRENT_PROMPT_VERSION` and adds `prompt_version` + `prompt_hash` (a 12-char hash of the active `agents/prompts/vN.json` content, which tells an in-place edit apart from the published version) to trace metadata. Filter on those in the Langfuse Traces view to compare production behaviour across prompt changes. Prompts themselves stay in git; the app never reads prompts from Langfuse.
 
