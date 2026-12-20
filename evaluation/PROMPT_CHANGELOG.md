@@ -4,6 +4,23 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## journey_rewrite_v2: an empty travel note stays empty, and no travel note names the journey — 2026-12-19
+
+**Why:** ai-private#146. The first live journey-rewrite eval (2026-12-13, storyland-ai#373) passed 7 of 8. On Rebecca, whose saved journey has an empty travel note, `journey_rewrite_v1` wrote a note that opens with "This journey…" on all 3 tries, so the rewrite was refused. The code check (`STOCK_OPENING` in `core/journey_rewrite.py`) already catches it; the prompt said nothing about the note except that it is one of the texts to rewrite.
+
+### Changes
+| Where | Change |
+|---|---|
+| `agents/prompts/journey_rewrite_v2.json` | v1 plus one line in `rules`, right after the summary rule: if the old travel_note is empty, leave it empty. Otherwise write one or two sentences about the towns in their order and how to get from one to the next, starting with a town's name. No sentence of the note names the journey, trip, route, itinerary or tour, and none starts with "This". Every other key is v1's text. |
+| `core/journey_rewrite.py` | `JOURNEY_REWRITE_PROMPT_VERSION` = `journey_rewrite_v2`. |
+| `tests/unit/prompt_render_cases.py` | The rewrite render cases pin `journey_rewrite_v1` explicitly (as the agent cases pin v15), so v1 still renders byte-identical. |
+
+**Cache impact:** none. The rewrite has no cache of its own; the content hash of the agent prompt file is unchanged.
+
+**Eval runs:** needs eval (spend). Done when `make eval-journey-rewrite ARGS="--live --prompt-version journey_rewrite_v2"` passes 8 of 8 (Olga's call through the Eng Lead; v1's live run cost about $0.01).
+
+---
+
 ## v16: the landmark researcher writes one line per place — 2026-12-17
 
 **Why:** Olga, 2026-12-17: the search after a reader picks a book became very long. Langfuse, production, fresh runs: the wait before regions was 14–15 s (p50) from October to early December, 17 s in the week of 12-07 and 26 s in the week of 12-14 (p95 17 s → 46 s). The cause is the research model switch of 12-11 (`gemini-3.8-flash`, thinking low, for `city_researcher` and `landmark_researcher`; ai-private#110): `landmark_researcher` went from 4.3 s to 15.7 s (p50) and is the longest of the three parallel branches. The model writes about 87 tokens a second and the answer is 1,000–3,000 tokens of free text, so the step's time is the time to write it. `landmark_formatter` then turns that text into `LandmarkInfo` rows anyway.
