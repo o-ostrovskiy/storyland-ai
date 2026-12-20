@@ -36,7 +36,7 @@ logger = get_logger("storyland.core.journey_rewrite")
 #: word of it (2026-12-13, "every prompt we use must be versioned"). A wording
 #: change is a new file and a bump here, with an entry in
 #: evaluation/PROMPT_CHANGELOG.md and a run of ``make eval-journey-rewrite``.
-JOURNEY_REWRITE_PROMPT_VERSION = "journey_rewrite_v1"
+JOURNEY_REWRITE_PROMPT_VERSION = "journey_rewrite_v2"
 _PROMPTS_DIR = Path(__file__).resolve().parents[1] / "agents" / "prompts"
 
 

@@ -350,7 +350,8 @@ storyland-ai/
 │       ├── v15.json              # v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
 │       ├── v16.json              # Current prompts (CURRENT_PROMPT_VERSION): v15 + landmark_researcher writes one line per place (faster discovery)
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
-│       ├── journey_rewrite_v1.json  # The journey text rewrite prompt (core/journey_rewrite.py)
+│       ├── journey_rewrite_v2.json  # The journey text rewrite prompt (JOURNEY_REWRITE_PROMPT_VERSION): v1 + the travel note rule
+│       ├── journey_rewrite_v1.json  # The first journey text rewrite prompt (history, never edited)
 │       ├── screen_v1.json        # Film and series overlay, kept for history
 │       ├── screen_v2.json        # Film and series overlay (history)
 │       ├── screen_v3.json        # Film and series overlay (history)

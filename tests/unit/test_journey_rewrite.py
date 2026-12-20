@@ -282,3 +282,36 @@ def test_a_model_claim_in_the_opening_needs_an_attribution():
     check({**hedged, "summary_text": "Galt hides. Readers often name these peaks as the model for Galt's Gulch."}, "")
     plain = {"cities": [{"name": "A", "stops": [{"name": "S", "reason": "Brontë went to school here."}]}]}
     check({**plain, "summary_text": "Jane suffers. Cowan Bridge is the school that served as the model for Lowood."}, "")
+
+
+# ai-private#146: v1 wrote "This journey…" into Rebecca's empty travel note on all
+# 3 tries (live eval, 2026-12-13). v2 tells the model what the note is, and that an
+# empty note stays empty; the code check above still refuses the stock opening.
+TRAVEL_NOTE_RULE = "- travel_note: if the old travel_note is empty, leave it empty."
+
+
+def test_the_rewrite_uses_v2_and_its_prompt_has_the_travel_note_rule():
+    from core.journey_rewrite import JOURNEY_REWRITE_PROMPT_VERSION
+
+    assert JOURNEY_REWRITE_PROMPT_VERSION == "journey_rewrite_v2"
+    prompt = build_prompt(OLD, "Rebecca", "Daphne du Maurier", "book", "")
+    assert TRAVEL_NOTE_RULE in prompt
+    assert 'none starts with "This"' in prompt
+    # Control: v1 (published, never edited) has no such rule.
+    assert TRAVEL_NOTE_RULE not in build_prompt(OLD, "Rebecca", "Daphne du Maurier", "book", "", version="journey_rewrite_v1")
+
+
+def test_v2_changes_only_the_travel_note_rule():
+    from core.journey_rewrite import rewrite_prompt_text
+
+    v1, v2 = rewrite_prompt_text("journey_rewrite_v1"), rewrite_prompt_text("journey_rewrite_v2")
+    assert sorted(k for k in v1 if v1[k] != v2[k]) == ["description", "rules", "version"]
+    added = [line for line in v2["rules"].split("\n") if line not in v1["rules"].split("\n")]
+    assert len(added) == 1 and added[0].startswith(TRAVEL_NOTE_RULE)
+
+
+@pytest.mark.asyncio
+async def test_an_empty_note_kept_empty_is_accepted():
+    generate, calls = _gen(_answer(travel_note=""))
+    out = await rewrite_journey_text(OLD, title="Rebecca", creator="Daphne du Maurier", kind="book", generate=generate, travel_note="")
+    assert out["travel_note"] == "" and len(calls) == 1
