@@ -51,7 +51,7 @@ def create_story_researchers(
             tools=[google_search_tool],
             instruction=prompts.place_to_book_story_researcher.format(
                 place=place,
-                searches=prompt_block(searches).format(place=place),
+                searches=prompt_block(searches, prompts.version).format(place=place),
             ),
         )
         for name, searches in STORY_SEARCHES.items()

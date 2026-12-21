@@ -42,7 +42,7 @@ def create_region_analyzer_agent(
         output_schema=RegionAnalysis,
         output_key="region_analysis",
         instruction=(
-            book_identity_block(book_title, author) if book_title else ""
+            book_identity_block(book_title, author, version=prompts.version) if book_title else ""
         )
         + prompts.region_analyzer,
     )

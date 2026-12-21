@@ -155,6 +155,29 @@ class AgentPrompts:
     # run the general researcher alone.
     place_to_book_story_researcher: str = ""
 
+    @property
+    def version(self) -> str:
+        """The prompt version these instructions were loaded from.
+
+        storyland-ai-private#153: every agent factory reads the fixed blocks
+        (book identity and facts, the book-context reference and search hints,
+        the story searches) of THIS version, so an eval of a candidate
+        (``--prompt-version vN``) tests vN's blocks, not the current ones. Not
+        a dataclass field, so ``dataclasses.asdict`` (the Langfuse prompt sync,
+        the render pins) still lists only agent instructions. A set built by
+        hand, without ``load_prompts`` or ``for_kind``, is the current version.
+        """
+        return getattr(self, "_version", CURRENT_PROMPT_VERSION)
+
+
+def with_version(prompts: "AgentPrompts", version: str) -> "AgentPrompts":
+    """Mark ``prompts`` as loaded from ``version`` (see ``AgentPrompts.version``).
+
+    Set after ``dataclasses.replace`` too: a replaced copy starts unmarked.
+    """
+    object.__setattr__(prompts, "_version", version)
+    return prompts
+
 
 _LEGACY_SHARED = "legacy_shared"
 _shared_cache: dict[str, dict] = {}
@@ -200,7 +223,7 @@ def prompt_message(name: str, version: str = CURRENT_PROMPT_VERSION) -> str:
 SAME_TITLE_RULE = prompt_block("same_title_rule")
 
 
-def book_identity_block(book_title: str, author: str) -> str:
+def book_identity_block(book_title: str, author: str, version: str = CURRENT_PROMPT_VERSION) -> str:
     """Title + author header for the discovery agents that had neither.
 
     storyland-ai-private#12: under the graph runtime (ADR #24) a node sees only
@@ -211,12 +234,12 @@ def book_identity_block(book_title: str, author: str) -> str:
     back as Tokyo. ``tests/unit/test_book_identity_reaches_every_agent.py``
     fails if any agent in the discovery graph lacks the title or the author.
 
-    The text is ``blocks.book_identity`` of the current prompt version, so
-    editing it is a prompt-version change and flips the discovery namespace;
-    old region sets are never replayed.
+    The text is ``blocks.book_identity`` of ``version`` (the factories pass
+    their prompts' version, ai-private#153), so editing it is a prompt-version
+    change and flips the discovery namespace; old region sets are never replayed.
     """
-    return prompt_block("book_identity").format(
-        book_title=book_title, author=author, same_title_rule=prompt_block("same_title_rule")
+    return prompt_block("book_identity", version).format(
+        book_title=book_title, author=author, same_title_rule=prompt_block("same_title_rule", version)
     )
 
 
@@ -225,6 +248,7 @@ def book_facts_block(
     author: str,
     vibe: str | None = None,
     taste_context: dict | None = None,
+    version: str = CURRENT_PROMPT_VERSION,
 ) -> str:
     """Explicit book-facts header prepended to graph-scoped researcher instructions.
 
@@ -235,24 +259,24 @@ def book_facts_block(
     vibe/taste biasing that ride the discovery user prompt. On 1.x templates
     they saw all of it implicitly. This block restores those facts explicitly.
 
-    The text is ``blocks.book_facts*`` of the current prompt version (content
-    hashed into the cache version, MYS-222/MYS-462); only the choice of lines
-    lives here.
+    The text is ``blocks.book_facts*`` of ``version`` (content hashed into the
+    cache version, MYS-222/MYS-462; the factories pass their prompts' version,
+    ai-private#153); only the choice of lines lives here.
     """
     lines = [
-        prompt_block("book_facts").format(
-            book_title=book_title, author=author, same_title_rule=prompt_block("same_title_rule")
+        prompt_block("book_facts", version).format(
+            book_title=book_title, author=author, same_title_rule=prompt_block("same_title_rule", version)
         )
     ]
     if vibe:
-        lines.append(prompt_block("book_facts_vibe").format(vibe=vibe))
+        lines.append(prompt_block("book_facts_vibe", version).format(vibe=vibe))
     if taste_context:
         titles = ", ".join(taste_context.get("titles") or [])
         moods = ", ".join(taste_context.get("moods") or [])
         if titles:
-            lines.append(prompt_block("book_facts_loved").format(titles=titles))
+            lines.append(prompt_block("book_facts_loved", version).format(titles=titles))
         if moods:
-            lines.append(prompt_block("book_facts_moods").format(moods=moods))
+            lines.append(prompt_block("book_facts_moods", version).format(moods=moods))
     return "\n".join(lines) + "\n\n"
 
 
@@ -320,7 +344,7 @@ def load_prompts(version: str = CURRENT_PROMPT_VERSION) -> AgentPrompts:
         agents_data = _inject_clarity_rules(
             _inject_tone_guardrail(data["agents"], version=version), version=version
         )
-        _cache[version] = AgentPrompts(**agents_data)
+        _cache[version] = with_version(AgentPrompts(**agents_data), version)
     return _cache[version]
 
 
