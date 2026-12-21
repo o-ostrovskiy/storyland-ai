@@ -47,9 +47,11 @@ def create_book_context_agents(
     # Otherwise (eval workflow), instruct the agent to read from prior context.
     normalized_title = (book_title or "").strip()
     normalized_author = (author or "").strip()
-    # The words are the prompt version's blocks (agents/prompts/vN.json); only
-    # the choice between them is made here.
-    block = prompt_block
+    # The words are the prompt version's blocks (agents/prompts/vN.json), of the
+    # version these prompts were loaded from (ai-private#153); only the choice
+    # between them is made here.
+    def block(name: str) -> str:
+        return prompt_block(name, prompts.version)
     if normalized_title:
         if normalized_author:
             # storyland-ai-private#12: the author is what separates two works
@@ -88,7 +90,7 @@ def create_book_context_agents(
         output_key="book_context",
         # storyland-ai-private#12: the formatter keeps or drops locations too.
         instruction=(
-            book_identity_block(normalized_title, normalized_author)
+            book_identity_block(normalized_title, normalized_author, version=prompts.version)
             if normalized_title and normalized_author
             else ""
         )
