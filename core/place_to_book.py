@@ -238,6 +238,20 @@ def _repeats_place(text: Optional[str], place: str) -> bool:
     return len(typed) >= _TYPED_SENTENCE_WORDS and 2 * len(typed) >= len(words)
 
 
+def _short_location(maps_to: str, place: str) -> Optional[str]:
+    """What stays of a location that ``_repeats_place``: its first part, or None.
+
+    A resolved name can be as long as a sentence ("Saint-Rémy-de-Provence, Provence-Alpes-Côte d'Azur, France"), so its
+    length alone must not cost a real book its location. The first part stays when it is the first part of the typed
+    place, or when it is not typed text at all (a spot inside the place). Neither can carry a typed sentence.
+    """
+    head = re.split(r"[,،、，(]", maps_to, maxsplit=1)[0].strip()
+    words = grounding_token_set(head)
+    named = words == grounding_token_set(re.split(r"[,،、，(]", place_words(place), maxsplit=1)[0])
+    typed = words - _FUNCTION_WORDS <= grounding_token_set(place_words(place))
+    return head if words and (named or not typed) and not _repeats_place(head, place) else None
+
+
 def keep_guide_for(guide: dict, candidates: List[dict], place: str = "") -> dict:
     """Keep only what points at a book that survived the grounding filters.
 
@@ -328,7 +342,8 @@ def ground_blurbs(candidates: List[dict], researcher_text: str, place: str) -> L
     it in their answer proves nothing, and a sentence made of it has no evidence at all. ``description`` follows
     ``is_title_grounded``; ``why_it_fits`` needs ``WHY_MIN_SHARE`` of its words. An unbacked description becomes None
     and an unbacked reason becomes the description, or "" without one. The book stays: its title already passed the
-    title check. Only a ``maps_to`` that repeats a long typed text costs the book its place in the list.
+    title check. A ``maps_to`` that repeats a long typed text is cut to its first part; only when that part is
+    typed text too, and not the place's own name, does the book lose its place in the list.
 
     Limit: this catches text the formatter adds or copies from the place. Text that a researcher was talked into
     writing in its own words is in the evidence, so only the prompt guards against it.
@@ -349,9 +364,11 @@ def ground_blurbs(candidates: List[dict], researcher_text: str, place: str) -> L
             logger.info("place_to_book_blurb_removed", field="why_it_fits", title=c.get("title"))
             entry["why_it_fits"] = entry.get("description") or ""
         if _repeats_place(entry.get("maps_to"), place):
-            # ``enforce_label_invariants`` then drops a literal book: it has no location left.
-            logger.info("place_to_book_blurb_removed", field="maps_to", title=c.get("title"))
-            entry["maps_to"] = None
+            # Without a location left, ``enforce_label_invariants`` drops a literal book.
+            entry["maps_to"] = _short_location(entry["maps_to"], place)
+            logger.info(
+                "place_to_book_blurb_removed", field="maps_to", title=c.get("title"), shortened=bool(entry["maps_to"])
+            )
         grounded.append(entry)
     return grounded
 
