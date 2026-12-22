@@ -23,8 +23,8 @@ def _agents(version: str) -> dict:
 
 
 def test_v16_landmark_research_is_still_current():
-    # v17 changed place_to_book only (test_place_text_is_data.py).
-    assert CURRENT_PROMPT_VERSION in ("v16", "v17")
+    # v17 changed place_to_book only (test_place_text_is_data.py); v18 is in test_prompt_v18_reasons.py.
+    assert CURRENT_PROMPT_VERSION in ("v16", "v17", "v18")
     assert _agents(CURRENT_PROMPT_VERSION)["landmark_researcher"] == _agents("v16")["landmark_researcher"]
 
 

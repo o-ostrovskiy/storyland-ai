@@ -349,7 +349,8 @@ storyland-ai/
 │       ├── v13.json              # + plainer book recommendations
 │       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
 │       ├── v15.json              # v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
-│       ├── v17.json              # Current prompts (CURRENT_PROMPT_VERSION): v16 + the typed place is quoted as data (place→book)
+│       ├── v18.json              # Current prompts (CURRENT_PROMPT_VERSION): v17 + every book suggestion names a journey city or a book theme
+│       ├── v17.json              # v16 + the typed place is quoted as data (place→book)
 │       ├── v16.json              # v15 + landmark_researcher writes one line per place (faster discovery)
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
 │       ├── journey_rewrite_v2.json  # The journey text rewrite prompt (JOURNEY_REWRITE_PROMPT_VERSION): v1 + the travel note rule
@@ -429,7 +430,7 @@ Agent prompts include reliability improvements:
 - **Error handling:** `"If the tool returns an error, report it clearly and explain what went wrong"`
 - **Disambiguation:** Book title and author injected into search queries to avoid confusion with similarly-named books
 
-**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v17.json` (`v1.json`–`v16.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v17`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
+**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v18.json` (`v1.json`–`v17.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v18`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
 
 ## Deployment
 

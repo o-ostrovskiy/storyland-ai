@@ -131,7 +131,15 @@ from pathlib import Path
 # DESTINATION; the user message and the search phrases carry no reader text at
 # all. The place2book key moves to place2book:v3:v17:…, which this change needs;
 # the discovery and compose caches refill once, which it does not.
-CURRENT_PROMPT_VERSION = "v17"
+# v18 (2026-12-21, storyland-ai-private#167): v17 + the two book_recommendation
+# agents. In the eval of 2026-12-16 (v15: 5 of 10 books) all four bad reasons
+# were on "author" picks: tied to the author or the style only, too general, or
+# carrying the reader's book's subject over to another book. Every suggestion
+# now needs a tie to a journey city or a theme of the reader's book, and its
+# reason names that tie and says only what the research says about the
+# suggested book. The saved book suggestions refill, which this change needs;
+# the discovery and compose caches refill once, which it does not.
+CURRENT_PROMPT_VERSION = "v18"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}

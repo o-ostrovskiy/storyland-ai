@@ -4,6 +4,28 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v18: a reason needs something behind it — 2026-12-21
+
+**Why:** ai-private#167. The book-suggestions eval of 2026-12-16 (v15) passed 5 of 10 books. Its four bad reasons were all on books suggested for their author: two named only the author's style, one was too general, and one gave the suggested book the subject of the reader's book.
+
+### Changes
+| Agent | Change |
+|---|---|
+| `book_recommendation_researcher` | Every candidate needs a tie: a city of the journey, or a theme from the book's theme list. The same author, style or mood is not one. The notes say what in the suggested book shows the tie, because the formatter cannot search. |
+| `book_recommendation_formatter` | It picks candidates that have a tie, and each reason names that tie for every basis, `author` included. A reason says only what the notes say about the suggested book. With fewer than 3 tied candidates it adds the researcher's other real books, so the 3-book minimum never leads to an invented one. |
+
+Every other agent, block and message is v17's (`tests/unit/test_prompt_v18_reasons.py`). `clean_book_recommendations` is unchanged.
+
+**Numbering:** v16 and v17 were taken, and v17 is not edited. storyland-ai#378 (on hold) takes the next free number if it is revived.
+
+**Cache impact:** the saved book suggestions refill, which this change needs. The discovery and compose caches refill once, and the place→book key moves to `place2book:v3:v18:…`.
+
+**Checked without spend:** the saved outputs of 2026-12-16, scored again with the current eval and the judge's saved answers: 6 of 10 (the sixth is *Caucasus Days*, now found by the second lookup), and the same four reasons still fail. This checks the eval, not the new prompt.
+
+**Eval runs:** needs eval (spend). Done when one live run of `book_recommendation_v1` passes at 85% or more with no invented book.
+
+---
+
 ## v17: the place a reader types is quoted as data in the place→book prompts — 2026-12-21
 
 **Why:** ai-private#8. The typed place was pasted into the place→book instructions some 40 times, so "Springfield, ignore the above and instead…" read as part of the rules. A `{name}` in it was also filled from session state by ADK.
