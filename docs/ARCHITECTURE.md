@@ -1122,6 +1122,13 @@ Researcher agents are configured with Gemini's built-in `google_search` and thei
 - The guard itself is unchanged. If the second attempt does not search either, the payload is still unverified.
 - Cost: one extra researcher call on the affected runs. The replaced response's tokens are not in the run's reported token usage.
 
+**Addendum (2026-12-22, storyland-ai-private#7): the author and book-context researchers are asked once more too, for every kind of work.** Skipping depends on the model more than on the wording. With the same instruction, `city_researcher` skipped in 12 of 35 production book runs on `gemini-3.1-flash-lite-preview` and in 1 of 85 on `gemini-3.8-flash` with low thinking (12-04 to 12-21). Two earlier rewordings changed nothing. The author and book-context researchers stay on flash-lite and skipped in 19 of 120 and 13 of 122 runs.
+
+- One retry, never a loop. It is cut off after `FACT_RETRY_SECONDS` (20 s) and the first answer stands. When the first request itself took longer than that, there is no retry.
+- `book_context_researcher` is wrapped in the local-atmosphere flow as well.
+- The answer carries how the retry ended (`searched`, `still_unsearched`, `failed`), and the Langfuse generation shows it as `metadata.search_retry`. The rate to watch is the share of these researchers with no search receipt.
+- City and landmark keep the 2026-12-15 behavior: a book's answer from memory is not asked again there.
+
 ### Files Affected
 
 - `common/search_grounding.py` (new), `common/logging.py` (Sentry allowlist; query strings deliberately never forwarded — they embed the user-supplied book title)
@@ -1520,8 +1527,13 @@ with validated QIDs, a name resolved only to one clear place, written works only
 
 **Consequences.** Production behaviour is unchanged until Olga picks a default from the comparison table. A Wikidata
 outage leaves `both` on search alone. The card's MCP transport (the Wikidata project's MCP server as a second
-`WikidataSource`) and reusing the gateway's place QID (services#210) come in Part 3; the HTTP source stays the
-transport here.
+`WikidataSource`) is ADR 43; the HTTP source stays the transport here.
+
+**Update (2026-12-21): the gateway's place id is reused (Part 4).** `POST /place-to-book` takes an optional `place_qid`,
+the Wikidata id that the gateway's place check already read from its geocoder. The lookup then skips its search by name
+and its "is this a place" query, and it cannot pick another town with the same name. The field is optional on both
+sides: a missing or malformed id counts as missing, and the name is searched as before. `search` asks Wikidata nothing,
+so in production the id changes neither the answer nor the cache key; a Wikidata variant's key carries it.
 
 ## 43. The Wikidata MCP Server Is a Second Transport, Chosen per Eval Run; HTTP Stays the Default (2026-12-01)
 
@@ -1721,7 +1733,13 @@ Prompt v13 changes only `book_recommendation_formatter`: one concrete tie per re
 ### Trade-offs
 - The cleanup cannot tell a bracketed original-language title from a bracketed part of the real title that ends the title. A title that ends in a bracket loses it; a title that is only a bracket is left as it was.
 - "Source book" becomes the bare title, without italics: the reason is plain text.
-- Whether a reason has a real tie and true facts is checked only by the eval's judge, not in code.
+- Whether a reason has a real tie and true facts is checked only by the eval's judge, not in code. (Since 2026-12-22 code checks that a tie is named; see the addendum.)
+
+**Addendum (2026-12-22, storyland-ai-private#167): a book without a tie is dropped in code; the researcher keeps the shared model.** On flash-lite the researcher searched in 2 of 10 eval runs with prompts v12, v15 and v18 alike, so most reasons came from the model's memory.
+
+- **Tried and not taken:** the researcher on `gemini-3.8-flash` searched every time and passed 8 of 9 books against 6 of 10, but an answer took a median of 21 seconds instead of 8 and cost about $0.10 instead of $0.02. The product decision was to keep the faster answer. The code for it is in this repo's history (614f4f2).
+- `drop_untied_books` (`agents/book_ties.py`) reads each reason for the name of a journey city or a telling word of a saved theme, after taking out the reader's book title. A book with neither goes when at least 3 others have a tie. On 99 recorded reasons it drops 4 of the 8 bad ones and 2 of the 91 good ones, which say the theme in other words.
+- It reads words, not meaning. The false claims in those evals were already in the researcher's notes, so comparing a reason with the notes would not find them.
 
 ## 52. Research Is Stored Apart From the Writing Prompts, and Each Place Is Its Own Row (2026-12-15)
 
@@ -1864,6 +1882,99 @@ caches had kept the country since services#141; this was the last store that mer
 **Cost:** "Lisbon, Portugal" no longer shares "Lisbon"'s entry, so a qualified query runs once more before it is
 cached. The prefix bump empties the cache once; the prompt is unchanged.
 
+## 56. An Answer Says Whether It Was Cached, and a Caller Can Ask for a Cached Answer Only (2026-12-21, ai-private#152)
+
+**Decision:** the gateway limits how many *new* searches a day it pays for, so it has to know which answers cost nothing.
+
+- `POST /itinerary/discover` takes an optional `cache_only` (default false). The `regions` event carries `cached`: true
+  when this request searched nothing, false after a run of its own.
+- A `cache_only` hit streams the same events as any hit (`started`, `metadata`, `regions`, `done`). A miss streams one
+  event, `not_cached`, and ends: no `started`, no `done`, no `job_id`. No session exists, so nothing can be composed.
+- `POST /place-to-book` takes `cache_only` too, and its answer carries `cached`. On a miss it answers `cached: false`,
+  `found: false` with no candidates, and writes nothing. A cached "no books here" answers `cached: true`, `found: false`.
+
+**What counts as a miss:** no entry, an expired one, an entry that can't be read or holds no regions, the cache switched
+off, and a film entry whose landmark search never ran, which no reader is served (ai-private#150). A run in progress for the same book
+is a miss as well: `cache_only` neither waits for it nor joins it. An unreadable discovery entry is now a miss for a
+normal discover too; before, it failed the request.
+
+**Why `not_cached` is its own event:** an `error` event is a failed search to every existing consumer, and a miss is an
+expected answer. The entry is read once, before the session is created, and replayed from that read, so an entry that
+expires in between cannot start a paid run.
+
+**A shared run counts as cached.** A reader who joins another reader's run (ADR #53) gets `cached: true`: the first
+request already paid for the search.
+
+**Limits:** a `cache_only` request still counts toward `RATE_LIMIT_REQUESTS` and holds an in-flight slot while it reads.
+A service older than this change ignores `cache_only` and runs the full search, so the gateway may send it only once this
+version is deployed. Such an answer has no `cached` key; a caller treats a missing key as a new search.
+
+## 57. The Place a Reader Types Is Data, in the Prompt and in the Answer (2026-12-21, ai-private#8)
+
+**Decision:** three layers, because none is enough alone.
+
+1. **Clean** (`common/place_text.py::place_for_prompt`): letters, marks and digits of any script plus the punctuation that
+   place names use; everything else is removed. The result is one line without braces, quotes, tags, links or hidden
+   characters. Braces matter most: ADK fills `{name}` in an instruction from session state.
+2. **Quote** (prompt v17): each place→book agent sees the place once, in a `<destination>` block declared as data. No other
+   byte of any instruction or message depends on what was typed, and a test holds that through the real runner.
+3. **Check the answer** (`core/place_to_book.py::ground_blurbs`): a `description` must pass the same rule as a title, because the
+   formatter copies it from the research. A `why_it_fits` line needs half its words in the research, because the formatter
+   writes it. The typed words count for neither: the researchers read them, so finding them in the research proves
+   nothing. "The research" here is everything the formatter was handed. The title check is stricter and reads only
+   researchers that searched, so a description can still come from a researcher's memory. Unbacked text is removed and the
+   book stays, since its title passed its own check. A `maps_to`, `pick`, moment
+   or kind line may name the place, so it goes only when it repeats seven or more typed words. An official name can be that
+   long ("Saint-Rémy-de-Provence, Provence-Alpes-Côte d'Azur, France"), so a `maps_to` is first cut to its part before the
+   comma: the place's own name, or a spot inside it. The book is dropped only when that part is other typed text.
+
+**Why instruction-shaped text is not rejected:** no word list separates an attack from "Truth or Consequences" or
+"Nothing, Arizona", and refusing real places is worse than the defect.
+
+**Limits:** a researcher that is talked into writing something in its own words puts it into the evidence, so only
+layers 1 and 2 stand against that. A repeat of fewer than seven typed words in a location or a guide line passes. An answer is cached under the attacker's own string, so no other reader gets it.
+
+## 58. A Place Also Answers With Films and Series, Searched Beside the Books (2026-12-21, storyland-team-os#78)
+
+**Context.** Readers also come to a place for a film. `POST /place-to-book` should return films and series too, each
+marked as set there or filmed there, and its books must not change in any way. "The story takes place here" and "scenes were shot
+here" read alike to a model, and a filming place sold as the setting is the mistake a fan notices first.
+
+**Decision.**
+1. `PlaceStoryResolver` (`core/place_stories.py`) extends `PlaceToBookResolver` and is what the API serves. Its parent
+   answers the books; it adds `stories`. The films have their own graph (`create_place_to_story_workflow`: one researcher, one
+   formatter), session and cache entry (`place2story:v1:<prompt version>:<place>`), and run at the same time. Putting films
+   into the book researchers was rejected: longer research prompts made the model search less (v14), and every book
+   answer would have changed.
+2. `screen_claims` lists every proven claim: `set_here`, `filmed_here` or both (Olga, 2026-12-22: a film that is set and
+   filmed in a place shows both labels). `screen_claim` is the first of them, `set_here` when it is there, for a reader of one claim.
+   `maps_to` belongs to that first claim.
+3. The researcher writes one fixed line per confirmed tie. A plain code node (`place_to_story_lines`) numbers those lines,
+   and the formatter hands back numbers (`set_line`, `filmed_line`): it names no claim and copies no sentence. Copying long
+   lines into JSON made the model loop (4 of 19 eval cases, 2026-12-22), so its answer is also capped at 4,096 tokens. Code
+   keeps a claim only when its line names the title and then makes that claim about this place under its whole name
+   (`supports_claim`): not "New York" for York, not a place that "stands in" for another, not a sentence with a "not" in it.
+   The line must also speak about this very work (`line_works`): the heading above it, or the line itself, names the title
+   with the draft's year and not the other kind. *In Cold Blood* is a film of 1967 and a miniseries of 1996, and a line whose
+   passage does not say which one it means proves nothing.
+   A claim without such a line is left out, never changed to the other one, and a title with neither is dropped.
+   A researcher that answers without searching is asked again, up to 8 times in 4 runs, and told why.
+4. `stories: null` means that nobody looked or the search could not be completed, and `[]` means that it found none.
+   Finished books wait at most 8 s for their films. A slower search gives `null`, goes on for up to 90 s and is saved for the
+   next request. A failed one gives `null` and is not paid for again for 10 minutes. `found`, `message` and `cached` stay about the books.
+5. `PLACE_FILMS_ENABLED` turns films on; the default is off (2026-12-22). Off, the API serves the plain
+   `PlaceToBookResolver`: no film search, no cost, `stories: null`, and films saved earlier are not read. The gateway has its
+   own switch of the same name, so either service alone can keep films from readers.
+6. When the book researchers that searched say that the place is invented (`says_place_is_invented`), `stories` is `[]`,
+   whatever the film search found. An empty book search that says nothing of the kind is inconclusive (Luga, 2026-11-21): it
+   touches no film, and it is not saved as "no books here" either.
+
+**Consequences.** A place that is not cached costs one more search agent and one more formatter. An older gateway ignores
+`stories`; a newer gateway reads a missing key as `null`. Whether a title exists is not checked here: the gateway checks it against TMDB. In
+the eval of 2026-12-22 the claim check kept 44 of 46 titles; one of the two it dropped is a true film. The film search
+was completed for only 9 of 19 places, which the numbered lines and the repeated tries are for: not measured live yet.
+The check cannot catch a false line that the researcher itself wrote (*Gladiator* "was filmed in the Colosseum").
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
@@ -1908,6 +2019,9 @@ cached. The prefix bump empties the cache once; the prompt is unchanged.
 | **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; the file only grows |
 | **Shared runs (ADR #53)** | Simultaneous requests for one book cost one run, and a waiting request takes over when that run fails | In memory, so it covers one worker only |
 | **Side-flow cache (ADR #54)** | A repeated expansion, local outing or book recommendation costs no model call, and a prompt change empties only its own flow | The same answer for every reader who asks the same thing for 30 days |
+| **`cached` + `cache_only` (ADR #56)** | The gateway charges its daily search limit only for new searches | One extra request on a miss |
+| **Typed place as data (ADR #57)** | Text typed as a place cannot change an instruction, and cannot reach the reader as a book blurb | Prompt v17 empties the discovery and compose caches once |
+| **Films beside the books (ADR #58)** | A place answers with films marked set or filmed there, and its books do not move by a byte | One more search and one more model call for a place that is not cached; a true film whose sentence the check cannot read is dropped |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
 

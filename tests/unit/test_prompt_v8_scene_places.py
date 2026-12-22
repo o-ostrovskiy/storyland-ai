@@ -30,7 +30,7 @@ def test_v8_landmark_formatter_is_still_current_and_the_researcher_was_until_v15
     # v12 (2026-12-09) swaps only the appended clarity block on the formatter.
     # v16 (2026-12-17) changes how the researcher writes its answer, not what it
     # looks for (test_prompt_v16_compact_landmark_research.py).
-    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16")
+    assert CURRENT_PROMPT_VERSION in ("v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18")
     assert load_prompts("v15").landmark_researcher == load_prompts("v8").landmark_researcher
     assert load_prompts().landmark_formatter == _current_block(load_prompts("v8").landmark_formatter)
 

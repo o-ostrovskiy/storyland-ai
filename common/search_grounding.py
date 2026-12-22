@@ -55,6 +55,16 @@ from urllib.parse import urlparse
 #: to Google in this run.
 RESEARCH_REUSED = "storyland_research_reused"
 
+#: ``LlmResponse.custom_metadata`` key on the answer of a researcher that was asked
+#: a second time (agents/search_retry.py): "searched", "still_unsearched" or "failed".
+SEARCH_RETRY = "storyland_search_retry"
+
+
+def search_retry_status(response: object) -> Optional[str]:
+    """How the second request ended, or None when there was none."""
+    metadata = getattr(response, "custom_metadata", None)
+    return metadata.get(SEARCH_RETRY) if isinstance(metadata, dict) else None
+
 
 def is_reused_research(response: object) -> bool:
     """True when ``response`` is saved research, not a live model answer."""
@@ -215,3 +225,11 @@ def extract_search_metadata(response: object) -> Optional[SearchMetadata]:
         return SearchMetadata(queries=merged, sources=sources)
     except Exception:  # pragma: no cover - defensive, shape changes only
         return None
+
+
+def cited_passages(response: object) -> list[str]:
+    """The passages of a grounded answer that Gemini ties to a page
+    (``grounding_supports[].segment.text``); [] on the tool-call channel."""
+    supports = getattr(getattr(response, "grounding_metadata", None), "grounding_supports", None) or []
+    texts = (getattr(getattr(s, "segment", None), "text", None) for s in supports)
+    return [t for t in texts if isinstance(t, str) and t]

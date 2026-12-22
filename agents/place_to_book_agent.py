@@ -13,6 +13,7 @@ same google_search researcher pass already used across discovery.
 
 from google.adk.agents import LlmAgent
 
+from common.place_text import place_for_prompt
 from models.place_to_book import PlaceToBookCandidates
 from agents.prompts import AgentPrompts, load_prompts, prompt_block
 
@@ -44,6 +45,7 @@ def create_story_researchers(
         prompts = load_prompts()
     if not prompts.place_to_book_story_researcher:
         return []
+    place = place_for_prompt(place)
     return [
         LlmAgent(
             name=name,
@@ -83,6 +85,8 @@ def create_place_to_book_agents(
     if prompts is None:
         prompts = load_prompts()
 
+    # Reader text: cleaned here, and quoted as data by the prompt itself (v17).
+    place = place_for_prompt(place)
     researcher_instruction = prompts.place_to_book_researcher.format(place=place)
     formatter_instruction = prompts.place_to_book_formatter.format(place=place)
 

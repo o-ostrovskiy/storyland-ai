@@ -38,6 +38,7 @@ from .discovery_agents import (
 )
 from .book_recommendation_agent import create_book_recommendation_agents
 from .place_to_book_agent import create_place_to_book_agents, create_story_researchers
+from .place_to_story_agent import create_place_to_story_agents, create_story_lines_node
 from .wikidata_nodes import (
     create_research_node,
     create_wikidata_evidence_node,
@@ -68,6 +69,18 @@ def _with_thinking_level(config, level: str):
         thinking_level=types.ThinkingLevel(level.upper())
     )
     return config
+
+
+#: Longest second request of the book-context and author researchers. Their first one
+#: takes about 5 s. Two of these fit well inside WORKFLOW_TIMEOUT (300 s by default).
+FACT_RETRY_SECONDS = 20.0
+
+
+def _retry_unsearched(researcher) -> None:
+    """Ask a researcher that answered from memory once more, for at most ``FACT_RETRY_SECONDS``."""
+    researcher.model = with_search_retry(
+        researcher.model, researcher.name, any_unsearched=True, max_seconds=FACT_RETRY_SECONDS
+    )
 
 
 def create_book_to_place_discovery_workflow(
@@ -184,6 +197,9 @@ def create_book_to_place_discovery_workflow(
             researcher.name,
             any_unsearched=work_kind != DEFAULT_WORK_KIND,
         )
+    # ai-private#7: these two skipped the search in 11-16% of production runs.
+    for researcher in (book_context_researcher, author_researcher):
+        _retry_unsearched(researcher)
     if research_run is not None:
         # Last: the key reads each researcher's final instruction, model and
         # config. The three place researchers read the book context, so their
@@ -283,6 +299,7 @@ def create_local_atmosphere_workflow(
     book_context_researcher, book_context_formatter = create_book_context_agents(
         model, google_search, book_title=book_title, author=author, prompts=prompts
     )
+    _retry_unsearched(book_context_researcher)
     local_researcher, local_formatter = create_local_atmosphere_agents(
         model,
         google_search,
@@ -417,6 +434,7 @@ def create_place_to_book_workflow(
     *,
     variant: str = "search",
     wikidata_source=None,
+    place_qid: str | None = None,
 ):
     """
     Create the place→book reverse-routing workflow (AI candidate layer).
@@ -462,6 +480,8 @@ def create_place_to_book_workflow(
         variant: ``search`` · ``wikidata`` · ``both``.
         wikidata_source: The ``WikidataSource`` to ask; required unless
             ``variant`` is ``search``.
+        place_qid: The place's Wikidata id when the caller has it; the lookup
+            then skips its name search. Unused by ``search``.
 
     Returns:
         Workflow graph for the place→book flow.
@@ -479,7 +499,7 @@ def create_place_to_book_workflow(
     )
 
     if variant == "wikidata":
-        lookup = create_wikidata_lookup_node(wikidata_source, place)
+        lookup = create_wikidata_lookup_node(wikidata_source, place, place_qid)
         edges = [(START, lookup, create_wikidata_evidence_node(place), formatter)]
     else:
         branches = [
@@ -487,7 +507,7 @@ def create_place_to_book_workflow(
             *create_story_researchers(model, google_search_tool, place=place, prompts=prompts),
         ]
         if variant == "both":
-            branches.append(create_wikidata_lookup_node(wikidata_source, place))
+            branches.append(create_wikidata_lookup_node(wikidata_source, place, place_qid))
             evidence = create_wikidata_evidence_node(place)
         else:
             evidence = create_research_node(place)
@@ -502,3 +522,26 @@ def create_place_to_book_workflow(
             ]
 
     return Workflow(name="place_to_book_workflow", edges=edges)
+
+
+def create_place_to_story_workflow(
+    model, google_search_tool, place: str, prompts: AgentPrompts | None = None
+) -> Workflow | None:
+    """Films and series for a place (storyland-team-os#78)::
+
+        START → place_to_story_researcher [google_search]
+              → place_to_story_lines      (numbers the SET and FILMED lines)
+              → place_to_story_formatter  [output_schema=PlaceStories]
+              → state["last_place_to_story"]
+
+    A graph of its own beside ``place_to_book``, so no book agent sees a film and
+    a failed film search cannot cost the reader the books. None for a prompt
+    version older than v18.
+    """
+    agents = create_place_to_story_agents(model, google_search_tool, place=place, prompts=prompts)
+    if agents is None:
+        return None
+    researcher, formatter = agents
+    return Workflow(
+        name="place_to_story_workflow", edges=[(START, researcher, create_story_lines_node(), formatter)]
+    )

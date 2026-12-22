@@ -16,6 +16,7 @@ from common.logging import configure_logging, get_logger
 from core.cache import build_place_to_book_cache
 from core.executor import WorkflowExecutor
 from common.request_source import MCP_SOURCE, RequestSource
+from core.place_stories import PlaceStoryResolver
 from core.place_to_book import PLACE_TO_BOOK_MAX_ENTRIES, PLACE_TO_BOOK_TTL_SECONDS, PlaceToBookResolver
 from core.types import ExecutorConfig
 from api.ratelimit import InFlightLimiter, SlidingWindowRateLimiter
@@ -170,11 +171,16 @@ def get_place_to_book_resolver() -> PlaceToBookResolver:
     same real tracing as discover/compose/local-atmosphere (WorkflowExecutor's
     ``_create_langfuse_plugin``), instead of the credential-less observer this
     resolver used to build.
+
+    With PLACE_FILMS_ENABLED it is the books' resolver plus films and series
+    (``core/place_stories.py``). Without it, the default, films are never searched or read.
     """
     global _place_to_book_resolver
     if _place_to_book_resolver is None:
         app_state = get_app_state()
-        _place_to_book_resolver = PlaceToBookResolver(
+        films = app_state.config.place_films_enabled
+        get_logger("storyland.api").info("place_films_effective", enabled=films)
+        _place_to_book_resolver = (PlaceStoryResolver if films else PlaceToBookResolver)(
             model=app_state.executor.model,
             cache=build_place_to_book_cache(
                 app_state.config,

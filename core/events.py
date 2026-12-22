@@ -48,11 +48,26 @@ class MetadataReady:
 
 @dataclass(frozen=True)
 class RegionsReady:
-    """Discovery complete, regions available for user selection."""
+    """Discovery complete, regions available for user selection.
+
+    ``cached`` is True when this request searched nothing: its regions were
+    replayed from the discovery cache, or taken from another reader's run for
+    the same book (ADR #53, #56).
+    """
 
     job_id: str
     regions: List[dict]
     analysis_note: str
+    cached: bool = False
+
+
+@dataclass(frozen=True)
+class NotCached:
+    """The whole answer to a ``cache_only`` discover with no usable cached entry.
+
+    It is the only event of that stream: no session or job exists, so there is
+    no job_id to compose from, and nothing was searched (ADR #56).
+    """
 
 
 @dataclass(frozen=True)
@@ -119,6 +134,7 @@ DomainEvent = (
     | JobStarted
     | MetadataReady
     | RegionsReady
+    | NotCached
     | ItineraryReady
     | ExpansionReady
     | BookRecommendationsReady

@@ -11,16 +11,21 @@ Deterministic checks per case:
   * none of them is the source book (its own title or an original-language title in ``source_aliases``);
   * no book appears twice;
   * every book exists: Open Library's search API (``openlibrary.org/search.json``) finds the title as a phrase
-    in some edition's title (so translations count), the subtitle and punctuation dropped;
+    in some edition's title (so translations count), the subtitle and punctuation dropped. A title it does not find
+    gets a second lookup: Open Library's books by that author with the same title words in any order, then Google
+    Books. Each book's ``confirmed_by`` says which lookup found it;
   * the author is right: Open Library lists that title under that author.
 
 Judge check (the pinned judge, ``_DEFAULT_JUDGE_MODEL`` in ``llm_scorer.py``; ``--judge-model`` overrides it):
 each reason must tie the book to a destination or to the source book's themes, specifically, without invented
 plot facts. ``--no-judge`` skips it.
 
-Release gate: pass rate >= 0.85 and ``no_invented_book`` = 1.0 (one book Open Library cannot find blocks the
-release). A case that Open Library could not check (network error) is unscored, which also blocks: an unchecked
-book is never counted as a real one.
+Release gate: pass rate >= 0.85 and ``no_invented_book`` = 1.0 (one book that no lookup finds blocks the
+release). A case with a book that could not be checked (a lookup failed and no other found it) is unscored, which
+also blocks: an unchecked book is never counted as a real one, nor as an invented one.
+
+``GOOGLE_BOOKS_API_KEY`` is the key of the free Google Books API. Without it that lookup is unavailable, so a title
+Open Library does not know stays unchecked.
 
 Usage:
     python evaluation/tools/run_book_recommendation_eval.py [--max-cases N] [--no-judge] [--log-langfuse]
@@ -69,11 +74,21 @@ OPEN_LIBRARY_SEARCH = "https://openlibrary.org/search.json"
 # Open Library asks automated clients to identify themselves; a generic name, no personal contact.
 OPEN_LIBRARY_USER_AGENT = "storyland-ai-eval/1.0 (book recommendation eval)"
 
+GOOGLE_BOOKS_SEARCH = "https://www.googleapis.com/books/v1/volumes"
+# A book Google Books always has. It sometimes answers real titles with an empty 200 (2026-10-27), so an empty
+# answer counts only while it still finds this one.
+GOOGLE_BOOKS_CONTROL = ("Pride and Prejudice", "Jane Austen")
+
 # Book verification outcomes.
 VERIFIED = "verified"          # title found under the named author
 WRONG_AUTHOR = "wrong_author"  # title found, but only under other authors
-NOT_FOUND = "not_found"        # no book with this title: invented
-UNVERIFIED = "unverified"      # Open Library could not be asked (network): the case is unscored
+NOT_FOUND = "not_found"        # no lookup finds a book with this title: invented
+UNVERIFIED = "unverified"      # a lookup failed and no other found the book: the case is unscored
+
+# Which lookup confirmed a book (``confirmed_by`` in the results).
+BY_TITLE_PHRASE = "open_library_title"
+BY_AUTHOR = "open_library_author"
+BY_GOOGLE_BOOKS = "google_books"
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +117,24 @@ def titles_match(a: Optional[str], b: Optional[str]) -> bool:
         return True
     fa, fb = _norm_title(a), _norm_title(b)
     return fa.startswith(nb + " ") or fb.startswith(na + " ")
+
+
+# Words that carry no meaning in a title match.
+_TITLE_STOPWORDS = frozenset("a an and at by for from in of on or the to with".split())
+
+
+def _title_words(title: Optional[str]) -> List[str]:
+    return [w for w in norm_title(title).split() if w not in _TITLE_STOPWORDS]
+
+
+def titles_match_loosely(a: Optional[str], b: Optional[str]) -> bool:
+    """The same main title, or the same words in another order: *Caucasus Days* is *Days in the Caucasus*. Stricter
+    than ``titles_match``, which accepts a title that only starts with the other one: "Snow Over Kars" is not
+    Pamuk's *Snow*. Only for books already known to be by the claimed author."""
+    if norm_title(a) and norm_title(a) == norm_title(b):
+        return True
+    words = sorted(_title_words(a))
+    return len(words) >= 2 and words == sorted(_title_words(b))
 
 
 def _name_tokens(name: Optional[str]) -> List[str]:
@@ -137,54 +170,140 @@ def _search_title(title: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Open Library
+# Book catalogs
 # ---------------------------------------------------------------------------
 
-class OpenLibraryError(RuntimeError):
-    """Open Library could not be asked (network error or a non-200 answer after retries)."""
+class CatalogError(RuntimeError):
+    """A catalog could not be asked, or its answer cannot be read. Never evidence that a book does not exist."""
 
 
-class OpenLibrary:
-    """Minimal Open Library search client with an in-run cache. ``search`` returns the ``docs`` list."""
+class _Catalog:
+    """A JSON search API with retries and an in-run cache. ``transport`` replaces the network in tests."""
 
-    def __init__(self, timeout: float = 20.0, retries: int = 3, pause_s: float = 0.5):  # pragma: no cover - live only
+    name = ""
+    url = ""
+
+    def __init__(self, headers=None, timeout: float = 20.0, retries: int = 3, pause_s: float = 0.5,
+                 backoff_s: float = 1.0, transport=None):
         import httpx
 
-        self._client = httpx.Client(timeout=timeout, headers={"User-Agent": OPEN_LIBRARY_USER_AGENT})
+        self._client = httpx.Client(timeout=timeout, headers=headers, transport=transport)
         self._retries = retries
         self._pause_s = pause_s
+        self._backoff_s = backoff_s
         self._cache: Dict[tuple, List[Dict[str, Any]]] = {}
         self.calls = 0
 
-    def search(self, title: str, author: Optional[str] = None) -> List[Dict[str, Any]]:  # pragma: no cover - live only
-        key = (title, author)
-        if key in self._cache:
+    def _read(self, body: Any) -> List[Dict[str, Any]]:
+        """The found books of a 200 answer; raises ``CatalogError`` when it is not a search answer."""
+        raise NotImplementedError
+
+    def _get(self, params: Dict[str, str], fresh: bool = False) -> List[Dict[str, Any]]:
+        key = tuple(sorted(params.items()))
+        if key in self._cache and not fresh:
             return self._cache[key]
+        last_error: Optional[Exception] = None
+        for attempt in range(self._retries):
+            try:
+                self.calls += 1
+                response = self._client.get(self.url, params=params)
+                if response.status_code == 200:
+                    docs = self._read(response.json())
+                    self._cache[key] = docs
+                    time.sleep(self._pause_s)  # be polite: these are free services
+                    return docs
+                last_error = CatalogError(f"HTTP {response.status_code}")
+            except Exception as exc:  # network error or an unreadable body: retry
+                last_error = exc
+            time.sleep(self._backoff_s * 2 ** attempt)
+        raise CatalogError(f"{self.name} search failed for {params.get('q')!r}: {last_error}")
+
+
+def _dict_list(value: Any, what: str) -> List[Dict[str, Any]]:
+    if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
+        raise CatalogError(f"answer has no {what} list")
+    return value
+
+
+class OpenLibrary(_Catalog):
+    """Open Library's search API."""
+
+    name = "Open Library"
+    url = OPEN_LIBRARY_SEARCH
+
+    def __init__(self, **kwargs):
+        super().__init__(headers={"User-Agent": OPEN_LIBRARY_USER_AGENT}, **kwargs)
+
+    def _read(self, body: Any) -> List[Dict[str, Any]]:
+        return _dict_list(body.get("docs") if isinstance(body, dict) else None, "docs")
+
+    def search(self, title: str, author: Optional[str] = None) -> List[Dict[str, Any]]:
         # A phrase query on the ``title`` field, not the ``title=`` parameter: the parameter matches only a work's
         # primary title, so every translation missed (My Name Is Red is the work "Benim Adım Kırmızı"). The
         # fielded phrase also searches the editions' titles.
         params = {"q": f'title:"{title}"', "fields": "title,author_name,first_publish_year", "limit": "20"}
         if author:
             params["author"] = author
-        last_error: Optional[Exception] = None
-        for attempt in range(self._retries):
-            try:
-                self.calls += 1
-                response = self._client.get(OPEN_LIBRARY_SEARCH, params=params)
-                if response.status_code == 200:
-                    docs = response.json().get("docs") or []
-                    self._cache[key] = docs
-                    time.sleep(self._pause_s)  # be polite: Open Library is a free service
-                    return docs
-                last_error = OpenLibraryError(f"HTTP {response.status_code}")
-            except Exception as exc:  # network error: retry
-                last_error = exc
-            time.sleep(2 ** attempt)
-        raise OpenLibraryError(f"Open Library search failed for {title!r}: {last_error}")
+        return self._get(params)
+
+    def by_author(self, author: str, words: List[str]) -> List[Dict[str, Any]]:
+        """The author's books whose title has any of ``words``, best match first."""
+        return self._get({
+            "q": f"title:({' OR '.join(words)})", "author": author,
+            "fields": "title,author_name,first_publish_year", "limit": "100",
+        })
+
+
+class GoogleBooks(_Catalog):
+    """Google Books' volume search, in the shape of Open Library's docs."""
+
+    name = "Google Books"
+    url = GOOGLE_BOOKS_SEARCH
+
+    def __init__(self, api_key: Optional[str] = None, **kwargs):
+        # In a header, so the key is in no URL and no error text.
+        super().__init__(headers={"X-Goog-Api-Key": api_key} if api_key else None, **kwargs)
+        self._has_key = bool(api_key)
+
+    def _read(self, body: Any) -> List[Dict[str, Any]]:
+        if not isinstance(body, dict) or ("items" not in body and body.get("totalItems") != 0):
+            raise CatalogError("answer is not a volume list")
+        infos = [v.get("volumeInfo") for v in _dict_list(body.get("items", []), "items")]
+        return [{"title": i.get("title"), "author_name": i.get("authors") or []} for i in _dict_list(infos, "volumeInfo")]
+
+    def _search(self, title: str, author: str, fresh: bool = False) -> List[Dict[str, Any]]:
+        return self._get({
+            "q": f'{title} inauthor:"{author}"', "printType": "books", "maxResults": "20",
+            "fields": "totalItems,items(volumeInfo(title,authors))",
+        }, fresh)
+
+    def search(self, title: str, author: str) -> List[Dict[str, Any]]:
+        if not self._has_key:
+            raise CatalogError("Google Books was not asked: GOOGLE_BOOKS_API_KEY is not set")
+        docs = self._search(title, author)
+        if not docs and not self._search(*GOOGLE_BOOKS_CONTROL, fresh=True):
+            raise CatalogError("Google Books finds nothing at all, so its empty answer means nothing")
+        return docs
+
+
+class Catalogs:
+    """The lookups ``verify_book`` makes."""
+
+    def __init__(self, open_library: OpenLibrary, google_books: GoogleBooks):
+        self.search = open_library.search
+        self.by_author = open_library.by_author
+        self.google_books = google_books.search
+
+
+def _checked(status: str, doc: Optional[Dict[str, Any]] = None, confirmed_by: Optional[str] = None,
+             **extra) -> Dict[str, Any]:
+    return {"status": status, "confirmed_by": confirmed_by, "matched_title": (doc or {}).get("title"),
+            "matched_authors": (doc or {}).get("author_name") or [], **extra}
 
 
 def verify_book(title: str, author: str, library) -> Dict[str, Any]:
-    """Look the book up in Open Library. Returns ``{"status", "matched_title", "matched_authors"}``.
+    """Look the book up. Returns ``{"status", "confirmed_by", "matched_title", "matched_authors"}``, plus ``error``
+    when a lookup failed and no other found the book.
 
     ``library.search`` is a title-phrase search over every edition's title, so a translated title finds the
     work under its original title (My Name Is Red → "Benim Adım Kırmızı"); ``matched_title`` is that work title.
@@ -192,28 +311,49 @@ def verify_book(title: str, author: str, library) -> Dict[str, Any]:
     1. Title + author search. Open Library's author filter also matches an author's alternate names (Sayaka
        Murata is listed as 村田沙耶香), so any hit verifies both the title and the author.
     2. Title-only search. A hit whose authors include the claimed one (transliteration-tolerant) is verified; hits
-       only under other authors are ``wrong_author``; no hit at all is ``not_found``, an invented book.
+       only under other authors are ``wrong_author``.
+    3. No hit at all: a second lookup (``_second_lookup``) before the book counts as invented.
     """
     query_title = _search_title(title)
     if not query_title:
-        return {"status": NOT_FOUND, "matched_title": None, "matched_authors": []}
+        return _checked(NOT_FOUND)
+    names = author_names(author)
     try:
-        names = author_names(author)
         hits = library.search(query_title, names[0]) if names else []
         if hits:
-            return {"status": VERIFIED, "matched_title": hits[0].get("title"),
-                    "matched_authors": hits[0].get("author_name") or []}
+            return _checked(VERIFIED, hits[0], BY_TITLE_PHRASE)
         title_hits = library.search(query_title)
-    except OpenLibraryError as exc:
-        return {"status": UNVERIFIED, "matched_title": None, "matched_authors": [], "error": str(exc)}
+    except CatalogError as exc:
+        return _checked(UNVERIFIED, error=str(exc))
     for doc in title_hits:
         if authors_match(author, doc.get("author_name") or []):
-            return {"status": VERIFIED, "matched_title": doc.get("title"),
-                    "matched_authors": doc.get("author_name") or []}
+            return _checked(VERIFIED, doc, BY_TITLE_PHRASE)
     if title_hits:
         others = sorted({a for d in title_hits for a in (d.get("author_name") or [])})[:5]
-        return {"status": WRONG_AUTHOR, "matched_title": title_hits[0].get("title"), "matched_authors": others}
-    return {"status": NOT_FOUND, "matched_title": None, "matched_authors": []}
+        return _checked(WRONG_AUTHOR, {"title": title_hits[0].get("title"), "author_name": others})
+    return _second_lookup(title, author, names, library)
+
+
+def _second_lookup(title: str, author: str, names: List[str], library) -> Dict[str, Any]:
+    """The phrase search missed: the author's books on Open Library with a loose title match, then Google Books by
+    title and author. The book is invented only when both answered and neither has it."""
+    if not names:
+        return _checked(UNVERIFIED, error="no author name to look the book up by")
+    words = _title_words(title) or norm_title(title).split()
+    errors = []
+    try:
+        for doc in library.by_author(names[0], words):
+            if titles_match_loosely(title, doc.get("title")):
+                return _checked(VERIFIED, doc, BY_AUTHOR)
+    except CatalogError as exc:
+        errors.append(str(exc))
+    try:
+        for doc in library.google_books(_search_title(title), names[0]):
+            if titles_match_loosely(title, doc.get("title")) and authors_match(author, doc["author_name"]):
+                return _checked(VERIFIED, doc, BY_GOOGLE_BOOKS)
+    except CatalogError as exc:
+        errors.append(str(exc))
+    return _checked(UNVERIFIED, error="; ".join(errors)) if errors else _checked(NOT_FOUND)
 
 
 # ---------------------------------------------------------------------------
@@ -299,7 +439,7 @@ def score_case(
     """Score one case's agent output. ``output`` is ``{"recommendations": [...]}`` or ``{"error": "..."}``.
 
     Returns ``status`` "evaluated" with ``pass`` and the per-check signals, or "error" (unscored, blocks the
-    release) when Open Library could not check a book.
+    release) when a book could not be checked.
     """
     result: Dict[str, Any] = {"item_id": case["eval_id"], "book_title": case["book_title"]}
     if output.get("error"):
@@ -323,7 +463,7 @@ def score_case(
 
     unverified = [b["title"] for b in books if b["status"] == UNVERIFIED]
     if unverified:
-        result.update({"status": "error", "reason": f"Open Library unreachable for {unverified}", "books": books})
+        result.update({"status": "error", "reason": f"could not check {unverified}", "books": books})
         return result
 
     n = len(recs)
@@ -584,7 +724,7 @@ def log_to_langfuse(summary: Dict[str, Any], cases: List[Dict[str, Any]]) -> Non
                 span.score_trace(name="case_pass", value=float(result["pass"]))
                 span.score_trace(
                     name=NO_INVENTED_BOOK, value=float(result["n_invented"] == 0),
-                    comment="1.0 = Open Library finds every recommended title"
+                    comment="1.0 = a catalog (Open Library or Google Books) has every recommended title"
                             + (f"; invented: {result['invented_books']}" if result.get("invented_books") else ""),
                 )
                 span.score_trace(
@@ -683,7 +823,7 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
     meta["judge_prompt_versions"] = (
         judge_prompt_versions(["book_recommendation_reasons"]) if judge is not None else None
     )
-    library = library or OpenLibrary()
+    library = library or Catalogs(OpenLibrary(), GoogleBooks(os.getenv("GOOGLE_BOOKS_API_KEY")))
 
     if isinstance(judge, BatchJudge):
         try:

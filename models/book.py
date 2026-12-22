@@ -88,7 +88,7 @@ class BookRecommendation(BaseModel):
     image_url: Optional[str] = Field(default=None, description="Cover image URL if known; leave null otherwise")
     reason: str = Field(description="1-2 sentences explaining why this book fits the reader's context")
     recommendation_basis: Literal["destination", "themes", "author"] = Field(
-        description="Primary reason for this recommendation: 'destination' (set in same place), 'themes' (similar mood/themes), or 'author' (same author)"
+        description="Primary reason for this recommendation: 'destination' (set in same place), 'themes' (shares a theme of the reader's book), or 'author' (same author)"
     )
 
     @field_validator("image_url", mode="before")

@@ -127,7 +127,8 @@ async def discover(
     - **started** — Emitted first; carries `job_id` so a client whose connection drops mid-run can recover via `GET /itinerary/{job_id}/status`
     - **progress** — Step-by-step updates during each phase
     - **metadata** — Echo of the pre-confirmed book metadata from the request DTO
-    - **regions** — Discovered travel regions for user selection (includes `job_id`)
+    - **regions** — Discovered travel regions for user selection (includes `job_id`, and `cached`: true when this request searched nothing)
+    - **not_cached** — Only with `cache_only: true`, when no cached answer exists. It is the whole stream: no `started`, no `done`, no job
     - **error** — If something goes wrong during processing
     - **done** — Stream complete (includes `job_id` for the compose endpoint)
     """
@@ -148,6 +149,7 @@ async def discover(
         executor=app_state.executor,
         work=request.work,
         request_source=source,
+        cache_only=request.cache_only,
     )
 
     return EventSourceResponse(generator, media_type="text/event-stream")
@@ -483,7 +485,18 @@ async def place_to_book(
     Internal endpoint (gateway secret enforced): the storyland-services gateway
     calls this, then runs the authoritative Google Books existence check and
     decorates each candidate with the user-facing grounding object. Non-streaming
-    JSON — the resolver is a single bounded, in-process-cached lookup.
+    JSON — the resolver is a single bounded, cached lookup.
+
+    `cached` in the answer is true when it came from the cache. With
+    `cache_only: true` a place that is not cached answers `cached: false` and
+    `found: false` at once: it was not looked up, so that is not a "no books
+    here" verdict. A cached "no books here" answers `cached: true`.
+
+    `stories` holds films and series beside the books, each `set_here`,
+    `filmed_here` or both (`screen_claims`). `null` means "not looked up or couldn't check", `[]` means none
+    were found. `found`, `message` and `cached` are about the books.
     """
-    logger.info("place_to_book_request", place=request.place)
-    return await resolver.resolve(request.place)
+    logger.info(
+        "place_to_book_request", place=request.place, cache_only=request.cache_only, place_qid=request.place_qid
+    )
+    return await resolver.resolve(request.place, cache_only=request.cache_only, place_qid=request.place_qid)

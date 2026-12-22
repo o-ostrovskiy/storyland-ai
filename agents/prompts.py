@@ -124,7 +124,27 @@ from pathlib import Path
 # replace that agent (screen overlay). The landmark research key moves, so each
 # book's landmark research runs once more; the discovery and compose caches
 # refill once, and the place2book key moves to place2book:v2:v16:….
-CURRENT_PROMPT_VERSION = "v16"
+# v17 (2026-12-21, storyland-ai-private#8): v16 + place_to_book only. The place a
+# reader typed used to be pasted into the instructions some 40 times, so text
+# after a place name read as part of the rules. It now appears once per agent,
+# inside a <destination> block declared as data, and the rest of the text says
+# DESTINATION; the user message and the search phrases carry no reader text at
+# all. The place2book key moves to place2book:v3:v17:…, which this change needs;
+# the discovery and compose caches refill once, which it does not.
+# v18 (2026-12-21, storyland-ai-private#167): v17 + the two book_recommendation
+# agents. In the eval of 2026-12-16 (v15: 5 of 10 books) all four bad reasons
+# were on "author" picks: tied to the author or the style only, too general, or
+# carrying the reader's book's subject over to another book. Every suggestion
+# now needs a tie to a journey city or a theme of the reader's book, and its
+# reason names that tie and says only what the research says about the
+# suggested book. The saved book suggestions refill, which this change needs;
+# the discovery and compose caches refill once, which it does not.
+# The place2book key moves to place2book:v3:v18:…, a flush that this change does not need.
+# Same version, storyland-team-os#78: two new agents, place_to_story_researcher
+# and place_to_story_formatter, find films and series for a place. They run in a
+# workflow of their own (core/place_stories.py), so every place_to_book
+# text is v17's.
+CURRENT_PROMPT_VERSION = "v18"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
@@ -154,6 +174,9 @@ class AgentPrompts:
     # From v14: template with {place} and {searches}; "" in older versions, which
     # run the general researcher alone.
     place_to_book_story_researcher: str = ""
+    # From v18: films and series for a place; "" in older versions, which find none.
+    place_to_story_researcher: str = ""  # template with {place} and {searches}
+    place_to_story_formatter: str = ""  # template with {place}
 
     @property
     def version(self) -> str:
@@ -359,6 +382,7 @@ _EXPLANATION_AGENTS = (
     "expansion_formatter",
     "book_recommendation_formatter",
     "place_to_book_formatter",
+    "place_to_story_formatter",
 )
 
 
