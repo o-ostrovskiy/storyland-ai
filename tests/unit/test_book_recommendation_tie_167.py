@@ -1,5 +1,4 @@
-"""storyland-ai-private#167: the book-suggestions researcher runs on the research model, and a book that is tied to
-nothing goes when 3 others have a tie.
+"""storyland-ai-private#167: a suggested book that is tied to nothing goes when 3 others have a tie.
 
 The recorded reasons are those of the evals of 2026-12-16 (v15) and 2026-12-22 (v18), with the judge's verdicts.
 """
@@ -8,12 +7,10 @@ import json
 from pathlib import Path
 
 import pytest
-from google.adk.tools import google_search
 
 import core.executor as executor_module
 from agents.book_ties import drop_untied_books, names_a_tie
 from agents.orchestrator import create_book_recommendation_workflow
-from core.cache_version import SIDE_FLOWS
 from core.events import BookRecommendationsReady
 from core.executor import APP_NAME, WorkflowExecutor
 from core.session_state import SessionStateKeys
@@ -126,22 +123,6 @@ def test_an_unexpected_shape_is_left_alone(data):
 # --- the model ------------------------------------------------------------------
 
 
-def _agents(**kwargs):
-    workflow = create_book_recommendation_workflow("base", google_search, "X", "Y", "Lisbon", "exile", **kwargs)
-    return {a.name.rsplit("_", 1)[1]: a for edge in workflow.edges for a in edge if hasattr(a, "instruction")}
-
-
-def test_the_research_model_reaches_only_the_researcher():
-    agents = _agents(research_model="strong", research_thinking_level="low")
-    assert (agents["researcher"].model, agents["formatter"].model) == ("strong", "base")
-    assert agents["researcher"].generate_content_config.thinking_config.thinking_level.value == "LOW"
-    assert getattr(agents["formatter"].generate_content_config, "thinking_config", None) is None
-
-
-def test_without_one_both_agents_stay_on_the_shared_model():
-    assert {a.model for a in _agents().values()} == {"base"}
-
-
 def _executor(**config):
     return WorkflowExecutor(
         config=ExecutorConfig(model_name="base", google_api_key="k", **config),
@@ -149,18 +130,15 @@ def _executor(**config):
     )
 
 
-def test_only_the_book_suggestions_cache_follows_the_research_model():
-    plain = _executor()._side_flow_versions
-    strong = _executor(discovery_research_model_name="strong")._side_flow_versions
-    thinking = _executor(discovery_research_model_name="strong", discovery_research_thinking_level="low")._side_flow_versions
-    assert {flow for flow in SIDE_FLOWS if plain[flow] != strong[flow]} == {"recommend_books"}
-    assert strong["recommend_books"] != thinking["recommend_books"]
+def test_no_side_flow_follows_the_research_model():
+    """The researcher stays on the shared model: a stronger one was more accurate but took 21 s instead of 8."""
+    assert _executor()._side_flow_versions == _executor(discovery_research_model_name="strong")._side_flow_versions
 
 
 # --- wired into the flow ----------------------------------------------------------
 
 
-async def test_recommend_books_uses_the_research_model_and_drops_the_untied_book(monkeypatch):
+async def test_recommend_books_keeps_the_shared_model_and_drops_the_untied_book(monkeypatch):
     built = {}
 
     async def no_events(*args, **kwargs):
@@ -190,4 +168,4 @@ async def test_recommend_books_uses_the_research_model_and_drops_the_untied_book
     events = [e async for e in executor.recommend_books(job_id="j", action_id="chip", action_label="", action_prompt="")]
     (ready,) = [e for e in events if isinstance(e, BookRecommendationsReady)]
     assert [r["title"] for r in ready.recommendations] == ["A", "B", "C"]
-    assert built["research_model"].model == "strong" and built["research_thinking_level"] == "low"
+    assert not [k for k in built if k.startswith("research_")]

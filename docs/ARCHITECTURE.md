@@ -1735,9 +1735,9 @@ Prompt v13 changes only `book_recommendation_formatter`: one concrete tie per re
 - "Source book" becomes the bare title, without italics: the reason is plain text.
 - Whether a reason has a real tie and true facts is checked only by the eval's judge, not in code. (Since 2026-12-22 code checks that a tie is named; see the addendum.)
 
-**Addendum (2026-12-22, storyland-ai-private#167): the researcher runs on the research model, and a book without a tie is dropped in code.** On flash-lite the researcher searched in 2 of 10 eval runs with prompts v12, v15 and v18 alike, so most reasons came from the model's memory.
+**Addendum (2026-12-22, storyland-ai-private#167): a book without a tie is dropped in code; the researcher keeps the shared model.** On flash-lite the researcher searched in 2 of 10 eval runs with prompts v12, v15 and v18 alike, so most reasons came from the model's memory.
 
-- `book_recommendation_researcher` uses `DISCOVERY_RESEARCH_MODEL_NAME` and `DISCOVERY_RESEARCH_THINKING_LEVEL`, like the two place researchers. The formatter stays on `MODEL_NAME`. Unset, nothing changes. This flow's cache key carries both values.
+- **Tried and not taken:** the researcher on `gemini-3.8-flash` searched every time and passed 8 of 9 books against 6 of 10, but an answer took a median of 21 seconds instead of 8 and cost about $0.10 instead of $0.02. The product decision was to keep the faster answer. The code for it is in this repo's history (614f4f2).
 - `drop_untied_books` (`agents/book_ties.py`) reads each reason for the name of a journey city or a telling word of a saved theme, after taking out the reader's book title. A book with neither goes when at least 3 others have a tie. On 99 recorded reasons it drops 4 of the 8 bad ones and 2 of the 91 good ones, which say the theme in other words.
 - It reads words, not meaning. The false claims in those evals were already in the researcher's notes, so comparing a reason with the notes would not find them.
 

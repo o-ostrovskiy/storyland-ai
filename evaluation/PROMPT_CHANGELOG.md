@@ -63,6 +63,8 @@ The researcher searched in only 2 of 10 runs, the same as with v12 and v15. So m
 
 Searches are counted at $14 per 1,000. The v15 column is the saved run under the current eval. The one failing reason says that *Arturo's Island* is about education as escape; the researcher's notes said so too. The check for untied books dropped nothing in this run: every reason named a tie.
 
+**Not taken (2026-12-22):** production keeps the researcher on flash-lite, because 21 seconds is too long a wait. The check for untied books stays. So book suggestions ship at 6 of 10, the same as v15, and the 85% goal is not met.
+
 Porto, 10 runs on flash-lite, every award sentence read by hand: **the award rule did not work.** The researchers' notes give a reason for the medal in 8 of 10 runs (3 of 6 before), the final text in 1 of 10 (0 of 6 before), and one more final text says "for his work". The check alone flags 5 of 10 runs in the notes and none in the final texts. $0.11 in tokens plus 73 searches.
 
 The reason is not the model's. Where a searched note is linked to a source, the sentence cites one newspaper list of novels set in Portugal, which says that the city gave the medal for those descriptions. The rule allows a reason that a search result states, so it lets this one through. The researchers searched in 21 of 64 calls (33%); production's researchers on v15 and v16 searched in 56 of 100.

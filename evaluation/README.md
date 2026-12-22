@@ -111,7 +111,7 @@ itinerary, as runs did before that date. **Scores from the two settings are not 
 different itinerary. Each results file says which one it used (`region_selection`); a file without that field
 used `all` unless its run was started with `first`.
 
-**Research model.** The runners that discover places (itinerary, place recall, screen, expansion) and the book recommendation runner read
+**Research model.** The runners that discover places (itinerary, place recall, screen, expansion) read
 `DISCOVERY_RESEARCH_MODEL_NAME` and `DISCOVERY_RESEARCH_THINKING_LEVEL`, as the service does, and write
 `research_model` and `research_thinking_level` into the results file. Until 2026-12-16 the itinerary runner ignored
 both, so its city and landmark research ran on `MODEL_NAME`. Set both variables to production's values before a run

@@ -56,7 +56,7 @@ from evaluation.tools.judge_prompts import (  # noqa: E402
     load_judge,
 )
 from evaluation.tools.release_gate import add_gate_args, exit_with_verdict  # noqa: E402
-from evaluation.tools.research_source import LIVE, UNRECORDED, research_model_meta  # noqa: E402
+from evaluation.tools.research_source import LIVE, UNRECORDED  # noqa: E402
 from evaluation.tools.run_place_to_book_eval import _fold, _norm_title  # noqa: E402
 
 DATASET_NAME = "book_recommendation_v1"
@@ -704,8 +704,6 @@ def log_to_langfuse(summary: Dict[str, Any], cases: List[Dict[str, Any]]) -> Non
         "dataset_name": DATASET_NAME,
         "evaluation_type": "book_recommendation",
         "model_under_test": summary.get("model_under_test"),
-        "research_model": summary.get("research_model"),
-        "research_thinking_level": summary.get("research_thinking_level"),
         "judge_model": summary.get("judge_model"),
         "judge_prompt_versions": summary.get("judge_prompt_versions"),
         "prompt_version": summary.get("prompt_version"),
@@ -795,15 +793,12 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
     meta: Dict[str, Any] = {
         "prompt_version": CURRENT_PROMPT_VERSION,
         "model_under_test": os.getenv("MODEL_NAME") or "gemini-3.1-flash-lite",
-        **research_model_meta(),
     }
     if args.outputs:
         outputs = json.loads(Path(args.outputs).read_text())
         saved_meta = outputs.pop("_meta", None)
         if saved_meta:  # the generating run's identity wins over this process's
             meta.update({k: v for k, v in saved_meta.items() if k in ("prompt_version", "model_under_test")})
-        # Null for a file saved before 2026-12-22, which does not name its research model.
-        meta.update({k: (saved_meta or {}).get(k) for k in research_model_meta()})
         meta["research"] = (saved_meta or {}).get("research", UNRECORDED)
         meta["outputs_file"] = args.outputs
     else:  # pragma: no cover - live only

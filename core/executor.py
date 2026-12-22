@@ -411,10 +411,7 @@ class WorkflowExecutor:
         # store, and a namespace per flow, so a prompt change empties one flow.
         self._side_flow_cache = build_side_flow_cache(config)
         self._side_flow_versions = {
-            # Only the book-suggestions researcher runs on the research model.
-            flow: compute_side_flow_cache_version(
-                flow, research_key if flow == "recommend_books" else config.model_name
-            )
+            flow: compute_side_flow_cache_version(flow, config.model_name)
             for flow in SIDE_FLOWS
         }
         # Researchers' saved findings and places (ADR #52); None when off. Its
@@ -2920,8 +2917,6 @@ class WorkflowExecutor:
                     author=author,
                     destinations=destinations,
                     themes=themes,
-                    research_model=self._research_model,
-                    research_thinking_level=self._research_thinking_level,
                 )
                 runner = self._build_runner(book_rec_wf, langfuse_plugin)
 

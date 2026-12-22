@@ -93,8 +93,7 @@ def test_scoring_a_saved_file_stamps_the_model_that_made_it(saved, expected, tmp
     outputs.write_text(json.dumps(saved))
     screen.main(["--outputs", str(outputs), "--output-dir", str(tmp_path)])
     recall.main(["--outputs", str(outputs), "--no-judge", "--output-dir", str(tmp_path)])
-    bookrec.main(["--outputs", str(outputs), "--no-judge", "--output-dir", str(tmp_path)], library=object())
-    for pattern in ("screen_*.json", "place_recall_*.json", "book_recommendation_*.json"):
+    for pattern in ("screen_*.json", "place_recall_*.json"):
         (path,) = tmp_path.glob(pattern)
         summary = json.loads(path.read_text())
         assert (summary["research_model"], summary["research_thinking_level"]) == expected, pattern
