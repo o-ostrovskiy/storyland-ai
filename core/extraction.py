@@ -13,6 +13,7 @@ from typing import Dict, Optional, Sequence, Tuple
 
 from pydantic import ValidationError
 
+from common.control_chars import strip_control_chars
 from common.logging import get_logger
 from core.reading_highlights import (
     apply_reading_highlights,
@@ -1040,6 +1041,19 @@ def extract_itinerary_from_response(
     evidence_disqualified = state_accessor.all_discovery_unverified
 
     def _finalize(itinerary_dict, suggestions):
+        # ai-private#99: the composer once wrote "S\u0006dermalm" (its own bad
+        # JSON escape). First, so every guard below reads clean text; here, not
+        # at validation, because every path (envelope, legacy, text fallback)
+        # and every cache replay ends in _finalize, once per composition.
+        itinerary_dict, itinerary_hits = strip_control_chars(itinerary_dict, "itinerary")
+        suggestions, suggestion_hits = strip_control_chars(suggestions, "suggestions")
+        hits = itinerary_hits + suggestion_hits
+        if hits:
+            logger.warning(
+                "composer_control_chars_stripped",
+                count=sum(n for _path, n in hits),
+                fields=[path for path, _n in hits],
+            )
         # ai-private#108: put back the book's in_book/model places the composer
         # left out of a route city. Before the grounding guard, so a backfilled
         # stop is checked like any other; skipped for films and series (their

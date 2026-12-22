@@ -18,6 +18,7 @@ from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
+from common.control_chars import count_control_chars
 from common.logging import get_logger
 from common.search_grounding import SearchMetadata, extract_search_metadata, is_reused_research
 from agents.prompts import CURRENT_PROMPT_VERSION, prompt_content_hash
@@ -845,6 +846,7 @@ class LangfusePlugin(BasePlugin):
                     "cost_unknown": self._cost_unknown,
                 },
             )
+            self._score_control_chars()
             self._current_trace.end()
             logger.info(
                 "langfuse_invocation_complete",
@@ -860,6 +862,26 @@ class LangfusePlugin(BasePlugin):
             if self._propagation_cm:
                 self._propagation_cm.__exit__(None, None, None)
                 self._propagation_cm = None
+
+    def _score_control_chars(self) -> None:
+        """ai-private#99: mark a trace whose final answer held control characters.
+
+        Read from the model's raw text, before ``core.extraction`` removes them,
+        so Langfuse shows how often the model writes them. A score only when
+        there is one, so a filter on ``control_chars_in_output`` finds them all.
+        """
+        found = count_control_chars(self._final_response_text or "")
+        if not found:
+            return
+        try:
+            self.client.create_score(
+                name="control_chars_in_output",
+                value=found,
+                trace_id=self._current_trace.trace_id,
+                data_type="NUMERIC",
+            )
+        except Exception as e:  # noqa: BLE001 - a score must never break the run
+            logger.warning("langfuse_score_error", error=str(e), error_type=type(e).__name__)
 
     async def on_run_error_callback(
         self, *, invocation_context: InvocationContext, error: Exception
