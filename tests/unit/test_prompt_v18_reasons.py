@@ -66,6 +66,23 @@ def test_the_reason_names_the_tie_and_adds_nothing_about_the_suggested_book():
     assert "Never give it a subject because Night Train to Lisbon has that subject" in reason
 
 
+def test_too_few_tied_books_are_filled_with_real_ones_and_no_made_up_tie():
+    """The schema needs 3 books and the formatter cannot search, so the researcher has to hand the untied ones over."""
+    researcher, formatter = _book_instructions()
+    assert 'list a real book without a tie only when fewer than 3 of your books have one, and mark it "no tie"' in researcher
+    assert "add the researcher's other real books until there are 3, and never make up a tie for them" in formatter
+    assert "the reason for such a book says only what the notes say it is about" in formatter
+    assert 'only a book the notes mark "no tie" is an exception' in formatter
+
+
+def test_the_placeholders_for_a_missing_city_or_theme_are_not_a_tie():
+    source = Path("core/executor.py").read_text(encoding="utf-8")
+    assert 'or "unknown"' in source and 'else "literary fiction"' in source
+    for instruction in _book_instructions():
+        assert '"unknown" is not a city and "literary fiction" is not a theme' in instruction
+        assert "use a main theme of Night Train to Lisbon" in instruction
+
+
 def test_v13s_rules_for_titles_names_and_invented_books_stand():
     old, new = (load_prompts(v).book_recommendation_formatter for v in ("v17", "v18"))
     for start, end in (("- title:", "- reason:"), ("- recommendation_basis:", "Return BookRecommendationsResult.")):

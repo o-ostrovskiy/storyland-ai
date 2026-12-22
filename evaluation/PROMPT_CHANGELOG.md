@@ -14,10 +14,11 @@ ai-private#76: the Porto page once said that the city gave an author its Medal o
 | Agent | Change |
 |---|---|
 | `book_recommendation_researcher` | Every candidate needs a tie: a city of the journey, or a theme from the book's theme list. The same author, style or mood is not one. The notes say what in the suggested book shows the tie, because the formatter cannot search. |
-| `book_recommendation_formatter` | It picks candidates that have a tie, and each reason names that tie for every basis, `author` included. A reason says only what the notes say about the suggested book. With fewer than 3 tied candidates it adds the researcher's other real books, so the 3-book minimum never leads to an invented one. |
+| `book_recommendation_formatter` | It picks candidates that have a tie, and each reason names that tie for every basis, `author` included. A reason says only what the notes say about the suggested book. With fewer than 3 tied candidates it adds real books that the researcher marked "no tie", and their reasons say only what the book is about. This is a deliberate exception: the answer needs 3 books, and an untied real book is better than an invented one or a made-up tie. |
+| Both `book_recommendation` agents | "unknown" and "literary fiction", which the code sends when a journey has no city or no saved themes, do not count as a tie. A style or mood counts only when the theme list names it. |
 | `place_to_book_researcher`, `place_to_book_story_researcher`, `place_to_book_formatter` | One sentence: a text may report a real event around a book or its author, but gives a reason for it only when the source states that reason. The source is the search results for a researcher and the researchers' notes for the formatter. |
 
-Every other agent, block and message is v17's (`tests/unit/test_prompt_v18_reasons.py`). `clean_book_recommendations` is unchanged.
+Every other agent, block and message is v17's (`tests/unit/test_prompt_v18_reasons.py`). `clean_book_recommendations` is unchanged. The schema text for the `themes` basis (`models/book.py`) no longer offers a similar mood.
 
 **Numbering:** v16 and v17 were taken, and v17 is not edited. storyland-ai#378 (on hold) takes the next free number if it is revived.
 
@@ -28,8 +29,8 @@ Every other agent, block and message is v17's (`tests/unit/test_prompt_v18_reaso
 **Invented reasons before v18** (`evaluation/tools/invented_reason.py` over the place→book answers recorded from 2026-12-15 to 12-21, prompts v14–v17): the formatter's texts, 0 of 4,841 sentences in 181 answers; the researchers' notes, 2 of 16,052 sentences in 706 answers. Both are the Porto medal, and so is a third one the check misses ("earning the author the city's Medal of Honour for his depiction"). That is 3 of the 6 Porto runs. So the reason starts with a researcher, one of the three times with one that had not searched, and the formatter left it out each time. This is why the researchers carry the rule: the formatter cannot tell that a reason in the notes is made up.
 
 **Eval runs:** needs eval (spend), two runs:
-- `book_recommendation_v1`: done when one live run passes at 85% or more with no invented book.
-- Place→book: Porto several times, with the check over the notes and the final texts, compared with 3 of 6 above. `place_to_book_v1` has no Porto case. The share of researchers that searched should stay near v17's 54%.
+- `book_recommendation_v1`: done when one live run passes at 85% or more with no invented book. Also record how many of the 10 researchers searched: their prompt is longer.
+- Place→book: Porto several times, with the check over the notes and the final texts, compared with 2 of 6 by the check and 3 of 6 when the award sentences are also read by hand. Do both again. `place_to_book_v1` has no Porto case. The share of researchers that searched should stay near v17's 54%.
 
 ---
 
