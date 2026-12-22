@@ -1,0 +1,617 @@
+[
+ {
+  "run": "v15",
+  "eval_id": "rec_shadow_of_the_wind",
+  "books": [
+   {
+    "title": "The Cathedral of the Sea",
+    "reason": "Like The Shadow of the Wind, this story treats Barcelona as a main character, grounding its plot in the city's real landmarks and architecture.",
+    "reason_ok": true
+   },
+   {
+    "title": "Nada",
+    "reason": "It captures the same post-war atmosphere of Barcelona found in The Shadow of the Wind, offering a lens of existential mystery and gothic tension.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Club Dumas",
+    "reason": "This book mirrors the literary obsession found in The Shadow of the Wind, appealing to your interest in the hunt for rare literature.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Thirteenth Tale",
+    "reason": "It replicates the gothic mystery mood of The Shadow of the Wind and focuses on the unraveling of a past life.",
+    "reason_ok": true
+   },
+   {
+    "title": "Marina",
+    "reason": "This novel features the same gothic and melancholic elements of Barcelona that define the style of The Shadow of the Wind.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_master_and_margarita",
+  "books": [
+   {
+    "title": "Heart of a Dog",
+    "reason": "This book shares the same razor-sharp wit and supernatural premise as The Master and Margarita.",
+    "reason_ok": true
+   },
+   {
+    "title": "A Gentleman in Moscow",
+    "reason": "As you travel to Moscow, this novel captures the intersection of personal sacrifice and political oppression that also featured in The Master and Margarita.",
+    "reason_ok": true
+   },
+   {
+    "title": "Doctor Zhivago",
+    "reason": "Like the Master in The Master and Margarita, Yuri Zhivago is a sensitive intellectual struggling to preserve his integrity in a society that demands conformity.",
+    "reason_ok": true
+   },
+   {
+    "title": "Moscow 2042",
+    "reason": "This book uses the city of Moscow as a stage to highlight the absurdity of political life, much like the satirical events in The Master and Margarita.",
+    "reason_ok": true
+   },
+   {
+    "title": "The White Guard",
+    "reason": "Its focus on a family trying to maintain humanity in the face of destructive historical shifts mirrors the emotional stakes of the characters in The Master and Margarita.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_my_brilliant_friend",
+  "books": [
+   {
+    "title": "The Lying Life of Adults",
+    "reason": "This book explores the city of Naples through the eyes of a young girl, mirroring the focus on self-discovery seen in My Brilliant Friend.",
+    "reason_ok": true
+   },
+   {
+    "title": "God's Mountain",
+    "reason": "The setting is the Monte di Dio district of Naples, grounding your trip in the city's streets and atmosphere.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Days of Abandonment",
+    "reason": "This novel features the same psychological intensity regarding the feminine experience that characterizes My Brilliant Friend.",
+    "reason_ok": false
+   },
+   {
+    "title": "Swimming to Elba",
+    "reason": "The plot focuses on the competitive and complex bond between two young women, just like the core relationship in My Brilliant Friend.",
+    "reason_ok": true
+   },
+   {
+    "title": "Evening Descends Upon the Hills",
+    "reason": "The book provides a historical portrait of post-war Naples, the same setting that shaped the characters in My Brilliant Friend.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_museum_of_innocence",
+  "books": [
+   {
+    "title": "The Black Book",
+    "reason": "This book shares the author's focus on searching through Istanbul for a lost beloved, much like the protagonist in The Museum of Innocence.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Time Regulation Institute",
+    "reason": "Set in Istanbul, this book examines the collision between past and present that informs the character of the city in The Museum of Innocence.",
+    "reason_ok": true
+   },
+   {
+    "title": "My Name Is Red",
+    "reason": "The focus on objects as keepers of memory in this story reflects the obsessive collecting seen in The Museum of Innocence.",
+    "reason_ok": false
+   },
+   {
+    "title": "Birds Without Wings",
+    "reason": "Like The Museum of Innocence, this book explores the theme of love lost during a period of shifting societal eras.",
+    "reason_ok": true
+   },
+   {
+    "title": "A Fez of the Heart: Travels around Turkey in Search of a Hat",
+    "reason": "The author uses a specific object to investigate the history of the region, echoing the focus on objects found in The Museum of Innocence.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_night_train_to_lisbon",
+  "books": [
+   {
+    "title": "Pereira Maintains",
+    "reason": "This novel captures the oppressive, melancholic atmosphere of Lisbon under the Salazar dictatorship, focusing on an internal transformation that mirrors the journey of Raimund Gregorius in Night Train to Lisbon.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Year of the Death of Ricardo Reis",
+    "reason": "This book is a definitive novel set in the Lisbon of the Salazar dictatorship era, offering the same high-literary experience and focus on identity as Night Train to Lisbon.",
+    "reason_ok": true
+   },
+   {
+    "title": "Einstein's Dreams",
+    "reason": "Set in the city of Bern, this book shares the intellectual curiosity and focus on the nature of existence that makes the opening of Night Train to Lisbon so compelling.",
+    "reason_ok": true
+   },
+   {
+    "title": "Lea",
+    "reason": "If you were drawn to the unique narrative voice in Night Train to Lisbon and the preoccupation with how we perceive those closest to us, this novel is a perfect follow-up.",
+    "reason_ok": false
+   },
+   {
+    "title": "A Small Death in Lisbon",
+    "reason": "This book provides a suspense-driven look at the same historical period of the Salazar dictatorship in Lisbon that defines the background of Night Train to Lisbon.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_mrs_dalloway",
+  "books": [
+   {
+    "title": "The Hours",
+    "reason": "This book serves as a reimagining of Mrs Dalloway and shares its core themes of memory and the significance of a single day.",
+    "reason_ok": true
+   },
+   {
+    "title": "To the Lighthouse",
+    "reason": "Written by the author of Mrs Dalloway, this novel features the same mastery of stream of consciousness and exploration of memory.",
+    "reason_ok": true
+   },
+   {
+    "title": "NW",
+    "reason": "This book offers a modern portrait of London, much like how Mrs Dalloway serves as a classic portrait of the same city.",
+    "reason_ok": true
+   },
+   {
+    "title": "Ulysses",
+    "reason": "It matches the single day structure and stream of consciousness technique found in Mrs Dalloway.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Lonely Londoners",
+    "reason": "This novel provides a different but equally atmospheric view of the London streets you will visit, much like the city captured in Mrs Dalloway.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_normal_people",
+  "books": [
+   {
+    "title": "Circle of Friends",
+    "reason": "This novel centers on the experience of leaving a small town for the social and academic landscape of Dublin. It serves as a companion to the university life depicted in Normal People.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Green Road",
+    "reason": "This book captures the tension between rural Irish roots and urban Dublin, complementing the themes of leaving home found in Normal People.",
+    "reason_ok": true
+   },
+   {
+    "title": "Snowflake",
+    "reason": "This novel offers a take on the transition from a rural Irish town to the halls of Trinity College, a central experience for the characters in Normal People.",
+    "reason_ok": true
+   },
+   {
+    "title": "Exciting Times",
+    "reason": "Dolan’s writing shares the detached, intelligent, and deeply observant quality found in Normal People, making the characters internal dilemmas compelling.",
+    "reason_ok": false
+   },
+   {
+    "title": "Conversations with Friends",
+    "reason": "As Rooney’s first novel, it features similar explorations of student life in Dublin and the fragility of young relationships as seen in Normal People.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_convenience_store_woman",
+  "books": [
+   {
+    "title": "Earthlings",
+    "reason": "If you were fascinated by the unique, non-conforming psyche of Keiko in Convenience Store Woman, this book pushes that perspective to its most extreme and unforgettable conclusion.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Nakano Thrift Shop",
+    "reason": "Much like the convenience store, the thrift shop serves as a localized, atmospheric hub where the mundane and the meaningful collide in Tokyo, offering a grounded perspective on everyday life.",
+    "reason_ok": true
+   },
+   {
+    "title": "Breasts and Eggs",
+    "reason": "It shares the same sharp, unflinching critique of how modern Japanese society categorizes women, making it an excellent companion piece to Convenience Store Woman for understanding the cultural pressures lurking beneath the surface.",
+    "reason_ok": true
+   },
+   {
+    "title": "Territory of Light",
+    "reason": "This classic work offers a visceral, moody depiction of Tokyo life and female solitude, echoing the intense inner life of a protagonist who feels unplugged from the standard path in Convenience Store Woman.",
+    "reason_ok": true
+   },
+   {
+    "title": "Before the Coffee Gets Cold",
+    "reason": "The focus on a micro-space in Tokyo governed by strict, ritualistic rules will resonate with anyone who enjoyed how Convenience Store Woman used the rigid manual of a store to frame the human experience.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_ali_and_nino",
+  "books": [
+   {
+    "title": "The Eighth Life",
+    "reason": "This book offers a multi-generational epic set in Tbilisi that echoes the way Ali and Nino anchors personal romance within a specific historical and geographical setting.",
+    "reason_ok": true
+   },
+   {
+    "title": "Caucasus Days",
+    "reason": "This memoir provides a non-fiction perspective on life in Baku during the transition from the Russian Empire, matching the setting found in Ali and Nino.",
+    "reason_ok": true
+   },
+   {
+    "title": "Kvachi Kvachantiradze",
+    "reason": "The book presents a Georgian perspective on the same historical epoch explored in Ali and Nino, focusing on a protagonist navigating cultural interplay.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Girl from the Golden Horn",
+    "reason": "As this novel shares the same author as Ali and Nino, it allows you to explore the author's stylistic approach to themes of identity and exile.",
+    "reason_ok": true
+   },
+   {
+    "title": "What the Day Owes the Night",
+    "reason": "This novel captures the same between two worlds struggle that defines the central conflict of love across cultures in Ali and Nino.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v15",
+  "eval_id": "rec_sun_also_rises",
+  "books": [
+   {
+    "title": "A Moveable Feast",
+    "reason": "This memoir details the life of the author in Paris, providing context for the setting and the Lost Generation theme that features in The Sun Also Rises.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Paris Wife",
+    "reason": "The story visits both Paris and Pamplona and follows the personal life of the author of The Sun Also Rises.",
+    "reason_ok": true
+   },
+   {
+    "title": "Tender Is the Night",
+    "reason": "This novel explores the same theme of disillusionment found in The Sun Also Rises through the lives of American expatriates in Europe.",
+    "reason_ok": true
+   },
+   {
+    "title": "Death in the Afternoon",
+    "reason": "This book provides a detailed look at bullfighting, the central activity of the characters' trip to Pamplona in The Sun Also Rises.",
+    "reason_ok": true
+   },
+   {
+    "title": "A Farewell to Arms",
+    "reason": "This book features the same post-war theme of loss found in The Sun Also Rises and is written by the same author.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_shadow_of_the_wind",
+  "books": [
+   {
+    "title": "The Angel’s Game",
+    "reason": "This book is set in Barcelona and shares the gothic mystery found in The Shadow of the Wind.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Cathedral of the Sea",
+    "reason": "The story is set in Barcelona, offering a look at the historical architecture and cultural layers of the city.",
+    "reason_ok": true
+   },
+   {
+    "title": "Nada",
+    "reason": "The book captures the atmosphere of post-war Barcelona, matching the historical setting of The Shadow of the Wind.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Thirteenth Tale",
+    "reason": "It centers on literary obsession and gothic mystery, which are key themes in The Shadow of the Wind.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Name of the Rose",
+    "reason": "The plot focuses on forbidden books and a literary mystery, mirroring the central themes of The Shadow of the Wind.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_master_and_margarita",
+  "books": [
+   {
+    "title": "Heart of a Dog",
+    "reason": "Written by the author of The Master and Margarita, this book offers a similar satirical look at Soviet society within the city of Moscow.",
+    "reason_ok": true
+   },
+   {
+    "title": "A Gentleman in Moscow",
+    "reason": "This novel is set in the center of Moscow and provides a deep look at the city throughout the 20th century, perfect for a traveler visiting the capital.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Twelve Chairs",
+    "reason": "Like The Master and Margarita, this book uses sharp Soviet satire to mock the greed and bureaucracy found in post-revolutionary life.",
+    "reason_ok": true
+   },
+   {
+    "title": "Gorky Park",
+    "reason": "Set in Moscow, this thriller captures a moody, repressive atmosphere that mirrors the tension found in the city described in The Master and Margarita.",
+    "reason_ok": true
+   },
+   {
+    "title": "Dead Souls",
+    "reason": "This book features the same blend of the supernatural and social satire that defines the style of The Master and Margarita.",
+    "reason_ok": false
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_my_brilliant_friend",
+  "books": [
+   {
+    "title": "The Lying Life of Adults",
+    "reason": "This book continues to explore Naples and the complex dynamics of identity and family, which are central themes in My Brilliant Friend.",
+    "reason_ok": true
+   },
+   {
+    "title": "Evening Descends Upon the Hills",
+    "reason": "Set in post-war Naples, these stories depict the city's atmosphere in the same time period and setting found in My Brilliant Friend.",
+    "reason_ok": true
+   },
+   {
+    "title": "God's Mountain",
+    "reason": "This story is rooted in the geography of Naples and Ischia, mirroring the locations that shape the characters in My Brilliant Friend.",
+    "reason_ok": false
+   },
+   {
+    "title": "Swimming to Elba",
+    "reason": "This book highlights the theme of female friendship as two girls navigate their youth and social constraints, similar to the main characters in My Brilliant Friend.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_museum_of_innocence",
+  "books": [
+   {
+    "title": "A Strangeness in My Mind",
+    "reason": "Like The Museum of Innocence, this novel tracks a man’s lifelong, singular devotion against the backdrop of 1970s Istanbul. It reflects similar themes of obsessive love and memory as it follows a street vendor over several decades.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Bastard of Istanbul",
+    "reason": "This novel is rooted in Istanbul, making it a fitting choice for your journey. It mirrors the social depth of The Museum of Innocence by examining the city's complex social fabric and historical identity.",
+    "reason_ok": false
+   },
+   {
+    "title": "The Time Regulation Institute",
+    "reason": "This book explores memory and objects by using clocks as tools that define both personal and national history. It shares the same interest in how objects hold meaning that you found in The Museum of Innocence.",
+    "reason_ok": true
+   },
+   {
+    "title": "My Name is Red",
+    "reason": "Set in Istanbul, this story treats objects and art as central to the plot, much like the collections found in The Museum of Innocence. It deepens your connection to the history and atmosphere of the city.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Gaze",
+    "reason": "This novel investigates the social pressures and class distinctions of Istanbul, echoing the social commentary found in The Museum of Innocence. It focuses on the internal experiences of characters as they navigate their own memories and identities.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_night_train_to_lisbon",
+  "books": [
+   {
+    "title": "Pereira Maintains",
+    "reason": "This book is set in Lisbon and explores the Salazar dictatorship, mirroring the political landscape that shapes the narrative in Night Train to Lisbon.",
+    "reason_ok": true
+   },
+   {
+    "title": "Lea",
+    "reason": "This work by Pascal Mercier features the same introspective style of writing as Night Train to Lisbon.",
+    "reason_ok": false
+   },
+   {
+    "title": "Einstein’s Dreams",
+    "reason": "Set in Bern, this novel shares the melancholic philosophical inquiry into time and life that defines Night Train to Lisbon.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Book of Disquiet",
+    "reason": "This book is set in Lisbon and explores the theme of identity through the same melancholic lens found in Night Train to Lisbon.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Judge and His Hangman",
+    "reason": "Set in Bern, this story shares the intellectual intensity of the mystery elements found in Night Train to Lisbon.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_mrs_dalloway",
+  "books": [
+   {
+    "title": "Saturday",
+    "reason": "This novel features a single day in London, mirroring the structure of Mrs Dalloway. It focuses on the internal life of its main character while he moves through the city.",
+    "reason_ok": true
+   },
+   {
+    "title": "Hangover Square",
+    "reason": "Like Mrs Dalloway, this book is set in London and uses the streets of the city to ground its atmosphere. It provides a unique look at the city as a living character.",
+    "reason_ok": true
+   },
+   {
+    "title": "Regeneration",
+    "reason": "This book addresses the theme of shell shock after the First World War, which is central to the character Septimus in Mrs Dalloway. It examines the psychological effects of the war on those who returned.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Hours",
+    "reason": "The book explores the themes of memory and the human mind, just as Mrs Dalloway does. It features Virginia Woolf as she works on the writing of the reader's book.",
+    "reason_ok": true
+   },
+   {
+    "title": "To the Lighthouse",
+    "reason": "This book shares the theme of memory and the stream of consciousness style that characterizes Mrs Dalloway. The author uses these tools to show the internal lives of the Ramsay family.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_normal_people",
+  "books": [
+   {
+    "title": "Conversations with Friends",
+    "reason": "This book is by the same author as Normal People and continues to explore the nuances of class and intimacy among students in Dublin.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Rachel Incident",
+    "reason": "It shares the themes of coming of age and the intensity of young friendship found in Normal People.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Country Girls",
+    "reason": "The characters travel from their rural home to Dublin, reflecting the movement seen in Normal People.",
+    "reason_ok": true
+   },
+   {
+    "title": "Dubliners",
+    "reason": "This collection is set in Dublin and explores the themes of personal growth and social life that are central to Normal People.",
+    "reason_ok": true
+   },
+   {
+    "title": "City of Bohane",
+    "reason": "The author lives in Sligo, providing a connection to one of your destinations.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_convenience_store_woman",
+  "books": [
+   {
+    "title": "Earthlings",
+    "reason": "This book shares the theme of conformity found in Convenience Store Woman by examining how society forces individuals into rigid roles. The narrative explores the deep loneliness of those who struggle to fit into the social factory.",
+    "reason_ok": true
+   },
+   {
+    "title": "Tokyo Ueno Station",
+    "reason": "This story is set in Tokyo and focuses on the transit hub of Ueno Station. It offers a perspective on the city that contrasts with the fast-paced, modern life seen in Convenience Store Woman.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Nakano Thrift Shop",
+    "reason": "Set in a specific neighborhood in Tokyo, this book captures the atmosphere of small-scale commerce. It parallels the focus on daily work routines found in Convenience Store Woman.",
+    "reason_ok": true
+   },
+   {
+    "title": "Breasts and Eggs",
+    "reason": "Like Keiko in Convenience Store Woman, the characters here face strong pressures to conform to societal expectations. The story centers on the struggle to define a personal identity in a rigid modern society.",
+    "reason_ok": true
+   },
+   {
+    "title": "There's No Such Thing as an Easy Job",
+    "reason": "The protagonist's search for meaning through part-time labor mirrors the experience of the main character in Convenience Store Woman. It examines how work defines identity and survival in modern society.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_ali_and_nino",
+  "books": [
+   {
+    "title": "The Girl from the Golden Horn",
+    "reason": "This book shares the theme of East and West with Ali and Nino as the characters navigate their differing cultural backgrounds.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Eighth Life",
+    "reason": "This family saga is set in Tbilisi and provides historical context for the region that informs the atmosphere of the city.",
+    "reason_ok": true
+   },
+   {
+    "title": "Days in the Caucasus",
+    "reason": "The memoir describes life in Baku during the Russian Revolution, directly reflecting the historical setting where Ali and Nino takes place.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Orientalist: In Search of a Man Caught Between East and West",
+    "reason": "This biography explores the life of the author of Ali and Nino and his roots in Baku.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Kindness of Enemies",
+    "reason": "The novel depicts a love across cultures, mirroring the central conflict faced by the characters in Ali and Nino.",
+    "reason_ok": true
+   }
+  ]
+ },
+ {
+  "run": "v18",
+  "eval_id": "rec_sun_also_rises",
+  "books": [
+   {
+    "title": "A Moveable Feast",
+    "reason": "This book provides an intimate look at Paris, the same city featured in The Sun Also Rises, through the author's own life experiences.",
+    "reason_ok": true
+   },
+   {
+    "title": "Tender Is the Night",
+    "reason": "It explores the theme of expatriate life, capturing the same emotional instability of Americans living abroad as seen in The Sun Also Rises.",
+    "reason_ok": true
+   },
+   {
+    "title": "The Paris Wife",
+    "reason": "This novel offers a perspective on the Parisian expatriate community that serves as the setting for The Sun Also Rises.",
+    "reason_ok": true
+   },
+   {
+    "title": "Winter in Madrid",
+    "reason": "Madrid is the central setting of this story, providing an atmosphere of the city for a traveler visiting the same location featured in The Sun Also Rises.",
+    "reason_ok": true
+   },
+   {
+    "title": "Death in the Afternoon",
+    "reason": "It offers a factual expansion on the bullfighting culture that the characters in The Sun Also Rises travel to Pamplona to witness.",
+    "reason_ok": true
+   }
+  ]
+ }
+]

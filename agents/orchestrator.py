@@ -384,6 +384,8 @@ def create_book_recommendation_workflow(
     destinations: str,
     themes: str,
     prompts: AgentPrompts | None = None,
+    research_model=None,
+    research_thinking_level: str | None = None,
 ):
     """
     Create the book recommendation workflow.
@@ -403,6 +405,9 @@ def create_book_recommendation_workflow(
         destinations: Comma-separated city names from the user's itinerary.
         themes: Comma-separated themes from the book context.
         prompts: Optional AgentPrompts instance. Loads default version if not provided.
+        research_model: Optional model for the researcher only (ai-private#167), the
+            one the Discovery place researchers use; the formatter keeps ``model``.
+        research_thinking_level: Optional thinking level for the researcher only.
 
     Returns:
         Workflow graph for the book-recommendation flow.
@@ -419,6 +424,14 @@ def create_book_recommendation_workflow(
         themes=themes,
         prompts=prompts,
     )
+    # Set here, as for the place researchers: agents.book_recommendation_agent is
+    # hashed into this flow's cache version.
+    if research_model is not None:
+        researcher.model = research_model
+    if research_thinking_level is not None:
+        researcher.generate_content_config = _with_thinking_level(
+            researcher.generate_content_config, research_thinking_level
+        )
 
     return Workflow(
         name="book_recommendation_workflow",
