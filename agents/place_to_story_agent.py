@@ -27,12 +27,12 @@ STORY_LINES = "place_to_story_lines"
 # not after minutes (2026-12-22: 4 of 19 eval cases hung in this step).
 FORMATTER_MAX_OUTPUT_TOKENS = 4096
 
-_CLAIM_LINE = re.compile(r"^[\W_]*(?:SET|FILMED)[\W_]*:")
+CLAIM_LINE = re.compile(r"^[\W_]*(?:SET|FILMED)[\W_]*:")
 
 
 def claim_lines(research: str) -> list[str]:
     """The researcher's SET and FILMED lines in order; line n is ``claim_lines(...)[n - 1]``."""
-    return [line for line in research.splitlines() if _CLAIM_LINE.match(line)]
+    return [line for line in research.splitlines() if CLAIM_LINE.match(line)]
 
 
 def number_claim_lines(research: str) -> str:
@@ -40,7 +40,7 @@ def number_claim_lines(research: str) -> str:
     formatter has to hand back, so it cannot change a word of the evidence."""
     out, n = [], 0
     for line in research.splitlines():
-        if _CLAIM_LINE.match(line):
+        if CLAIM_LINE.match(line):
             n += 1
             line = f"[{n}] {line.strip()}"
         out.append(line)

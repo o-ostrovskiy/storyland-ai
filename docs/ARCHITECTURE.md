@@ -1954,6 +1954,9 @@ here" read alike to a model, and a filming place sold as the setting is the mist
    lines into JSON made the model loop (4 of 19 eval cases, 2026-12-22), so its answer is also capped at 4,096 tokens. Code
    keeps a claim only when its line names the title and then makes that claim about this place under its whole name
    (`supports_claim`): not "New York" for York, not a place that "stands in" for another, not a sentence with a "not" in it.
+   The line must also speak about this very work (`line_works`): the heading above it, or the line itself, names the title
+   with the draft's year and not the other kind. *In Cold Blood* is a film of 1967 and a miniseries of 1996, and a line whose
+   passage does not say which one it means proves nothing.
    A claim without such a line is left out, never changed to the other one, and a title with neither is dropped.
    A researcher that answers without searching is asked again, up to 8 times in 4 runs, and told why.
 4. `stories: null` means that nobody looked or the search could not be completed, and `[]` means that it found none.

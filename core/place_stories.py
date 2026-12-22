@@ -35,7 +35,7 @@ from google.adk.tools import google_search
 from google.genai import types
 
 from agents.orchestrator import create_place_to_story_workflow
-from agents.place_to_story_agent import PLACE_TO_STORY_OUTPUT_KEY, STORY_RESEARCHER, claim_lines
+from agents.place_to_story_agent import CLAIM_LINE, PLACE_TO_STORY_OUTPUT_KEY, STORY_RESEARCHER, claim_lines
 from agents.prompts import CURRENT_PROMPT_VERSION, prompt_message
 from common.logging import get_logger
 from common.place_text import place_for_prompt
@@ -221,6 +221,81 @@ def _after_words(text: str, count: int) -> str:
     return text[ends[count - 1]:] if 0 < count <= len(ends) else text
 
 
+class _Work(NamedTuple):
+    """Which film or series a passage of the research speaks about."""
+
+    year: int
+    kind: Optional[str]  # None when the passage does not say
+
+
+_YEAR = re.compile(r"\b(?:18|19|20|21)\d\d\b")
+_SERIES_WORD = re.compile(r"\b\w*series\b|\bseason", re.IGNORECASE)
+_FILM_WORD = re.compile(r"\b(?:films?|movies?)\b", re.IGNORECASE)
+_SECTION = re.compile(r"^[\W\d_]*(?:the |tv |television )?(?:films?|movies?|\w*series|shows?)[\W_]*$", re.IGNORECASE)
+# What may stand between a title and its year, or right after the title: anything else makes it a longer
+# title ("Highlander: Endgame"). A film's year can also open a sentence ("Once is a 2007 film").
+_AFTER_TITLE = re.compile(r"[\s*_\"”’»]*(?:[(,\[–—-]|(?:is|was|film|movie|series|tv)\b|(?:18|19|20|21)\d\d\b)", re.IGNORECASE)
+
+
+def _kind_word(text: str) -> Optional[str]:
+    """"film" or "series" when ``text`` says one of them and not both."""
+    said = {k for k, word in (("film", _FILM_WORD), ("series", _SERIES_WORD)) if word.search(text)}
+    return said.pop() if len(said) == 1 else None
+
+
+def _named_work(line: str, title: str, section: Optional[str]) -> Optional[_Work]:
+    """The work that ``line`` introduces under exactly this title, with its year: "**In Cold
+    Blood** (Film, 1967)". None when it names another title or no year."""
+    spelled = r"[\W_]+".join(re.escape(w) for w in re.findall(r"\w+", title))
+    start = re.match(rf"[\W\d_]*(?:SET|FILMED)?[\W_]*(?:the\s+)?{spelled}(?!\w)", line, re.IGNORECASE) if spelled else None
+    if start is None or not _AFTER_TITLE.match(line, start.end()):
+        return None
+    year = _YEAR.search(line, start.end())
+    if year is None:
+        return None
+    # The kind stands beside the year: "(Film, 1967", "(1967 film)", "is a 1967 crime film".
+    beside = line[start.end():year.end()] + " ".join([""] + line[year.end():].split()[:2])
+    return _Work(int(year.group()), _kind_word(beside) or section)
+
+
+def line_works(research: str, title: str) -> List[Optional[_Work]]:
+    """For each SET and FILMED line, the work called ``title`` that it speaks about.
+
+    A line can name the year itself. If not, it belongs to the heading of its own passage: the
+    text between the claim lines before it and itself. None when that text does not say
+    which work it means, or names two.
+    """
+    works: List[Optional[_Work]] = []
+    heading: set = set()
+    section: Optional[str] = None
+    after_claims = False
+    for line in research.splitlines():
+        if CLAIM_LINE.match(line):
+            own = _named_work(line, title, section) if _year_beside_title(line, title) else None
+            works.append(own or (next(iter(heading)) if len(heading) == 1 else None))
+            after_claims = True
+        elif line.strip():
+            if after_claims:
+                heading, after_claims = set(), False
+            if _SECTION.match(line):
+                section = _kind_word(line)
+            work = _named_work(line, title, section)
+            if work is not None:
+                heading.add(work)
+    return works
+
+
+def _year_beside_title(line: str, title: str) -> bool:
+    """True for "SET: In Cold Blood (1967) is set in …": the year is the work's, not the story's."""
+    spelled = r"[\W_]+".join(re.escape(w) for w in re.findall(r"\w+", title))
+    return re.search(rf"{spelled}[\s*_\"”’»]*\([^)]*\b(?:18|19|20|21)\d\d\b[^)]*\)", line, re.IGNORECASE) is not None
+
+
+def _speaks_about(work: Optional[_Work], draft: dict) -> bool:
+    """True when the line's work is the draft's: the same year, and not the other kind."""
+    return work is not None and work.year == draft.get("year") and work.kind in (None, draft["kind"])
+
+
 _LINE_FIELD: Dict[ScreenClaim, str] = {"set_here": "set_line", "filmed_here": "filmed_line"}
 
 
@@ -228,7 +303,8 @@ def clean_stories(drafts: List[dict], research: str, place: str) -> List[PlaceSt
     """The drafts whose title the research confirms with at least one proven claim, each title once.
 
     ``research`` is the text of a researcher that really searched. Each claim needs a line of
-    its own (``supports_claim``); one without it is left out and the other stands alone. A
+    its own (``supports_claim``) that speaks about this very work and not another one of the same
+    name (``line_works``); one without it is left out and the other stands alone. A
     detail the research does not hold is removed and the title stays: a year, a creator, a
     location, a sentence. So is a sentence that makes an unproven claim about the place.
     """
@@ -242,7 +318,13 @@ def clean_stories(drafts: List[dict], research: str, place: str) -> List[PlaceSt
     for draft in drafts:
         title = draft["title"].strip()
         lines = {claim: line(draft.get(field)) for claim, field in _LINE_FIELD.items()}
-        claims = [c for c in SCREEN_CLAIMS if lines[c] and supports_claim(c, lines[c], title, place, research)]
+        works = line_works(research, title)
+        claims = [
+            c for c in SCREEN_CLAIMS
+            if lines[c]
+            and _speaks_about(works[draft[_LINE_FIELD[c]] - 1], draft)
+            and supports_claim(c, lines[c], title, place, research)
+        ]
         unproven = [c for c in SCREEN_CLAIMS if lines[c] and c not in claims]
         if unproven or not claims:
             logger.info("place_story_claim_dropped", title=title, unproven=unproven, kept=claims)
