@@ -59,6 +59,8 @@ jobs:
       - name: Create .env file
         run: |
           echo "GOOGLE_API_KEY=${{ secrets.GOOGLE_API_KEY }}" > .env
+          # Optional: the book-recommendation eval's second lookup. Empty when the secret is not set.
+          echo "GOOGLE_BOOKS_API_KEY=${{ secrets.GOOGLE_BOOKS_API_KEY }}" >> .env
           echo "USE_DATABASE=false" >> .env
           echo "SESSION_MAX_EVENTS=20" >> .env
           echo "MAX_CONTEXT_TOKENS=30000" >> .env
