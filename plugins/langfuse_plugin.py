@@ -20,7 +20,7 @@ from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from common.control_chars import count_control_chars
 from common.logging import get_logger
-from common.search_grounding import SearchMetadata, extract_search_metadata, is_reused_research
+from common.search_grounding import SearchMetadata, extract_search_metadata, is_reused_research, search_retry_status
 from agents.prompts import CURRENT_PROMPT_VERSION, prompt_content_hash
 from agents.work_prompts import is_screen_kind, screen_prompt_hash
 from common.request_source import STATE_KEY as REQUEST_SOURCE_STATE_KEY, RequestSource
@@ -516,6 +516,9 @@ class LangfusePlugin(BasePlugin):
                 if search is not None
                 else {"search": None}
             )
+            retry = search_retry_status(llm_response)
+            if retry:
+                search_metadata["search_retry"] = retry
 
             # Explicit None check: _extract_token_usage never returns an
             # all-zero TokenUsage, and a dataclass instance is always truthy,

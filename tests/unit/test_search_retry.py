@@ -5,19 +5,29 @@ answered with the text of a search call, so the New York journey lost every stop
 and the cache repeated it for every reader.
 """
 
+import asyncio
+import time
+from types import SimpleNamespace
+
 import pytest
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from agents.orchestrator import create_book_to_place_discovery_workflow
+from agents.orchestrator import (
+    FACT_RETRY_SECONDS,
+    create_book_to_place_discovery_workflow,
+    create_local_atmosphere_workflow,
+)
 from agents.search_retry import SearchRetryLlm, is_written_out_search_call, with_search_retry
+from common.search_grounding import extract_search_metadata, search_retry_status
 from core.executor import WorkflowExecutor, _screen_places_unverified
 from core.events import RegionsReady
 from core.session_state import SessionStateKeys
 from core.types import ExecutorConfig
 from models.work import WorkRef
+from plugins.langfuse_plugin import LangfusePlugin
 from services.session_service import create_session_service
 
 # Copied from the prod trace, in the two text parts it arrived in.
@@ -127,19 +137,120 @@ async def test_an_error_response_and_a_stream_are_passed_through():
     assert streamed.streams == [True]
 
 
-@pytest.mark.parametrize("kind, any_unsearched", [("book", False), ("film", True), ("series", True)])
-def test_only_the_two_place_researchers_are_wrapped(kind, any_unsearched):
-    workflow = create_book_to_place_discovery_workflow(_fake(), "The Great Gatsby", "Baz Luhrmann", work_kind=kind)
-    agents = {
-        item.name: item
+def _retry_models(workflow):
+    """{agent name: its retry model} for every agent of ``workflow`` that has one."""
+    return {
+        item.name: item.model
         for edge in workflow.edges
         for node in edge
         for item in (node if isinstance(node, tuple) else (node,))
-        if hasattr(item, "instruction")
+        if isinstance(getattr(item, "model", None), SearchRetryLlm)
     }
-    wrapped = {name: a.model for name, a in agents.items() if isinstance(a.model, SearchRetryLlm)}
-    assert set(wrapped) == {"city_researcher", "landmark_researcher"}
-    assert {m.any_unsearched for m in wrapped.values()} == {any_unsearched}
+
+
+@pytest.mark.parametrize("kind", ["book", "film", "series"])
+def test_which_researchers_are_asked_again(kind):
+    """ai-private#7: the author and book-context researchers for every work, with a time limit; the two place
+    researchers for an answer from memory only on a film or series (ai-private#150)."""
+    models = _retry_models(create_book_to_place_discovery_workflow(_fake(), "The Great Gatsby", "Baz Luhrmann", work_kind=kind))
+    place, fact = (kind != "book", None), (True, FACT_RETRY_SECONDS)
+    assert {name: (m.any_unsearched, m.max_seconds) for name, m in models.items()} == {
+        "city_researcher": place, "landmark_researcher": place,
+        "author_researcher": fact, "book_context_researcher": fact,
+    }
+
+
+def test_the_local_outing_asks_its_book_context_researcher_again():
+    models = _retry_models(create_local_atmosphere_workflow(_fake(), "Emma", "Jane Austen", "New York, NY", 50))
+    assert {name: m.max_seconds for name, m in models.items()} == {"book_context_researcher": FACT_RETRY_SECONDS}
+
+
+# --- one retry, inside the time budget, visible in the trace (ai-private#7) ------------
+
+
+class SlowLlm(FakeLlm):
+    """Waits ``delays[i]`` seconds before answer i."""
+
+    delays: list
+
+    async def generate_content_async(self, llm_request, stream=False):
+        await asyncio.sleep(self.delays[len(self.requests)])
+        async for response in super().generate_content_async(llm_request, stream):
+            yield response
+
+
+def _slow(delays, *script):
+    return SlowLlm(model="fake", script=list(script), requests=[], streams=[], delays=delays)
+
+
+async def test_a_retry_that_takes_too_long_is_cut_off_and_the_first_answer_stands():
+    inner = _slow([0, 30], _response("from memory"), _response("found", searched=True))
+    started = time.monotonic()
+    out = await _ask(with_search_retry(inner, "a", any_unsearched=True, max_seconds=0.05))
+    assert _text(out) == "from memory"
+    assert time.monotonic() - started < 5
+    assert search_retry_status(out[0]) == "failed"
+
+
+@pytest.mark.parametrize("second", [
+    LlmResponse(finish_reason="STOP", grounding_metadata=types.GroundingMetadata(web_search_queries=["q"])),
+    _response("The boo", searched=True).model_copy(update={"finish_reason": types.FinishReason.MAX_TOKENS}),
+], ids=["empty", "cut off"])
+async def test_an_incomplete_second_answer_never_replaces_the_first(second):
+    """Its search receipts would also mark the first answer's facts as searched."""
+    out = await _ask(with_search_retry(_fake(_response("from memory"), second), "a", any_unsearched=True))
+    assert _text(out) == "from memory"
+    assert search_retry_status(out[0]) == "failed" and extract_search_metadata(out[0]) is None
+
+
+async def test_the_workflow_timeout_still_ends_the_run_during_a_retry():
+    inner = _slow([0, 30], _response("from memory"), _response("found", searched=True))
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await _ask(with_search_retry(inner, "a", any_unsearched=True, max_seconds=20))
+
+
+def test_the_retries_are_a_small_part_of_the_workflow_time():
+    # Two researchers in a row, each a first request and a retry at the limit.
+    assert 4 * FACT_RETRY_SECONDS <= ExecutorConfig(model_name="m", google_api_key="k").workflow_timeout / 3
+
+
+async def test_a_slow_first_answer_gets_no_retry():
+    inner = _slow([0.05, 0], _response("from memory"), _response("found", searched=True))
+    out = await _ask(with_search_retry(inner, "a", any_unsearched=True, max_seconds=0.01))
+    assert _text(out) == "from memory"
+    assert len(inner.requests) == 1 and search_retry_status(out[0]) is None
+
+
+@pytest.mark.parametrize("second, status", [
+    (_response("found", searched=True), "searched"),
+    (_response("again from memory"), "still_unsearched"),
+    (_response(error="503"), "failed"),
+    (RuntimeError("boom"), "failed"),
+])
+async def test_the_answer_says_how_the_retry_ended(second, status):
+    out = await _ask(with_search_retry(_fake(_response("from memory"), second), "a", any_unsearched=True))
+    assert search_retry_status(out[0]) == status
+
+
+async def test_an_answer_that_was_not_asked_again_says_nothing():
+    out = await _ask(with_search_retry(_fake(_response("found", searched=True)), "a", any_unsearched=True))
+    assert search_retry_status(out[0]) is None
+
+
+async def test_the_trace_carries_the_retry_status():
+    plugin = LangfusePlugin(secret_key=None, public_key=None)
+    plugin.enabled, plugin.client = True, object()
+    updates = []
+    context = SimpleNamespace(agent_name="author_researcher")
+    plugin._generations[plugin._branch_key(context)] = SimpleNamespace(
+        update=lambda **kw: updates.append(kw), end=lambda: None
+    )
+    (answer,) = await _ask(with_search_retry(
+        _fake(_response("from memory"), _response("found", searched=True)), "author_researcher", any_unsearched=True
+    ))
+    await plugin.after_model_callback(callback_context=context, llm_response=answer)
+    assert updates[-1]["metadata"]["search_retry"] == "searched"
 
 
 # --- the discovery cache ---------------------------------------------------------

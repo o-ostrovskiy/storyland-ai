@@ -154,6 +154,14 @@ async def test_on_cancel_skipped_when_closed_at_the_result():
     assert calls == []
 
 
+def test_a_not_cached_answer_counts_as_a_result():
+    """ADR #56: a gateway that closes after `not_cached` got its full answer."""
+    from core.events import NotCached
+    from core.run_harness import RESULT_EVENTS
+
+    assert isinstance(NotCached(), RESULT_EVENTS)
+
+
 async def test_on_cancel_runs_when_closed_before_the_result():
     """Control for the test above: a close before the result still cleans up."""
     calls = []

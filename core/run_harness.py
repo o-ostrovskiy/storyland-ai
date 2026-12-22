@@ -25,7 +25,7 @@ import anyio
 from async_timeout import timeout as async_timeout
 
 from common.logging import get_logger
-from common.search_grounding import extract_search_metadata
+from common.search_grounding import cited_passages, extract_search_metadata
 
 from .events import (
     BookRecommendationsReady,
@@ -35,6 +35,7 @@ from .events import (
     Phase,
     ProgressEvent,
     RegionsReady,
+    NotCached,
     WorkflowComplete,
     WorkflowError,
 )
@@ -51,6 +52,8 @@ class RunCapture:
     captured_queries: dict[str, list[str]] = field(default_factory=dict)
     # Authors with any search receipt. A receipt can name sources and no queries.
     searched_authors: set[str] = field(default_factory=set)
+    # The passages of an author's text that Gemini ties to a web page it found.
+    cited_texts: dict[str, list[str]] = field(default_factory=dict)
 
     def text_for(self, author: str) -> str:
         """Joined captured text for one author ('' when none captured)."""
@@ -107,6 +110,9 @@ async def pump_events(
                 receipts = extract_search_metadata(event)
                 if receipts is not None and (receipts.queries or receipts.sources):
                     capture.searched_authors.add(author)
+                cited = cited_passages(event)
+                if cited:
+                    capture.cited_texts.setdefault(author, []).extend(cited)
                 if receipts is not None and receipts.queries:
                     seen = capture.captured_queries.setdefault(author, [])
                     seen.extend(q for q in receipts.queries if q not in seen)
@@ -139,9 +145,11 @@ async def pump_events(
 Cleanup = Callable[[], Awaitable[None]]
 
 # The success payload each flow yields once. After one of these went out, the
-# flow's work is delivered: a later cancel skips on_cancel.
+# flow's work is delivered: a later cancel skips on_cancel. NotCached is the
+# full answer to a cache_only discover.
 RESULT_EVENTS = (
     RegionsReady,
+    NotCached,
     ItineraryReady,
     ExpansionReady,
     BookRecommendationsReady,

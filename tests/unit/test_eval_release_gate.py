@@ -61,7 +61,8 @@ def test_verdict_is_written_into_the_results_file(tmp_path, capsys):
 @pytest.mark.parametrize("passed,code", [(0, 1), (14, 0)])
 def test_runner_main_exit_code_follows_the_verdict(module, passed, code, monkeypatch, tmp_path):
     async def fake_run(**_kw):
-        return {**_summary(14, 14, passed, grounding_clean=1.0), "_results_path": str(tmp_path / "x.json")}
+        metrics = {name: 1.0 for name in getattr(module, "HARD_METRICS", ())}
+        return {**_summary(14, 14, passed, **metrics), "_results_path": str(tmp_path / "x.json")}
 
     monkeypatch.setattr(module, "run", fake_run)
     monkeypatch.setattr(sys, "argv", ["runner", "--no-register"])

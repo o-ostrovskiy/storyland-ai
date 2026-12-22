@@ -14,8 +14,9 @@ envelope unwritten, because it says nothing about the place. So does an empty
 answer from a researcher that never searched for a book (Luga, 2026-11-21: it
 ran only "is Luga a real place" searches and gave up): that run is retried
 once before any not-found is cached (see ``searched_for_books``). A second
-empty answer with no book search is the researcher's "invented place" verdict
-and is cached as not-found.
+empty answer with no book search is still inconclusive and is not cached, unless
+the researchers that searched say that the place is invented
+(``says_place_is_invented``): that is a verdict, cached as not-found.
 
 HTTP surface: exposed as the internal ``POST /place-to-book`` endpoint
 (``api/routes.py``, gateway secret enforced). The storyland-services gateway
@@ -29,6 +30,8 @@ Grounding contract:
   * ``literal`` matches must name a real ``maps_to`` location; a literal claim
     without one is dropped (it cannot be a grounded "set there" match).
   * ``vibe`` matches always have ``maps_to=None``.
+  * A candidate's ``description`` and ``why_it_fits`` must be backed by the
+    research too (``ground_blurbs``). Unbacked text is removed; the book stays.
   * If nothing survives, the resolver returns a clean not-found result with an
     empty candidate list — never a fabricated list.
 """
@@ -52,6 +55,7 @@ from agents.prompts import CURRENT_PROMPT_VERSION
 from core.prompts import build_place_to_book_prompt
 from agents.wikidata_nodes import WIKIDATA_LOOKUP_KEY, lookup_from, records_grounding_text
 from common.logging import get_logger
+from common.place_text import place_for_prompt, place_words
 from models.place_to_book import (
     PlaceBookCandidateWithReceipts,
     PlaceToBookCandidates,
@@ -65,7 +69,7 @@ from .disk_cache import DiskTTLCache
 from .extraction import grounding_token_set, is_title_grounded
 from .run_harness import RunCapture, collect_token_usage, pump_events
 from .session_state import SessionStateAccessor
-from .wikidata import HttpWikidataSource, WikidataLookup, WikidataSource
+from .wikidata import HttpWikidataSource, WikidataLookup, WikidataSource, is_qid
 
 logger = get_logger("storyland.core.place_to_book")
 
@@ -134,7 +138,9 @@ def normalize_place(place: object) -> str:
     return text
 
 
-def cache_key(place: str, variant: str = "search", transport: str = "http") -> str:
+def cache_key(
+    place: str, variant: str = "search", transport: str = "http", place_qid: Optional[str] = None
+) -> str:
     """Return the versioned cache key for a (raw) place string.
 
     The ``search`` key is the production key and has no variant part, so
@@ -143,7 +149,8 @@ def cache_key(place: str, variant: str = "search", transport: str = "http") -> s
     production reads. A Wikidata variant run through the MCP server gets the
     run label as its segment (``both-mcp``), so an MCP run never serves the
     HTTP run's cached answers (ai#329 round 1). ``search`` asks no Wikidata,
-    so it has no transport.
+    so it has no transport. For the same reason ``place_qid`` counts only for a
+    Wikidata variant: there it decides which same-named place was looked up.
     """
     if variant == "search":
         variant_part = ""
@@ -151,6 +158,8 @@ def cache_key(place: str, variant: str = "search", transport: str = "http") -> s
         variant_part = f"{variant}:"
     else:
         variant_part = f"{variant}-{transport}:"
+    if variant != "search" and is_qid(place_qid):
+        variant_part += f"{place_qid}:"
     return f"{_CACHE_KEY_PREFIX}{CURRENT_PROMPT_VERSION}:{variant_part}{normalize_place(place)}"
 
 
@@ -221,17 +230,47 @@ def _title_finder(candidates: List[dict]):
     return find
 
 
-def keep_guide_for(guide: dict, candidates: List[dict]) -> dict:
+# A name, even with its region and country, has fewer words than this ("Truth or Consequences, Sierra County, New
+# Mexico" has seven with "or"); a line that repeats this many typed words is repeating a sentence.
+_TYPED_SENTENCE_WORDS = 7
+
+
+def _repeats_place(text: Optional[str], place: str) -> bool:
+    """True when a location or a guide line is mostly a sentence that the reader typed as the place (ai-private#8).
+    These texts may name the place, and guide lines are too free for a research check (5% of recorded moments share
+    under 0.3 of their words with it), so only a long repeat counts. The recorded lines and locations have none."""
+    words = grounding_token_set(text) - _FUNCTION_WORDS
+    typed = words & grounding_token_set(place_words(place))
+    return len(typed) >= _TYPED_SENTENCE_WORDS and 2 * len(typed) >= len(words)
+
+
+def _short_location(maps_to: str, place: str) -> Optional[str]:
+    """What stays of a location that ``_repeats_place``: its first part, or None.
+
+    A resolved name can be as long as a sentence ("Saint-Rémy-de-Provence, Provence-Alpes-Côte d'Azur, France"), so its
+    length alone must not cost a real book its location. The first part stays when it is the first part of the typed
+    place, or when it is not typed text at all (a spot inside the place). Neither can carry a typed sentence.
+    """
+    head = re.split(r"[,،、，(]", maps_to, maxsplit=1)[0].strip()
+    words = grounding_token_set(head)
+    named = words == grounding_token_set(re.split(r"[,،、，(]", place_words(place), maxsplit=1)[0])
+    typed = words - _FUNCTION_WORDS <= grounding_token_set(place_words(place))
+    return head if words and (named or not typed) and not _repeats_place(head, place) else None
+
+
+def keep_guide_for(guide: dict, candidates: List[dict], place: str = "") -> dict:
     """Keep only what points at a book that survived the grounding filters.
 
     ``pick`` and ``moments`` name books by title. A title that was dropped (or
     that the formatter made up) must not come back through them, so each is
     matched by title key and rewritten to the candidate's own spelling. A moment
     and a book are used once each. A ``kind_lines`` entry needs a surviving book
-    of that kind.
+    of that kind. A line made of the ``place`` text itself is dropped.
     """
     find = _title_finder(candidates)
     pick = guide.get("pick")
+    if pick is not None and _repeats_place(pick.get("why"), place):
+        pick = None
     if pick is not None:
         title = find(pick.get("title"))
         pick = {**pick, "title": title} if title and (pick.get("why") or "").strip() else None
@@ -241,7 +280,7 @@ def keep_guide_for(guide: dict, candidates: List[dict]) -> dict:
     used_titles: set = set()
     for m in guide.get("moments") or []:
         title = find(m.get("title"))
-        if not title or not (m.get("why") or "").strip():
+        if not title or not (m.get("why") or "").strip() or _repeats_place(m["why"], place):
             continue
         if m["moment"] in used_moments or title in used_titles:
             continue
@@ -252,7 +291,7 @@ def keep_guide_for(guide: dict, candidates: List[dict]) -> dict:
     kinds = {c.get("kind") for c in candidates}
     lines: dict = {}
     for entry in guide.get("kind_lines") or []:
-        if entry["kind"] in kinds and (entry.get("line") or "").strip():
+        if entry["kind"] in kinds and (entry.get("line") or "").strip() and not _repeats_place(entry["line"], place):
             lines.setdefault(entry["kind"], entry)
     return {"pick": pick, "moments": moments, "kind_lines": list(lines.values())}
 
@@ -282,6 +321,61 @@ def filter_grounded_candidates(
             kept=len(grounded),
             dropped=len(candidates) - len(grounded),
         )
+    return grounded
+
+
+# Words with no evidence value in a sentence.
+_FUNCTION_WORDS = grounding_token_set(
+    "a about after an and are as at be been before between but by during for from has have he her his in into is it "
+    "its of on or over she that the their them they this through to under was were when where which while who whose "
+    "will with"
+)
+# Share of a ``why_it_fits`` line's words that the research must contain. The formatter copies ``description`` word
+# for word (697 of 697 recorded ones pass the title rule) but writes this line itself: in 708 recorded lines
+# (2026-12-15..21) the median share is 0.86 and 14 are under 0.5.
+WHY_MIN_SHARE = 0.5
+
+
+def ground_blurbs(candidates: List[dict], researcher_text: str, place: str) -> List[dict]:
+    """Remove a ``description`` or ``why_it_fits`` that the research does not back (ai-private#8).
+
+    ``researcher_text`` is everything the formatter was handed, also from a researcher that did not search. The title
+    check is stricter and reads only ``searched_text``. About half the researchers answer without searching, and the
+    formatter often takes a searched book's description from one of them: held to ``searched_text``, 40 of the 128
+    books in the v17 eval lost their description (2026-12-21).
+
+    The words of the place the reader typed are left out of the count: the researchers read that text, so finding
+    it in their answer proves nothing, and a sentence made of it has no evidence at all. ``description`` follows
+    ``is_title_grounded``; ``why_it_fits`` needs ``WHY_MIN_SHARE`` of its words. An unbacked description becomes None
+    and an unbacked reason becomes the description, or "" without one. The book stays: its title already passed the
+    title check. A ``maps_to`` that repeats a long typed text is cut to its first part; only when that part is
+    typed text too, and not the place's own name, does the book lose its place in the list.
+
+    Limit: this catches text the formatter adds or copies from the place. Text that a researcher was talked into
+    writing in its own words is in the evidence, so only the prompt guards against it.
+    """
+    haystack = grounding_token_set(researcher_text)
+    if not haystack:  # nothing was captured, which says nothing about the text; the title check decides
+        return list(candidates)
+    typed = grounding_token_set(place_words(place))
+    grounded: List[dict] = []
+    for c in candidates:
+        entry = dict(c)
+        described = grounding_token_set(entry.get("description")) - typed
+        if entry.get("description") and not is_title_grounded(" ".join(described), haystack):
+            logger.info("place_to_book_blurb_removed", field="description", title=c.get("title"))
+            entry["description"] = None
+        reason = grounding_token_set(entry.get("why_it_fits")) - typed - _FUNCTION_WORDS
+        if not reason or len(reason & haystack) < WHY_MIN_SHARE * len(reason):
+            logger.info("place_to_book_blurb_removed", field="why_it_fits", title=c.get("title"))
+            entry["why_it_fits"] = entry.get("description") or ""
+        if _repeats_place(entry.get("maps_to"), place):
+            # Without a location left, ``enforce_label_invariants`` drops a literal book.
+            entry["maps_to"] = _short_location(entry["maps_to"], place)
+            logger.info(
+                "place_to_book_blurb_removed", field="maps_to", title=c.get("title"), shortened=bool(entry["maps_to"])
+            )
+        grounded.append(entry)
     return grounded
 
 
@@ -405,6 +499,29 @@ def searched_for_books(queries: List[str]) -> bool:
     town. No queries at all counts as no book search.
     """
     return any(_BOOK_QUERY.search(q or "") for q in queries)
+
+
+_CALLS_IT_INVENTED = r" (?:is|was) (?:(?:an?|the|entirely|purely|completely) )*(?:invented|fictional|imaginary)\b"
+
+
+def says_place_is_invented(researcher_text: str, place: str) -> bool:
+    """True when the researchers that searched say, and say nothing else, that nobody can
+    travel to ``place``: "Wakanda is an invented place."
+
+    What a researcher did not do is no such statement. A real place whose lookup stopped
+    after "is Luga a real place" comes back just as empty as Wakanda does. So every
+    paragraph must open with the place's own name and call it invented; one that says
+    anything else leaves the question open.
+    """
+    def words(text: str) -> str:
+        return " ".join(re.findall(r"\w+", _fold(text).replace("_", " ")))
+
+    names = {words(place_for_prompt(place)), words(place_for_prompt(place).split(",")[0])} - {""}
+    paragraphs = [p for p in (words(p) for p in re.split(r"\n\s*\n", researcher_text or "")) if p]
+    opening = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    return bool(names and paragraphs) and all(
+        re.match(f"(?:the )?(?:{opening}){_CALLS_IT_INVENTED}", p) for p in paragraphs
+    )
 
 
 def drop_repeated_titles(candidates: List[dict]) -> List[dict]:
@@ -617,13 +734,24 @@ class PlaceToBookResolver:
             session_service=self._session_service,
         )
 
-    async def resolve(self, place: str) -> PlaceToBookResult:
-        """Resolve ``place`` to a PlaceToBookResult (cached)."""
+    async def resolve(
+        self, place: str, cache_only: bool = False, place_qid: Optional[str] = None
+    ) -> PlaceToBookResult:
+        """Resolve ``place`` to a PlaceToBookResult (cached).
+
+        ``cached`` on the result says whether it came from the cache. With
+        ``cache_only`` a miss (an unreadable entry included) returns the
+        not-found envelope with ``cached=False`` and runs nothing (ADR #56).
+
+        ``place_qid`` is the place's Wikidata id when the caller already has it: a
+        Wikidata variant then skips its own name search. ``search`` asks Wikidata
+        nothing, so there the id changes neither the run nor the cache key.
+        """
         normalized = normalize_place(place)
-        if not normalized:
+        if not normalized or not place_for_prompt(place):
             return self._not_found(place, normalized)
 
-        key = cache_key(place, self.variant, self.transport)
+        key = cache_key(place, self.variant, self.transport, place_qid)
         # Token usage and search counts add up over every pipeline run this
         # call makes (the no-book-search retry runs it twice), so the eval's
         # cost matches its latency, which spans the whole call (ai#327).
@@ -639,8 +767,11 @@ class PlaceToBookResolver:
             logger.info(f"place2book cache hit ({backend})", place=normalized)
             self.last_run["cached"] = True
             return cached
+        if cache_only:
+            logger.info("place_to_book_not_cached", place=normalized)
+            return self._not_found(place, normalized)
 
-        raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
+        raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
         evidence = self._evidence(researcher_text, lookup, place)
         cleaned = self._clean(raw_candidates, evidence)
 
@@ -648,7 +779,7 @@ class PlaceToBookResolver:
             # No researcher searched, so neither the books nor an empty answer says
             # anything about the place: run once more for real evidence.
             logger.warning("place_to_book_no_search", place=normalized, attempt=1)
-            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
+            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
             evidence = self._evidence(researcher_text, lookup, place)
             cleaned = self._clean(raw_candidates, evidence)
 
@@ -670,20 +801,22 @@ class PlaceToBookResolver:
             logger.warning(
                 "place_to_book_no_book_search", place=normalized, queries=queries, attempt=1
             )
-            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
+            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
             evidence = self._evidence(researcher_text, lookup, place)
             cleaned = self._clean(raw_candidates, evidence)
             if not cleaned and (raw_candidates is None or not evidence.strip()):
                 logger.warning("place_to_book_couldnt_check", place=normalized)
                 return self._not_found(place, normalized)
             if not cleaned and not searched_for_books(queries):
-                # Two runs in a row stopped before any book search. That is
-                # the researcher's Step 0 verdict (an invented place: Wakanda,
-                # a gibberish string), so it is cached like any not-found;
-                # leaving it unwritten made every such request cost two runs.
+                # Two runs in a row stopped before any book search. Alone that is
+                # inconclusive: a real place can end here too.
                 logger.warning(
                     "place_to_book_no_book_search", place=normalized, queries=queries, attempt=2
                 )
+                if not says_place_is_invented(researcher_text, place):
+                    # Not "no books here", so it is not remembered as that.
+                    logger.warning("place_to_book_couldnt_check", place=normalized)
+                    return self._not_found(place, normalized)
 
         if cleaned and len(cleaned) < TOP_UP_BELOW and self.variant == "search":
             cleaned, guide = await self._top_up(place, cleaned, guide)
@@ -698,10 +831,12 @@ class PlaceToBookResolver:
                 found=True,
                 message=None,
                 candidates=[PlaceBookCandidateWithReceipts(**c) for c in cleaned],
-                **keep_guide_for(guide, cleaned),
+                **keep_guide_for(guide, cleaned, place),
             )
         else:
             result = self._not_found(place, normalized)
+            if says_place_is_invented(researcher_text, place):
+                result = result.as_invented_place()
 
         ttl = PLACE_TO_BOOK_TTL_SECONDS if result.found else _NOT_FOUND_TTL_SECONDS
         await self._write_cache(key, result, ttl)
@@ -765,7 +900,9 @@ class PlaceToBookResolver:
         the store outlives the code that wrote it."""
         try:
             cached: Any = await self._cache.get(key)
-            return None if cached is None else PlaceToBookResult.model_validate(cached)
+            if cached is None:
+                return None
+            return PlaceToBookResult.model_validate(cached).model_copy(update={"cached": True})
         except Exception as exc:  # noqa: BLE001 - a bad entry must never fail the request
             logger.warning("place_to_book_cache_unreadable", place=normalized, error=str(exc))
             return None
@@ -774,7 +911,7 @@ class PlaceToBookResolver:
         """Store plain data, not a pickled model, so a model change can't break
         reading it back. A failed write only costs the next caller a fresh run."""
         try:
-            await self._cache.set(key, result.model_dump(), ttl_seconds=ttl_seconds)
+            await self._cache.set(key, result.model_dump(exclude={"cached", "stories"}), ttl_seconds=ttl_seconds)
         except Exception as exc:  # noqa: BLE001 - the reader still gets this answer
             logger.warning("place_to_book_cache_write_failed", place=result.query, error=str(exc))
 
@@ -788,7 +925,7 @@ class PlaceToBookResolver:
         )
 
     async def _run_pipeline(
-        self, place: str
+        self, place: str, place_qid: Optional[str] = None
     ) -> Tuple[Optional[List[dict]], dict, str, List[str], Optional[WikidataLookup]]:
         """Run the pipeline once; return (candidate dicts, the formatter's
         guide (pick, moments, kind lines), researcher text, researcher search queries, Wikidata lookup). Candidates are None when
@@ -807,6 +944,7 @@ class PlaceToBookResolver:
             place=place,
             variant=self.variant,
             wikidata_source=self._wikidata_source,
+            place_qid=place_qid,
         )
         langfuse_plugin = self._create_langfuse_plugin()
         runner = self._build_runner(workflow, langfuse_plugin)
@@ -847,10 +985,20 @@ class PlaceToBookResolver:
         if refreshed is not None:
             run_state = SessionStateAccessor(refreshed.state)
             candidates = extract_place_to_book_from_state(run_state)
+            # Only for ``search``: a book that only a Wikidata record names has no research text to check against.
+            if candidates and self.variant == "search":
+                handed_over = "\n\n".join(capture.text_for(name) or "" for name in PLACE_TO_BOOK_RESEARCHERS)
+                candidates = ground_blurbs(candidates, handed_over, place)
             guide = extract_guide_from_state(run_state)
             lookup = lookup_from(refreshed.state.get(WIKIDATA_LOOKUP_KEY))
 
         queries = [q for name in PLACE_TO_BOOK_RESEARCHERS for q in capture.queries_for(name)]
+        # How many of the researchers that ran used google_search, over every run of this call.
+        ran = [name for name in PLACE_TO_BOOK_RESEARCHERS if capture.text_for(name)]
+        self.last_run["researchers_ran"] = self.last_run.get("researchers_ran", 0) + len(ran)
+        self.last_run["researchers_searched"] = (
+            self.last_run.get("researchers_searched", 0) + sum(capture.searched(name) for name in ran)
+        )
         self.last_run["search_queries"] = self.last_run.get("search_queries", 0) + len(queries)
         self.last_run["wikidata_status"] = lookup.status if lookup is not None else None
         self.last_run["wikidata_works"] = len(lookup.works) if lookup is not None else 0

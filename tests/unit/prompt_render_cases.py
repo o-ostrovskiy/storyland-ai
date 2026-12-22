@@ -48,13 +48,19 @@ def _agent_prompts(out: Dict[str, str]) -> None:
     from agents.prompts import load_prompts
     from agents.work_prompts import for_kind
 
+    def instructions(prompts) -> Dict[str, str]:
+        """Every agent of ``prompts``, without the film agents: they exist from v18, after this capture."""
+        fields = dataclasses.asdict(prompts)
+        assert [fields.pop(f"place_to_story_{part}") for part in ("researcher", "formatter")] == ["", ""]
+        return fields
+
     for n in range(2, 15):  # v1.json predates half the agents and does not load
         version = f"v{n}"
-        for name, text in dataclasses.asdict(load_prompts(version)).items():
+        for name, text in instructions(load_prompts(version)).items():
             out[f"load_prompts/{version}/{name}"] = text
     for version in ("v10", "v11", "v12", "v13", "v14"):
         for kind in ("film", "series"):
-            for name, text in dataclasses.asdict(for_kind(kind, version)).items():
+            for name, text in instructions(for_kind(kind, version)).items():
                 out[f"for_kind/{kind}/{version}/{name}"] = text
 
 

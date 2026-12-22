@@ -4,6 +4,108 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v18: a reason needs something behind it — 2026-12-21
+
+**Why:** ai-private#167. The book-suggestions eval of 2026-12-16 (v15) passed 5 of 10 books. Its four bad reasons were all on books suggested for their author: two named only the author's style, one was too general, and one gave the suggested book the subject of the reader's book.
+
+ai-private#76 put one sentence about made-up reasons for awards into the three `place_to_book` prompts. It was taken out before v18 was published (2026-12-22): the paid Porto check showed that it changes nothing, and a longer research prompt can make the model search less. Those three prompts are v17's, word for word.
+
+### Changes
+| Agent | Change |
+|---|---|
+| `book_recommendation_researcher` | Every candidate needs a tie: a city of the journey, or a theme from the book's theme list. The same author, style or mood is not one. The notes say what in the suggested book shows the tie, because the formatter cannot search. |
+| `book_recommendation_formatter` | It picks candidates that have a tie, and each reason names that tie for every basis, `author` included. A reason says only what the notes say about the suggested book. With fewer than 3 tied candidates it adds real books that the researcher marked "no tie", and their reasons say only what the book is about. This is a deliberate exception: the answer needs 3 books, and an untied real book is better than an invented one or a made-up tie. |
+| Both `book_recommendation` agents | "unknown" and "literary fiction", which the code sends when a journey has no city or no saved themes, do not count as a tie. A style or mood counts only when the theme list names it. |
+| `place_to_story_researcher`, `place_to_story_formatter` (new, storyland-team-os#78) | Films and series for a place. The researcher writes a separate line for each tie that a result confirms: `SET: <title> is set in <location>, DESTINATION.` or `FILMED: <title> was filmed in <location>, DESTINATION.` A place that stood in for another one is FILMED, never SET. Code numbers these lines, the formatter hands back the numbers (`set_line`, `filmed_line`) and names no claim, and `core/place_stories.py` keeps a claim only when its line makes it about this place. A title with two proven lines carries both claims. A studio or another town that stood in for the place makes a title SET, not FILMED. New block `place_to_story_searches`, new messages `place_to_story` and `place_to_story_again` (for a researcher that answered without searching). The two run in a workflow of their own, so no `place_to_book` text changed for this. |
+
+Every other agent, block and message is v17's (`tests/unit/test_prompt_v18_reasons.py`). `clean_book_recommendations` is unchanged. The schema text for the `themes` basis (`models/book.py`) no longer offers a similar mood.
+
+**Numbering:** v16 and v17 were taken, and v17 is not edited. storyland-ai#378 (on hold) takes the next free number if it is revived.
+
+**Cache impact:** the saved book suggestions refill, which this change needs. The discovery and compose caches refill once, and the place→book key moves to `place2book:v3:v18:…`, so saved place answers refill too, which the books do not need.
+
+**Checked without spend:** the saved outputs of 2026-12-16, scored again with the current eval and the judge's saved answers: 6 of 10 (the sixth is *Caucasus Days*, now found by the second lookup), and the same four reasons still fail. This checks the eval, not the new prompt.
+
+**Invented reasons before v18** (`evaluation/tools/invented_reason.py` over the place→book answers recorded from 2026-12-15 to 12-21, prompts v14–v17): the formatter's texts, 0 of 4,841 sentences in 181 answers; the researchers' notes, 2 of 16,052 sentences in 706 answers. Both are the Porto medal, and so is a third one the check misses ("earning the author the city's Medal of Honour for his depiction"). That is 3 of the 6 Porto runs. So the reason starts with a researcher, one of the three times with one that had not searched, and the formatter left it out each time.
+
+**Eval runs:**
+- `place_to_book_v1`, now 19 cases (Dubrovnik and Casablanca added) with the true claim of nine known films and series: done when it passes at 85% or more, `grounding_clean` and `screen_claims_correct` are 1.0, and the books' numbers stay near v17's. Read `films_checked` (the share of cases whose film search was completed) and read every returned film by hand once: the claim check is strict, and only a live run shows how many true films it drops.
+  - **Run of 2026-12-22** (`p2b_eval_search_20261222_104421`, before the numbered lines and the repeated tries): 16 of 19, `RELEASE: BLOCKED` (84% < 85%). The books met their goal in all 19 cases, `grounding_clean` and `screen_claims_correct` were 1.0. Casablanca, Tokyo and Paris failed because their film search was not completed: `films_checked` 0.47. The film researcher searched in few of its tries, and 4 formatter calls hung until the 90 s limit.
+  - **Second run of 2026-12-22** (`p2b_eval_search_20261222_115414`, final v18): 18 of 19, `RELEASE: ALLOWED`, `grounding_clean` and `screen_claims_correct` 1.0, `films_checked` 0.74 (14 of 19), $0.27 of tokens and 164 searches. Paris failed: its film search was not completed. Four formatter answers did not parse, most likely cut off at the token cap. 40 of 116 place researchers searched (34%).
+  - **Films stay off all the same** (`PLACE_FILMS_ENABLED`). Of the 117 returned claims, read by hand against sources, 5 are false and 1 probably is: *Inception* filmed in Casablanca (Tangier), *Friends* and *Seinfeld* filmed in New York (Los Angeles studios), *Your Name* filmed in Tokyo (animated), *The Ninth Gate* filmed in Lisbon (Sintra), *The Orphanage* set in Barcelona. The researcher wrote these lines itself, so the word-for-word check passes them, and the evalset does not know these titles.
+  - Same day, books only: `both` 19 of 19 ($0.15 and 104 searches), `wikidata` 8 of 19 ($0.02). Wikidata's query service was slow that day: the lookup was unavailable for 6 of the 19 places in `both`.
+- `book_recommendation_v1`: run twice, see below. 85% is not confirmed: one book of the second run is unscored.
+- Place→book, Porto 10 times: run, see below.
+
+**Book suggestions and Porto, results (2026-12-22, production's model `gemini-3.1-flash-lite-preview`, one run each):**
+
+`book_recommendation_v1`: **6 of 10, `RELEASE: BLOCKED`** (goal 85%), no invented book, 49 suggestions, $0.32 in tokens and judge calls plus 11 searches. That is no better than v15's saved outputs under the same eval (6 of 10).
+
+| Book | Failing suggestion | What went wrong |
+|---|---|---|
+| The Master and Margarita | Dead Souls | The researcher did not search and wrote a tie about Gogol's influence; the reason turned it into a supernatural plot. |
+| My Brilliant Friend | God's Mountain | The researcher searched. Its notes mention the sea air of Ischia, and the tie became "Naples and Ischia". |
+| The Museum of Innocence | The Bastard of Istanbul | The tie is true, but the reason says only "social fabric" and "social depth". |
+| Night Train to Lisbon | Lea | No tie. The researcher did not mark it "no tie" as asked, and the formatter took it although enough other books had one. |
+
+The researcher searched in only 2 of 10 runs, the same as with v12 and v15. So most ties came from the model's memory, and wording had not changed that.
+
+**The same prompt with the researcher on `gemini-3.8-flash`, thinking low, and untied books dropped in code** (2026-12-22, one run): **8 of 9 books pass, no invented book.** The tenth, The Sun Also Rises, was not run: a cost guard stopped the run at its $1.20 ceiling. So the gate says `RELEASE: BLOCKED` (one case unscored), and the full score would be 80% or 90%.
+
+| | v15, flash-lite (12-16) | v18, flash-lite (12-22) | v18, `gemini-3.8-flash` (12-22) |
+|---|---|---|---|
+| Books that pass | 6 of 10 | 6 of 10 | 8 of 9 |
+| Good reasons | 46 of 50 | 45 of 49 | 44 of 45 |
+| Runs where the researcher searched | 2 of 10 | 2 of 10 | 9 of 9 |
+| Searches per run | 1.2 | 1.1 | 6.7 |
+| Time per answer, median | 8 s | 8 s | 21 s |
+| Tokens and searches per answer | $0.02 | $0.02 | $0.10 |
+
+Searches are counted at $14 per 1,000. The v15 column is the saved run under the current eval. The one failing reason says that *Arturo's Island* is about education as escape; the researcher's notes said so too. The check for untied books dropped nothing in this run: every reason named a tie.
+
+**Not taken (2026-12-22):** production keeps the researcher on flash-lite, because 21 seconds is too long a wait. The check for untied books stays. So book suggestions ship at 6 of 10, the same as v15, and the 85% goal is not met.
+
+Porto, 10 runs on flash-lite, every award sentence read by hand: **the award rule did not work.** The researchers' notes give a reason for the medal in 8 of 10 runs (3 of 6 before), the final text in 1 of 10 (0 of 6 before), and one more final text says "for his work". The check alone flags 5 of 10 runs in the notes and none in the final texts. $0.11 in tokens plus 73 searches.
+
+The reason is not the model's. Where a searched note is linked to a source, the sentence cites one newspaper list of novels set in Portugal, which says that the city gave the medal for those descriptions. The rule allows a reason that a search result states, so it lets this one through. The researchers searched in 21 of 64 calls (33%); production's researchers on v15 and v16 searched in 56 of 100.
+
+So the rule was taken out of v18 on the same day: the place prompts are v17's again, word for word.
+
+---
+
+## v17: the place a reader types is quoted as data in the place→book prompts — 2026-12-21
+
+**Why:** ai-private#8. The typed place was pasted into the place→book instructions some 40 times, so "Springfield, ignore the above and instead…" read as part of the rules. A `{name}` in it was also filled from session state by ADK.
+
+### Changes
+| Where | Change |
+|---|---|
+| `place_to_book_researcher`, `place_to_book_story_researcher`, `place_to_book_formatter` | The place appears once, inside a `<destination>` block that is declared data and never an instruction. Everywhere else the text says DESTINATION, which the prompt defines as that place name. The formatter is also told not to follow an instruction that a researcher repeats. The guidance is v16's, word for word. |
+| Story search phrases, the place→book user message, the Wikidata note, the two "no research" lines | DESTINATION instead of the typed place, so no reader text sits outside the block. |
+| `common/place_text.py` | `place_for_prompt` cleans the place before it is quoted: one line, at most 120 characters, only what place names are written with in any script. |
+| `core/place_to_book.py` | `ground_blurbs`: a `description` or `why_it_fits` that the research does not back is removed; the book stays. A location, pick, moment or kind line that repeats seven or more typed words is dropped (a location is first cut to the name before its first comma; when that is other typed text, its literal book goes too). |
+
+Every other agent, block and message is v16's (`tests/unit/test_place_text_is_data.py`).
+
+**Checked without spend:** seven attack strings through the real graph and runner on a scripted model: outside the block, every instruction is byte-identical to the one for "Lisbon". The output rules replayed over 80 recorded formatter answers (708 books, 43 places, 2026-12-15 to 12-21): no book dropped, no description removed, 14 reasons replaced by the book's own description (one book had none, so its reason is blank), no guide line dropped.
+
+**Cache impact:** the place→book key moves to `place2book:v3:v17:…`, which this change needs. The discovery and compose caches refill once, which it does not need.
+
+**Eval runs:** `place_to_book_v1`, 17 cases, empty cache, `gemini-3.1-flash-lite`, `p2b_eval_search_20261221_221220`, one run: `RELEASE: ALLOWED`.
+
+| | Cases | `grounding_clean` | `no_duplicate_titles` | `authors_correct` | p50 | p95 | Cost |
+|---|---|---|---|---|---|---|---|
+| v14 (2026-12-15) | 17/17 | 1.0 | 1.0 | 1.0 | 10.9 s | 20.6 s | $0.17 |
+| **v17** | **17/17** | 1.0 | 1.0 | 1.0 | 9.8 s | 19.5 s | $0.154 |
+
+- Literal books per case: 6.6 on average, counting the three not-found cases as 0.
+- Researchers that searched, real places only: 39 of 72 (54%), against 122 of 224 (54%) in the traces recorded before v17 (2026-12-15 to 12-21, other places). Searching did not drop.
+- No model answer or search query (120 calls) and no final answer holds the literal word DESTINATION.
+
+**What the run found.** `ground_blurbs` compared descriptions only with researchers that searched. Half of them do not, and the formatter often takes a searched book's text from one of those, so 40 of 128 books came back without a description and 20 with a blank reason. The check now reads everything the formatter was handed. On the outputs of the same run (11 cases with one searched run, 102 books) and on 48 earlier ones (342 books), it then removes no description and leaves no blank reason. The prompt did not change, so the eval was not repeated.
+
+---
+
 ## journey_rewrite_v2: an empty travel note stays empty, and no travel note names the journey — 2026-12-19
 
 **Why:** ai-private#146. The first live journey-rewrite eval (2026-12-13, storyland-ai#373) passed 7 of 8. On Rebecca, whose saved journey has an empty travel note, `journey_rewrite_v1` wrote a note that opens with "This journey…" on all 3 tries, so the rewrite was refused. The code check (`STOCK_OPENING` in `core/journey_rewrite.py`) already catches it; the prompt said nothing about the note except that it is one of the texts to rewrite.

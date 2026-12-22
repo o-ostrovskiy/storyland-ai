@@ -24,6 +24,9 @@ def test_explanation_and_connection_agents_carry_the_rules():
     # v10 and older keep it.
     prompts = load_prompts("v10")
     for name in _EXPLANATION_AGENTS + _CONNECTION_AGENTS:
+        if name == "place_to_story_formatter":  # exists from v18
+            assert getattr(prompts, name) == ""
+            continue
         assert getattr(prompts, name).count(READER_CLARITY_RULES) == 1, name
 
 

@@ -22,8 +22,8 @@ Rules this module keeps (the card's acceptance):
   when one candidate is a place (it has coordinates, P625), its label or alias
   is the name, and it clearly dominates the other such candidates by sitelink
   count (``_DOMINANCE``). Otherwise the lookup is skipped, not guessed. A caller
-  that already holds the place's QID (the gateway's resolver gets one from
-  Mapbox, services#210) passes it and skips the search.
+  that already holds the place's QID (the gateway's place check reads one from
+  its geocoder, ``PlaceToBookRequest.place_qid``) passes it and skips the search.
 * **Written works only.** P840 also covers films and series; the second query
   keeps works that are an instance of a subclass of "literary work" (Q7725634).
 

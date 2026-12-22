@@ -86,7 +86,7 @@ agent it never observed — so an empty ledger, the one state that means the
 measurement itself broke, reported a clean 4/4. `cases_fully_grounded` reads
 `grounded == total` for the same reason.
 - `books_v1` — 10 cases with expected outputs and book-specific scoring criteria
-- `place_to_book_v1` — 16 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
+- `place_to_book_v1` — 19 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
 - `local_atmosphere_v1` — 8 cases for the **local-atmosphere** ("book near me") flow: mixed preference shapes (4 with / 4 without `user:preferences`), LLM judge + deterministic envelope/radius gate.
 - `expansion_v1` — 5 cases for the **expansion** (suggestion-chip) flow: deterministic two-step gate (compose → expand), no judge.
 - `screen_v1` — 15 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere (since ai-private#141 also The Great Gatsby 2013 and Brokeback Mountain, whose story places must come back next to the filming places), fictional worlds, series with a source book, films with no book, an original film with few known locations (ai-private#106), one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
@@ -197,6 +197,17 @@ real towns must come back non-empty: Holcomb, Kansas needs one literal book, and
 (Leningrad Oblast) uses `min_literal: 0`, which passes on any grounded book, literal or vibe
 (an unset `min_literal` still means 1). The results JSON carries a `metrics`
 block of run-level means, the numbers a prompt PR compares before and after.
+
+**Films and series (storyland-team-os#78).** A `search` run also finds films and series. A case can name known ones with
+their true claims, `"screen_claims": {"Game of Thrones": ["filmed_here"]}`, and how many of them must come back
+(`min_screen`). A named title with a claim outside its list fails the case (a true claim it lacks is counted in
+`n_screen_claims_missing`), and the hard metric `screen_claims_correct` then blocks
+the release. An invented place must have no film. `films_checked` is the share of cases whose film search was
+completed; their tokens are in `stories_token_usage`, apart from the books' `token_usage`, so the variant table still
+compares books. The latency covers both, and the eval waits for every film search to end, where a reader waits at most 8 s after the books. A `wikidata` or `both` run finds no films.
+The eval turns `PLACE_FILMS_ENABLED` on for itself (`--no-films` measures the books alone).
+Each case keeps the film research and the drafts (`stories_trace`), so what the claim check dropped can be read. `--max-usd`
+starts no further case once the run may have cost that much, with every search at full price.
 
 > Note: `_extract_input_from_case` stores `{place}` (not `{book_title, author}`) for
 > place→book cases, and carries the grounding expectations (`expect`, `min_literal`,
@@ -364,15 +375,21 @@ Deterministic checks per case (`run_book_recommendation_eval.py`):
 - **every book exists**: Open Library's search API (`openlibrary.org/search.json`) finds the title as a phrase
   (`q=title:"..."`, without the subtitle, punctuation or a leading article). The phrase query searches every
   edition's title, so a translation counts: *My Name Is Red* is found as the work *Benim Adım Kırmızı*. The plain
-  `title=` parameter matches only the work's original title: in the first live run it flagged 12 of 50 real books as invented or misattributed. Google
-  Books is not used: its `volumes.list` is degraded. Known limit: a one-word title (*Red*) matches any longer title
+  `title=` parameter matches only the work's original title: in the first live run it flagged 12 of 50 real books as invented or misattributed.
+  A title the phrase search misses gets a **second lookup** (ai-private#166): Open Library's books by that author
+  whose title has the same words in any order, then Google Books by title and author. *Caucasus Days* is found this
+  way: Open Library lists it as *Days in the Caucasus*. Each book's `confirmed_by` in the results says which lookup found it
+  (`open_library_title`, `open_library_author`, `google_books`). Known limit: a one-word title (*Red*) matches any longer title
   that contains it, so a short invented title by a prolific author can pass;
 - **the author is right**: Open Library lists the title under that author. Its author index knows alternate names
   (Sayaka Murata is listed as 村田沙耶香), and a title-only fallback accepts transliterations (Erofeev, Yerofeyev).
 
-A title Open Library cannot find counts as **invented**. A title it lists only under other authors counts as a
-**wrong author**. When Open Library cannot be reached, the case is left unscored, which blocks the release: an
-unchecked book never counts as a real one.
+A title counts as **invented** only when every lookup answered and none has it. A title Open Library lists only under
+other authors counts as a **wrong author**. When a lookup fails (a timeout, an error status, a malformed answer) and no
+other finds the book, the case is left unscored, which blocks the release: an unchecked book never counts as a real
+one, nor as an invented one. Google Books has answered real titles with an empty 200, so its empty answer counts only
+while it still finds a control book (*Pride and Prejudice*). It needs `GOOGLE_BOOKS_API_KEY`, a free Google Books API
+key; without one, a title that Open Library does not know leaves its case unscored.
 
 The judge (pinned `_DEFAULT_JUDGE_MODEL` in `llm_scorer.py`; `--judge-model` overrides it, `--no-judge` skips it)
 reads every reason. A reason is OK when it ties the book to a destination or to the source book's themes
@@ -439,8 +456,8 @@ These runners end with one line, `RELEASE: ALLOWED` or `RELEASE: BLOCKED — <re
 results JSON as `release_gate`, and **exit 1 when blocked** (`evaluation/tools/release_gate.py`, 2026-11-19). Blocked =
 no case evaluated, any case skipped or errored, pass rate below `--min-pass-rate` (default 0.85; the screen runner's
 is 0.0), a hard metric below 1.0 (place→book: `grounding_clean`, a fabricated grounding is never allowed; screen:
-`book_pairing_honesty`, an invented book; book recommendation: `no_invented_book`, a recommended book Open Library
-cannot find), or a floored metric under its floor (`metric_floors`; screen:
+`book_pairing_honesty`, an invented book; book recommendation: `no_invented_book`, a recommended book that no catalog
+has), or a floored metric under its floor (`metric_floors`; screen:
 `claim_precision` < 0.9), or, for place recall and screen, research that was not `live` (see below). They stay manual (they spend Gemini); a ship that
 depends on an AI change quotes the `RELEASE:` line. The itinerary runner (`run_scheduled_eval.py`) is not gated yet.
 
@@ -846,7 +863,7 @@ evaluation/
 │   └── judge_calibration.py       # Human-label queue + judge-vs-human agreement
 ├── storyland_eval.evalset.json    # Dataset (10 diverse books, incl. 2 fictional-world)
 ├── books_v1.evalset.json          # Dataset (10 books with expected output + criteria)
-├── place_to_book_v1.evalset.json  # Dataset (16 place→book reverse-routing grounding cases)
+├── place_to_book_v1.evalset.json  # Dataset (19 place→book reverse-routing grounding cases)
 ├── local_atmosphere_v1.evalset.json  # Dataset (8 local-atmosphere cases, mixed preference shapes)
 ├── expansion_v1.evalset.json      # Dataset (5 expansion two-step deterministic cases)
 ├── place_recall_v1.evalset.json   # Dataset (17 books, gold lists of real visitable places)

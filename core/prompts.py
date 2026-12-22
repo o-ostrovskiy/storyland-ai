@@ -17,6 +17,7 @@ from typing import List
 
 from agents.prompts import CURRENT_PROMPT_VERSION
 from agents.prompts import prompt_message as _message
+from common.place_text import place_for_prompt
 
 #: What the expansion researcher is told when the journey has no places yet.
 NO_EXISTING_PLACES = _message("expansion_no_existing_places")
@@ -170,4 +171,4 @@ def build_book_recommendation_prompt(
 
 def build_place_to_book_prompt(place: str, *, version: str = CURRENT_PROMPT_VERSION) -> str:
     """The user message of the place→book flow."""
-    return _message("place_to_book", version).format(place=place)
+    return _message("place_to_book", version).format(place=place_for_prompt(place))

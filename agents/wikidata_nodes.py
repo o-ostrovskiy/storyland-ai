@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from google.adk.workflow import FunctionNode
 
+from common.place_text import place_for_prompt
+
 from .place_to_book_agent import PLACE_TO_BOOK_RESEARCHERS
 
 if TYPE_CHECKING:  # core imports agents.orchestrator, which imports this module
@@ -44,7 +46,8 @@ RESEARCH_NODE = "place_to_book_research"
 MAX_RECORDS_FOR_FORMATTER = 20
 
 # Fixed text around the records: ``messages.wikidata_records_note`` of the
-# prompt version. The place is the caller's own string; the records are JSON
+# prompt version. The place is the caller's own string, cleaned by
+# ``place_for_prompt`` (from v17 the text does not quote it at all); the records are JSON
 # (titles and authors only), so nothing inside them can read as an instruction
 # to the formatter.
 
@@ -74,7 +77,7 @@ def records_block(lookup: Optional["WikidataLookup"], place: str) -> str:
     from agents.prompts import prompt_message
 
     note = prompt_message("wikidata_records_note")
-    return note.format(place=place) + "\n" + json.dumps(records, ensure_ascii=False, indent=1)
+    return note.format(place=place_for_prompt(place)) + "\n" + json.dumps(records, ensure_ascii=False, indent=1)
 
 
 def records_grounding_text(lookup: Optional["WikidataLookup"]) -> str:
@@ -110,18 +113,23 @@ def create_research_node(place: str) -> FunctionNode:
     def place_to_book_research(node_input: Any) -> str:
         from agents.prompts import prompt_message
 
-        return research_text(node_input) or prompt_message("place_to_book_no_research").format(place=place)
+        return research_text(node_input) or prompt_message("place_to_book_no_research").format(
+            place=place_for_prompt(place)
+        )
 
     return FunctionNode(func=place_to_book_research, name=RESEARCH_NODE)
 
 
-def create_wikidata_lookup_node(source: "WikidataSource", place: str) -> FunctionNode:
-    """The node that asks Wikidata which written works are set in ``place``."""
+def create_wikidata_lookup_node(
+    source: "WikidataSource", place: str, place_qid: Optional[str] = None
+) -> FunctionNode:
+    """The node that asks Wikidata which written works are set in ``place``.
+    ``place_qid``, when the gateway sent it, replaces the search by name."""
 
     async def wikidata_lookup(ctx) -> dict:
         from core.wikidata import lookup_works_set_in
 
-        lookup = await lookup_works_set_in(source, place)
+        lookup = await lookup_works_set_in(source, place, place_qid=place_qid)
         dumped = lookup.model_dump()
         ctx.state[WIKIDATA_LOOKUP_KEY] = dumped
         return dumped
@@ -148,6 +156,6 @@ def create_wikidata_evidence_node(place: str) -> FunctionNode:
         # records it should answer "nothing found", and says so on its own.
         from agents.prompts import prompt_message
 
-        return text or prompt_message("place_to_book_no_evidence").format(place=place)
+        return text or prompt_message("place_to_book_no_evidence").format(place=place_for_prompt(place))
 
     return FunctionNode(func=wikidata_evidence, name=WIKIDATA_EVIDENCE_NODE)

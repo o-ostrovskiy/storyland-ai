@@ -7,6 +7,7 @@ import asyncio
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from evaluation.tools.run_book_recommendation_eval import (
@@ -15,7 +16,10 @@ from evaluation.tools.run_book_recommendation_eval import (
     UNVERIFIED,
     VERIFIED,
     WRONG_AUTHOR,
-    OpenLibraryError,
+    CatalogError,
+    Catalogs,
+    GoogleBooks,
+    OpenLibrary,
     aggregate,
     authors_match,
     build_judge_prompt,
@@ -52,7 +56,7 @@ class FakeLibrary:
     def search(self, title, author=None):
         self.calls.append((title, author))
         if self.fail:
-            raise OpenLibraryError("down")
+            raise CatalogError("down")
         phrase = title.lower()
         docs = []
         for work, authors, editions in self.books:
@@ -65,6 +69,13 @@ class FakeLibrary:
                     continue
             docs.append({"title": work, "author_name": authors})
         return docs
+
+    # The second lookup. This library has no more to say; ``SecondLookup`` below does.
+    def by_author(self, author, words):
+        return []
+
+    def google_books(self, title, author):
+        return []
 
 
 LIBRARY = FakeLibrary(
@@ -187,6 +198,191 @@ def test_verify_book_wrong_author():
 
 def test_verify_book_invented():
     assert verify_book("The Lanterns of Raval", "Marta Vidal", LIBRARY)["status"] == NOT_FOUND
+
+
+class SecondLookup(FakeLibrary):
+    """The phrase search finds nothing; ``by_author`` and ``google_books`` answer with docs or raise."""
+
+    def __init__(self, by_author=(), google=()):
+        super().__init__([])
+        self.answers = {"by_author": by_author, "google_books": google}
+
+    def _answer(self, name, *args):
+        self.calls.append((name, *args))
+        answer = self.answers[name]
+        if isinstance(answer, Exception):
+            raise answer
+        return list(answer)
+
+    def by_author(self, author, words):
+        return self._answer("by_author", author, words)
+
+    def google_books(self, title, author):
+        return self._answer("google_books", title, author)
+
+
+def _doc(title, *authors):
+    return {"title": title, "author_name": list(authors)}
+
+
+# Open Library's real answer for this author, 2026-12-21.
+BANINE = [_doc("Jours caucasiens", "Banine", "Anne Thompson-Ahmadova"), _doc("Parisian Days", "Banine"),
+          _doc("Days in the Caucasus", "Banine", "Anne Thompson-Ahmadova")]
+DOWN = CatalogError("down")
+
+
+def test_a_real_book_the_phrase_search_misses_is_found_by_author():
+    """ai-private#166: *Caucasus Days* is catalogued as *Days in the Caucasus*."""
+    library = SecondLookup(by_author=BANINE)
+    result = verify_book("Caucasus Days", "Banine", library)
+    assert (result["status"], result["confirmed_by"]) == (VERIFIED, "open_library_author")
+    assert result["matched_title"] == "Days in the Caucasus"
+    assert library.calls[-1] == ("by_author", "Banine", ["caucasus", "days"]), "Google Books was not needed"
+
+
+@pytest.mark.parametrize("by_author", [[], [_doc("Parisian Days", "Banine")], DOWN])
+def test_google_books_is_asked_when_open_library_has_no_match(by_author):
+    google = [_doc("Something Else", "Banine"), _doc("Caucasus Days", "Umm-El-Banu", "Banine")]
+    result = verify_book("Caucasus Days", "Banine", SecondLookup(by_author=by_author, google=google))
+    assert (result["status"], result["confirmed_by"]) == (VERIFIED, "google_books")
+
+
+def test_google_books_must_name_the_author():
+    result = verify_book("Caucasus Days", "Banine", SecondLookup(google=[_doc("Caucasus Days", "Someone Else"), _doc("Caucasus Days")]))
+    assert result["status"] == NOT_FOUND
+
+
+@pytest.mark.parametrize("by_author,google,status", [
+    ([], [], NOT_FOUND), (DOWN, [], UNVERIFIED), ([], DOWN, UNVERIFIED), (DOWN, DOWN, UNVERIFIED),
+])
+def test_only_two_answered_lookups_make_a_title_invented(by_author, google, status):
+    result = verify_book("The Lanterns of Raval", "Marta Vidal", SecondLookup(by_author, google))
+    assert (result["status"], result["confirmed_by"]) == (status, None)
+    assert ("error" in result) == (status == UNVERIFIED)
+
+
+@pytest.mark.parametrize("invented,real", [
+    ("The Shadow of the Garden", "The Shadow of the Wind"),
+    ("Caucasus Nights", "Days in the Caucasus"),
+    ("Days", "Parisian Days"),
+    ("Snow Over Kars", "Snow"),
+    ("Snow", "Snow Over Kars"),
+    ("Emma and the Dragon of Bath", "Emma"),
+])
+def test_another_book_by_the_same_author_does_not_confirm_a_title(invented, real):
+    assert verify_book(invented, "Banine", SecondLookup(by_author=[_doc(real, "Banine")]))["status"] == NOT_FOUND
+
+
+def test_google_books_uses_the_same_strict_title_rule():
+    assert verify_book("Snow Over Kars", "Orhan Pamuk", SecondLookup(google=[_doc("Snow", "Orhan Pamuk")]))["status"] == NOT_FOUND
+    assert verify_book("Snow: A Novel", "Orhan Pamuk", SecondLookup(google=[_doc("Snow", "Orhan Pamuk")]))["status"] == VERIFIED
+
+
+def test_a_title_with_no_author_is_unchecked_not_invented():
+    assert verify_book("Caucasus Days", "", SecondLookup(by_author=BANINE))["status"] == UNVERIFIED
+
+
+def test_the_first_lookup_is_recorded_too():
+    assert verify_book("The Angel's Game", "Carlos Ruiz Zafón", LIBRARY)["confirmed_by"] == "open_library_title"
+    assert verify_book("Homage to Catalonia", "Ernest Hemingway", LIBRARY)["confirmed_by"] is None
+
+
+def test_results_say_which_lookup_confirmed_each_book():
+    class Both(SecondLookup):
+        search = LIBRARY.search
+
+    recs = GOOD[:2] + [_rec("Caucasus Days", "Banine")]
+    result = score_case(CASE, {"recommendations": recs}, Both(by_author=BANINE))
+    assert result["pass"] is True and result["invented_books"] == []
+    assert [b["confirmed_by"] for b in result["books"]] == ["open_library_title", "open_library_title", "open_library_author"]
+
+
+# --- the catalog clients over a fake network ---------------------------------
+
+
+def _client(kind, *answers, **kwargs):
+    """A real client whose requests get ``answers`` in turn (the last repeats); ``client.requests`` logs them."""
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        answer = answers[min(len(requests), len(answers)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer if isinstance(answer, httpx.Response) else httpx.Response(200, json=answer)
+
+    client = kind(transport=httpx.MockTransport(handle), pause_s=0, backoff_s=0, **kwargs)
+    client.requests = requests
+    return client
+
+
+FAILURES = [
+    httpx.ReadTimeout("slow"), httpx.Response(503), httpx.Response(429, json={"error": {}}),
+    httpx.Response(200, text="<html>"), ["not", "a", "dict"], {}, {"docs": None, "items": None}, {"docs": ["x"], "items": ["x"]},
+]
+
+
+@pytest.mark.parametrize("failure", FAILURES, ids=str)
+def test_a_failed_or_malformed_answer_is_an_error_not_an_empty_one(failure):
+    library = _client(OpenLibrary, failure)
+    with pytest.raises(CatalogError):
+        library.search("Caucasus Days", "Banine")
+    with pytest.raises(CatalogError):
+        library.by_author("Banine", ["caucasus", "days"])
+    assert len(library.requests) == 6, "each search is tried three times"
+    google = _client(GoogleBooks, failure, api_key="k")
+    with pytest.raises(CatalogError):
+        google.search("Caucasus Days", "Banine")
+
+
+def test_an_empty_answer_is_an_answer():
+    assert _client(OpenLibrary, {"numFound": 0, "docs": []}).by_author("Banine", ["caucasus"]) == []
+
+
+def test_open_library_by_author_asks_for_any_title_word():
+    library = _client(OpenLibrary, {"docs": BANINE})
+    assert library.by_author("Banine", ["caucasus", "days"]) == BANINE
+    params = library.requests[0].url.params
+    assert (params["q"], params["author"]) == ("title:(caucasus OR days)", "Banine")
+
+
+FOUND = {"totalItems": 1, "items": [{"volumeInfo": {"title": "Caucasus Days", "authors": ["Banine"]}}, {"volumeInfo": {"title": "No Author"}}]}
+EMPTY = {"totalItems": 0}
+
+
+def test_google_books_answers_in_open_librarys_shape():
+    google = _client(GoogleBooks, FOUND, api_key="secret-key")
+    assert google.search("Caucasus Days", "Banine") == [_doc("Caucasus Days", "Banine"), _doc("No Author")]
+    (request,) = google.requests
+    assert request.url.params["q"] == 'Caucasus Days inauthor:"Banine"'
+    assert "secret-key" not in str(request.url) and request.headers["x-goog-api-key"] == "secret-key"
+
+
+def test_google_books_empty_answer_counts_only_while_it_finds_the_control_book():
+    assert _client(GoogleBooks, EMPTY, FOUND, api_key="k").search("Invented", "Nobody") == []
+    with pytest.raises(CatalogError, match="finds nothing at all"):
+        _client(GoogleBooks, EMPTY, api_key="k").search("Invented", "Nobody")
+
+
+def test_google_books_asks_for_the_control_book_every_time():
+    google = _client(GoogleBooks, EMPTY, FOUND, EMPTY, EMPTY, api_key="k")
+    assert google.search("Invented", "Nobody") == []
+    with pytest.raises(CatalogError, match="finds nothing at all"):
+        google.search("A Real Book", "Somebody")  # the service went blank in between
+
+
+def test_google_books_without_a_key_is_not_asked():
+    google = _client(GoogleBooks, FOUND)
+    with pytest.raises(CatalogError, match="GOOGLE_BOOKS_API_KEY"):
+        google.search("Caucasus Days", "Banine")
+    assert google.requests == []
+
+
+def test_the_clients_and_verify_book_together():
+    catalogs = Catalogs(
+        _client(OpenLibrary, {"docs": []}, {"docs": []}, {"docs": BANINE}), _client(GoogleBooks, EMPTY, api_key="k")
+    )
+    assert verify_book("Caucasus Days", "Banine", catalogs)["confirmed_by"] == "open_library_author"
 
 
 def test_verify_book_network_failure_is_unverified_not_found():

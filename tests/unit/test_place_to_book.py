@@ -405,7 +405,8 @@ class TestPersistentCache:
         restarted.close()
 
         assert len(runs) == 1
-        assert second == first
+        assert first.cached is False
+        assert second == first.model_copy(update={"cached": True})
 
     async def test_a_disk_hit_logs_its_line(self, monkeypatch, tmp_path):
         import core.place_to_book as p2b
@@ -452,7 +453,7 @@ class TestPersistentCache:
         cache = _SpyCache()
         resolver = _make_resolver(monkeypatch, "x", [], cache=cache)
 
-        async def boom(place):
+        async def boom(place, place_qid=None):
             raise RuntimeError("model down")
 
         monkeypatch.setattr(resolver, "_run_pipeline", boom)
@@ -506,6 +507,7 @@ def test_the_app_resolver_keeps_its_answers_on_disk(monkeypatch, tmp_path):
         langfuse_secret_key=None,
         langfuse_public_key=None,
         langfuse_host=None,
+        place_films_enabled=False,
     )
     state = SimpleNamespace(executor=SimpleNamespace(model=object()), config=config)
     monkeypatch.setattr(deps, "_place_to_book_resolver", None)
@@ -1122,7 +1124,7 @@ class TestNoBookSearchGuard:
         calls = []
         real = resolver._run_pipeline
 
-        async def first_empty(place):
+        async def first_empty(place, place_qid=None):
             candidates, guide, text, queries, lookup = await real(place)
             calls.append(queries)
             return ([], guide, text, queries, lookup) if len(calls) == 1 else (candidates, guide, text, queries, lookup)
@@ -1137,14 +1139,14 @@ class TestNoBookSearchGuard:
 
         assert [ttl for _, ttl in cache.writes] == [p2b.PLACE_TO_BOOK_TTL_SECONDS]
 
-    async def test_two_runs_without_a_book_search_are_cached_as_not_found(self, monkeypatch):
+    async def test_a_place_the_researchers_call_invented_is_cached_as_not_found(self, monkeypatch):
         # Wakanda in the 2026-11-21 live eval: Step 0 stops before any book
         # search, twice. That is a verdict; caching it keeps an invented place
         # at two runs an hour instead of two runs per request.
         cache = _SpyCache()
         runs = []
         resolver = _make_resolver(
-            monkeypatch, "Wakanda is fictional.", [], run_counter=runs,
+            monkeypatch, "Wakanda is an invented place.", [], run_counter=runs,
             cache=cache, queries_per_run=[["is Wakanda a real place"]],
         )
         import core.place_to_book as p2b
@@ -1156,6 +1158,41 @@ class TestNoBookSearchGuard:
         assert len(runs) == 2  # one re-run, not a loop; the second ask is a cache hit
         assert [ttl for _, ttl in cache.writes] == [p2b._NOT_FOUND_TTL_SECONDS]
 
+    async def test_two_runs_without_a_book_search_say_nothing_about_a_real_place(self, monkeypatch):
+        """The Luga trace, twice: only reality checks, and nobody called the town invented."""
+        cache = _SpyCache()
+        runs = []
+        resolver = _make_resolver(
+            monkeypatch, "I cannot confirm five books set in Luga.", [], run_counter=runs,
+            cache=cache, queries_per_run=[self.REALITY_CHECK],
+        )
+        result = await resolver.resolve("Luga")
+        assert (result.found, result.names_invented_place) == (False, False)
+        assert cache.writes == [], "not remembered as 'no books here'"
+        await resolver.resolve("Luga")
+        assert len(runs) == 4, "the next request looks again"
+
+    @pytest.mark.parametrize("text,place,invented", [
+        ("Wakanda is an invented place.", "Wakanda", True),
+        ("Wakanda is a fictional country and does not exist as a real-world destination.", "Wakanda", True),
+        ("**Macondo** is an invented place.\n\nMacondo is a fictional town in a novel.", "Macondo", True),
+        ("Macondo is an invented place.", "Macondo, Colombia", True),
+        ("Zxqwerty Nonexistent Township is an invented place.", "Zxqwerty Nonexistent Township", True),
+        ("", "Luga", False),
+        ("I cannot confirm five books set in Luga.", "Luga", False),
+        ("Luga is a real town in Russia. No book search was run.", "Luga", False),
+        ("Luga is not an invented place.", "Luga", False),
+        ("Luga is a town. Macondo is an invented place.", "Luga", False),
+        ("Macondo is an invented place.", "Luga", False),
+        # The researchers disagree, or one of them is unsure: the question is open.
+        ("Luga is an invented place.\n\nLuga lies on the Luga river.", "Luga", False),
+        ("Luga is an invented place.", "", False),
+    ])
+    def test_only_a_plain_statement_makes_a_place_invented(self, text, place, invented):
+        from core.place_to_book import says_place_is_invented
+
+        assert says_place_is_invented(text, place) is invented
+
     async def test_a_rerun_that_cannot_be_checked_is_never_written(self, monkeypatch):
         cache = _SpyCache()
         runs = []
@@ -1166,7 +1203,7 @@ class TestNoBookSearchGuard:
         real = resolver._run_pipeline
         calls = []
 
-        async def second_malformed(place):
+        async def second_malformed(place, place_qid=None):
             candidates, guide, text, queries, lookup = await real(place)
             calls.append(1)
             return (candidates, guide, text, queries, lookup) if len(calls) == 1 else (None, guide, text, queries, lookup)
@@ -1247,7 +1284,7 @@ class TestRunCountersAddUp:
         real = resolver._run_pipeline
         calls = []
 
-        async def first_empty(place):
+        async def first_empty(place, place_qid=None):
             candidates, guide, text, queries, lookup = await real(place)
             calls.append(1)
             return ([], guide, text, queries, lookup) if len(calls) == 1 else (candidates, guide, text, queries, lookup)
@@ -1384,7 +1421,7 @@ class TestTopUp:
         )
         real = resolver._run_pipeline
 
-        async def run(place):
+        async def run(place, place_qid=None):
             first = await real(place)
             return first if len(runs) == 1 else second(first)
 
