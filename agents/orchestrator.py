@@ -417,6 +417,7 @@ def create_place_to_book_workflow(
     *,
     variant: str = "search",
     wikidata_source=None,
+    place_qid: str | None = None,
 ):
     """
     Create the place→book reverse-routing workflow (AI candidate layer).
@@ -462,6 +463,8 @@ def create_place_to_book_workflow(
         variant: ``search`` · ``wikidata`` · ``both``.
         wikidata_source: The ``WikidataSource`` to ask; required unless
             ``variant`` is ``search``.
+        place_qid: The place's Wikidata id when the caller has it; the lookup
+            then skips its name search. Unused by ``search``.
 
     Returns:
         Workflow graph for the place→book flow.
@@ -479,7 +482,7 @@ def create_place_to_book_workflow(
     )
 
     if variant == "wikidata":
-        lookup = create_wikidata_lookup_node(wikidata_source, place)
+        lookup = create_wikidata_lookup_node(wikidata_source, place, place_qid)
         edges = [(START, lookup, create_wikidata_evidence_node(place), formatter)]
     else:
         branches = [
@@ -487,7 +490,7 @@ def create_place_to_book_workflow(
             *create_story_researchers(model, google_search_tool, place=place, prompts=prompts),
         ]
         if variant == "both":
-            branches.append(create_wikidata_lookup_node(wikidata_source, place))
+            branches.append(create_wikidata_lookup_node(wikidata_source, place, place_qid))
             evidence = create_wikidata_evidence_node(place)
         else:
             evidence = create_research_node(place)

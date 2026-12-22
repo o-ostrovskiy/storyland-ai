@@ -19,6 +19,7 @@ from pydantic import (
     model_validator,
 )
 
+from core.wikidata import is_qid
 from models.urls import https_only
 from models.work import WorkKind, WorkRef
 
@@ -380,6 +381,20 @@ class PlaceToBookRequest(BaseModel):
             "`cached: false` with no candidates and calls no model."
         ),
     )
+    place_qid: Optional[str] = Field(
+        default=None,
+        description=(
+            "The place's Wikidata id (e.g. 'Q597') when the gateway's place check "
+            "already found it, so it is not looked up again. A value that is not a "
+            "well-formed id counts as missing."
+        ),
+    )
+
+    @field_validator("place_qid", mode="before")
+    @classmethod
+    def drop_malformed_place_qid(cls, value: object) -> Optional[str]:
+        """The id only saves a lookup, so a bad one never refuses the request."""
+        return value if is_qid(value) else None
 
     @field_validator("place")
     @classmethod

@@ -1520,8 +1520,13 @@ with validated QIDs, a name resolved only to one clear place, written works only
 
 **Consequences.** Production behaviour is unchanged until Olga picks a default from the comparison table. A Wikidata
 outage leaves `both` on search alone. The card's MCP transport (the Wikidata project's MCP server as a second
-`WikidataSource`) and reusing the gateway's place QID (services#210) come in Part 3; the HTTP source stays the
-transport here.
+`WikidataSource`) is ADR 43; the HTTP source stays the transport here.
+
+**Update (2026-12-21): the gateway's place id is reused (Part 4).** `POST /place-to-book` takes an optional `place_qid`,
+the Wikidata id that the gateway's place check already read from its geocoder. The lookup then skips its search by name
+and its "is this a place" query, and it cannot pick another town with the same name. The field is optional on both
+sides: a missing or malformed id counts as missing, and the name is searched as before. `search` asks Wikidata nothing,
+so in production the id changes neither the answer nor the cache key; a Wikidata variant's key carries it.
 
 ## 43. The Wikidata MCP Server Is a Second Transport, Chosen per Eval Run; HTTP Stays the Default (2026-12-01)
 

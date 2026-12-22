@@ -492,5 +492,7 @@ async def place_to_book(
     `found: false` at once: it was not looked up, so that is not a "no books
     here" verdict. A cached "no books here" answers `cached: true`.
     """
-    logger.info("place_to_book_request", place=request.place, cache_only=request.cache_only)
-    return await resolver.resolve(request.place, cache_only=request.cache_only)
+    logger.info(
+        "place_to_book_request", place=request.place, cache_only=request.cache_only, place_qid=request.place_qid
+    )
+    return await resolver.resolve(request.place, cache_only=request.cache_only, place_qid=request.place_qid)
