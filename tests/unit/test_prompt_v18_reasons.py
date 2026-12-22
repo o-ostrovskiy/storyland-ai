@@ -41,7 +41,7 @@ def test_v18_changes_only_the_agents_that_give_reasons():
     assert set(new["agents"]) - set(old["agents"]) == FILM_AGENTS and set(old["agents"]) <= set(new["agents"])
     assert sorted(name for name in old["agents"] if old["agents"][name] != new["agents"][name]) == BOOK_AGENTS + PLACE_AGENTS
     assert new["blocks"] == {**old["blocks"], "place_to_story_searches": new["blocks"]["place_to_story_searches"]}
-    assert new["messages"] == {**old["messages"], "place_to_story": new["messages"]["place_to_story"]}
+    assert new["messages"] == {**old["messages"], **{k: new["messages"][k] for k in ("place_to_story", "place_to_story_again")}}
 
 
 def test_both_book_agents_ask_for_a_tie_to_a_city_or_a_theme():

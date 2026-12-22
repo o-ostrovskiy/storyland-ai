@@ -35,7 +35,7 @@ from google.adk.tools import google_search
 from google.genai import types
 
 from agents.orchestrator import create_place_to_story_workflow
-from agents.place_to_story_agent import PLACE_TO_STORY_OUTPUT_KEY, STORY_RESEARCHER
+from agents.place_to_story_agent import PLACE_TO_STORY_OUTPUT_KEY, STORY_RESEARCHER, claim_lines
 from agents.prompts import CURRENT_PROMPT_VERSION, prompt_message
 from common.logging import get_logger
 from common.place_text import place_for_prompt
@@ -71,6 +71,9 @@ STORIES_TIMEOUT_SECONDS = 90.0
 # How long finished books wait for their films. The two searches start together. A film search
 # that needs longer goes on and is saved for the next request.
 STORIES_WAIT_SECONDS = 8.0
+# Runs of the film workflow before "couldn't check". In the eval of 2026-12-22 the
+# researcher searched in 9 of 27 tries, and a search costs far more than a try without one.
+_SEARCH_TRIES = 4
 # A film search that failed is not paid for again within this time.
 _FAILED_TTL_SECONDS = 10 * 60
 
@@ -218,7 +221,7 @@ def _after_words(text: str, count: int) -> str:
     return text[ends[count - 1]:] if 0 < count <= len(ends) else text
 
 
-_EVIDENCE_FIELD: Dict[ScreenClaim, str] = {"set_here": "set_evidence", "filmed_here": "filmed_evidence"}
+_LINE_FIELD: Dict[ScreenClaim, str] = {"set_here": "set_line", "filmed_here": "filmed_line"}
 
 
 def clean_stories(drafts: List[dict], research: str, place: str) -> List[PlaceStoryCandidate]:
@@ -230,10 +233,15 @@ def clean_stories(drafts: List[dict], research: str, place: str) -> List[PlaceSt
     location, a sentence. So is a sentence that makes an unproven claim about the place.
     """
     words = frozenset(_words(research))
+    numbered = claim_lines(research)
+
+    def line(number: Optional[int]) -> str:
+        return numbered[number - 1].strip() if number and 0 < number <= len(numbered) else ""
+
     kept: Dict[tuple, PlaceStoryCandidate] = {}
     for draft in drafts:
         title = draft["title"].strip()
-        lines = {claim: (draft.get(field) or "").strip() for claim, field in _EVIDENCE_FIELD.items()}
+        lines = {claim: line(draft.get(field)) for claim, field in _LINE_FIELD.items()}
         claims = [c for c in SCREEN_CLAIMS if lines[c] and supports_claim(c, lines[c], title, place, research)]
         unproven = [c for c in SCREEN_CLAIMS if lines[c] and c not in claims]
         if unproven or not claims:
@@ -345,9 +353,10 @@ class PlaceStoryResolver(PlaceToBookResolver):
 
     async def _find_stories(self, place: str) -> Optional[List[PlaceStoryCandidate]]:
         """None = couldn't check. A run whose researcher never searched is no evidence
-        either way, so it is repeated once, as for the books."""
-        for attempt in (1, 2):
-            drafts, research = await self._run_stories(place)
+        either way, so it is repeated, and told why. Each try asks the researcher twice at
+        most (``with_search_retry``)."""
+        for attempt in range(1, _SEARCH_TRIES + 1):
+            drafts, research = await self._run_stories(place, again=attempt > 1)
             if research:
                 break
             logger.warning("place_stories_no_search", place=normalize_place(place), attempt=attempt)
@@ -355,11 +364,11 @@ class PlaceStoryResolver(PlaceToBookResolver):
             return None
         stories = clean_stories(drafts, research, place)
         # For the eval, which reads what the claim check dropped. Never read by the API.
-        self.last_run["stories_trace"] = {"research": research, "drafts": drafts}
+        self.last_run["stories_trace"] = {"research": research, "drafts": drafts, "cited": self.last_run.get("stories_cited")}
         logger.info("place_stories_resolved", place=normalize_place(place), found=len(drafts), kept=len(stories))
         return stories
 
-    async def _run_stories(self, place: str) -> Tuple[Optional[List[dict]], str]:
+    async def _run_stories(self, place: str, again: bool = False) -> Tuple[Optional[List[dict]], str]:
         """One run: the formatter's drafts, and the research when it was really searched."""
         workflow = create_place_to_story_workflow(self._model, google_search, place=place)
         session_id, user_id = str(uuid.uuid4()), "place2story"
@@ -373,7 +382,7 @@ class PlaceStoryResolver(PlaceToBookResolver):
                 self._build_runner(workflow, plugin),
                 user_id=user_id,
                 session_id=session_id,
-                message=types.Content(role="user", parts=[types.Part(text=prompt_message("place_to_story"))]),
+                message=types.Content(role="user", parts=[types.Part(text=prompt_message("place_to_story_again" if again else "place_to_story"))]),
                 agent_steps={},
                 capture=capture,
                 capture_authors=(STORY_RESEARCHER,),
@@ -390,6 +399,7 @@ class PlaceStoryResolver(PlaceToBookResolver):
         self.last_run["stories_search_queries"] = (
             self.last_run.get("stories_search_queries", 0) + len(capture.queries_for(STORY_RESEARCHER))
         )
+        self.last_run["stories_cited"] = capture.cited_texts.get(STORY_RESEARCHER, [])
         research = capture.text_for(STORY_RESEARCHER) if capture.searched(STORY_RESEARCHER) else ""
         return drafts, research.strip()
 

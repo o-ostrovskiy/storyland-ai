@@ -63,7 +63,7 @@
       "place": "Rome",
       "expect": "found",
       "expected_literal_examples": ["The Talented Mr. Ripley (Patricia Highsmith)"],
-      "screen_claims": {"Roman Holiday": ["set_here", "filmed_here"], "La Dolce Vita": ["set_here", "filmed_here"]},
+      "screen_claims": {"Roman Holiday": ["set_here", "filmed_here"], "La Dolce Vita": ["set_here", "filmed_here"], "Gladiator": ["set_here"]},
       "min_screen": 1,
       "min_literal": 1
     },

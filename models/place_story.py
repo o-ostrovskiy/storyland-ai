@@ -33,15 +33,11 @@ class _Story(BaseModel):
 
 
 class PlaceStoryDraft(_Story):
-    """What the formatter returns. The model names no claim: it hands over the research's
-    lines, and ``core.place_stories`` reads the claims out of them."""
+    """What the formatter returns. The model names no claim and copies no sentence: it points
+    at numbered lines of the research, and ``core.place_stories`` reads the claims out of them."""
 
-    set_evidence: Optional[str] = Field(
-        default=None, description="The researcher's SET line for this title, word for word; null without one"
-    )
-    filmed_evidence: Optional[str] = Field(
-        default=None, description="The researcher's FILMED line for this title, word for word; null without one"
-    )
+    set_line: Optional[int] = Field(default=None, description="Number of the title's SET line; null without one")
+    filmed_line: Optional[int] = Field(default=None, description="Number of the title's FILMED line; null without one")
 
 
 class PlaceStoryCandidate(_Story):
