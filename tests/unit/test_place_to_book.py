@@ -507,6 +507,7 @@ def test_the_app_resolver_keeps_its_answers_on_disk(monkeypatch, tmp_path):
         langfuse_secret_key=None,
         langfuse_public_key=None,
         langfuse_host=None,
+        place_films_enabled=False,
     )
     state = SimpleNamespace(executor=SimpleNamespace(model=object()), config=config)
     monkeypatch.setattr(deps, "_place_to_book_resolver", None)

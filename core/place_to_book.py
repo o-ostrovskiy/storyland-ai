@@ -969,6 +969,12 @@ class PlaceToBookResolver:
             lookup = lookup_from(refreshed.state.get(WIKIDATA_LOOKUP_KEY))
 
         queries = [q for name in PLACE_TO_BOOK_RESEARCHERS for q in capture.queries_for(name)]
+        # How many of the researchers that ran used google_search, over every run of this call.
+        ran = [name for name in PLACE_TO_BOOK_RESEARCHERS if capture.text_for(name)]
+        self.last_run["researchers_ran"] = self.last_run.get("researchers_ran", 0) + len(ran)
+        self.last_run["researchers_searched"] = (
+            self.last_run.get("researchers_searched", 0) + sum(capture.searched(name) for name in ran)
+        )
         self.last_run["search_queries"] = self.last_run.get("search_queries", 0) + len(queries)
         self.last_run["wikidata_status"] = lookup.status if lookup is not None else None
         self.last_run["wikidata_works"] = len(lookup.works) if lookup is not None else 0

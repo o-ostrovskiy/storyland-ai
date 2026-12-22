@@ -139,16 +139,11 @@ from pathlib import Path
 # reason names that tie and says only what the research says about the
 # suggested book. The saved book suggestions refill, which this change needs;
 # the discovery and compose caches refill once, which it does not.
-# Same version, storyland-ai-private#76: the three place_to_book agents may
-# report a real event (an award, a statue) but give a reason for it only when
-# the source states one. The Porto page once said that the city gave an author
-# its medal because of his descriptions. The researchers carry the rule too:
-# recorded answers show that the reason starts with them. (Found 2026-12-22: a
-# newspaper list gives that reason, so the rule lets it through.)
-# The place2book key moves to place2book:v3:v18:…, which this change needs.
+# The place2book key moves to place2book:v3:v18:…, a flush that this change does not need.
 # Same version, storyland-team-os#78: two new agents, place_to_story_researcher
 # and place_to_story_formatter, find films and series for a place. They run in a
-# workflow of their own (core/place_stories.py), so no place_to_book text changed.
+# workflow of their own (core/place_stories.py), so every place_to_book
+# text is v17's.
 CURRENT_PROMPT_VERSION = "v18"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
