@@ -22,7 +22,18 @@ Every other agent, block and message is v16's (`tests/unit/test_place_text_is_da
 
 **Cache impact:** the place→book key moves to `place2book:v3:v17:…`, which this change needs. The discovery and compose caches refill once, which it does not need.
 
-**Eval runs:** needs eval (spend) before it ships. `make eval-place-to-book` with an empty cache: 17 of 17 and `grounding_clean` 1.0, as v14 scored (v14's run cost $0.17). Watch two things in the answers: how many researchers searched (`place_to_book_researcher_did_not_search`; the first v14 draft lost its searches to a wording change), and that no answer contains the literal word DESTINATION.
+**Eval runs:** `place_to_book_v1`, 17 cases, empty cache, `gemini-3.1-flash-lite`, `p2b_eval_search_20261221_221220`, one run: `RELEASE: ALLOWED`.
+
+| | Cases | `grounding_clean` | `no_duplicate_titles` | `authors_correct` | p50 | p95 | Cost |
+|---|---|---|---|---|---|---|---|
+| v14 (2026-12-15) | 17/17 | 1.0 | 1.0 | 1.0 | 10.9 s | 20.6 s | $0.17 |
+| **v17** | **17/17** | 1.0 | 1.0 | 1.0 | 9.8 s | 19.5 s | $0.154 |
+
+- Literal books per case: 6.6 on average, counting the three not-found cases as 0.
+- Researchers that searched, real places only: 39 of 72 (54%), against 122 of 224 (54%) in the traces recorded before v17 (2026-12-15 to 12-21, other places). Searching did not drop.
+- No model answer or search query (120 calls) and no final answer holds the literal word DESTINATION.
+
+**What the run found.** `ground_blurbs` compared descriptions only with researchers that searched. Half of them do not, and the formatter often takes a searched book's text from one of those, so 40 of 128 books came back without a description and 20 with a blank reason. The check now reads everything the formatter was handed. On the outputs of the same run (11 cases with one searched run, 102 books) and on 48 earlier ones (342 books), it then removes no description and leaves no blank reason. The prompt did not change, so the eval was not repeated.
 
 ---
 
