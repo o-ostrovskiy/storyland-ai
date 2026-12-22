@@ -451,14 +451,48 @@ def test_an_older_prompt_version_has_no_film_search():
     assert create_place_to_story_workflow("m", lambda q: q, "Dublin", prompts=load_prompts("v17")) is None
 
 
-def test_the_api_serves_the_resolver_with_films(monkeypatch):
+@pytest.fixture
+def served(monkeypatch):
+    """The resolver the API builds with PLACE_FILMS_ENABLED set to a value, or unset (None)."""
     from types import SimpleNamespace
 
     import api.dependencies as deps
+    from common.config import load_config
 
-    config = SimpleNamespace(langfuse_secret_key=None, langfuse_public_key=None, langfuse_host=None, cache_backend="memory")
-    monkeypatch.setattr(deps, "get_app_state", lambda: SimpleNamespace(config=config, executor=SimpleNamespace(model=object())))
-    monkeypatch.setattr(deps, "_place_to_book_resolver", None)
-    resolver = deps.get_place_to_book_resolver()
+    def build(value, model=None, cache=None):
+        monkeypatch.setenv("GOOGLE_API_KEY", "dummy")
+        monkeypatch.delenv("PLACE_FILMS_ENABLED", raising=False)
+        if value is not None:
+            monkeypatch.setenv("PLACE_FILMS_ENABLED", value)
+        config = SimpleNamespace(
+            langfuse_secret_key=None, langfuse_public_key=None, langfuse_host=None, cache_backend="memory",
+            place_films_enabled=load_config().place_films_enabled,
+        )
+        state = SimpleNamespace(config=config, executor=SimpleNamespace(model=model or object()))
+        monkeypatch.setattr(deps, "get_app_state", lambda: state)
+        monkeypatch.setattr(deps, "_place_to_book_resolver", None)
+        if cache is not None:
+            monkeypatch.setattr(deps, "build_place_to_book_cache", lambda *a, **k: cache)
+        return deps.get_place_to_book_resolver()
+
+    return build
+
+
+def test_the_switch_turns_films_on(served):
+    resolver = served("true")
     assert isinstance(resolver, PlaceStoryResolver)
     assert type(resolver.with_variant("both")) is PlaceToBookResolver, "the Wikidata comparison is about books"
+
+
+@pytest.mark.parametrize("value", [None, "false", ""])
+async def test_films_off_is_null_with_no_search_no_cost_and_saved_films_unread(monkeypatch, served, value):
+    world = World(monkeypatch)
+    on = await served("true", world.model, world.cache).resolve("Dublin")
+    assert on.stories, "films are saved for this place"
+    world.film_calls = []
+    off = served(value, world.model, world.cache)
+    saved, fresh = await off.resolve("Dublin"), await off.resolve("Galway")
+    assert (saved.stories, fresh.stories) == (None, None) and fresh.found
+    assert world.film_calls == [], "no film agent ran"
+    assert _books(saved) == _books(on.model_copy(update={"cached": True}))
+    assert saved.model_dump(mode="json")["stories"] is None

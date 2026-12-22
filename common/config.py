@@ -98,6 +98,10 @@ class Config:
     # effective backend is logged at boot.
     cache_backend: str
     cache_dir: str
+    # Films and series beside the books of a place (storyland-team-os#78). Default
+    # FALSE: a missing PLACE_FILMS_ENABLED searches no film, costs nothing and
+    # answers `stories: null`. The gateway has its own switch of the same name.
+    place_films_enabled: bool
     # Saved researcher findings and places (ADR #52), under cache_dir/research.
     research_store_enabled: bool
     # Bounded Gemini retry backoff (keeps worst-case schedule < workflow_timeout).
@@ -290,6 +294,7 @@ def load_config() -> Config:
         cache_max_entries=_env_int("CACHE_MAX_ENTRIES", 5000),
         cache_backend=os.getenv("CACHE_BACKEND", "disk"),
         cache_dir=os.getenv("CACHE_DIR", "/app/.cache/discovery"),
+        place_films_enabled=_env_bool("PLACE_FILMS_ENABLED", False),
         research_store_enabled=_env_bool("RESEARCH_STORE_ENABLED", True),
         retry_exp_base=_env_float("RETRY_EXP_BASE", 2.0),
         retry_max_delay=_env_float("RETRY_MAX_DELAY", 12.0),

@@ -1959,7 +1959,10 @@ here" read alike to a model, and a filming place sold as the setting is the mist
 4. `stories: null` means that nobody looked or the search could not be completed, and `[]` means that it found none.
    Finished books wait at most 8 s for their films. A slower search gives `null`, goes on for up to 90 s and is saved for the
    next request. A failed one gives `null` and is not paid for again for 10 minutes. `found`, `message` and `cached` stay about the books.
-5. When the book researchers decide twice that the place is invented, `stories` is `[]`, whatever the film search found.
+5. `PLACE_FILMS_ENABLED` turns films on; the default is off (2026-12-22). Off, the API serves the plain
+   `PlaceToBookResolver`: no film search, no cost, `stories: null`, and films saved earlier are not read. The gateway has its
+   own switch of the same name, so either service alone can keep films from readers.
+6. When the book researchers decide twice that the place is invented, `stories` is `[]`, whatever the film search found.
 
 **Consequences.** A place that is not cached costs one more search agent and one more formatter. An older gateway ignores
 `stories`; a newer gateway reads a missing key as `null`. Whether a title exists is not checked here: the gateway checks it against TMDB. In

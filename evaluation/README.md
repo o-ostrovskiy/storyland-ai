@@ -205,6 +205,7 @@ their true claims, `"screen_claims": {"Game of Thrones": ["filmed_here"]}`, and 
 the release. An invented place must have no film. `films_checked` is the share of cases whose film search was
 completed; their tokens are in `stories_token_usage`, apart from the books' `token_usage`, so the variant table still
 compares books. The latency covers both, and the eval waits for every film search to end, where a reader waits at most 8 s after the books. A `wikidata` or `both` run finds no films.
+The eval turns `PLACE_FILMS_ENABLED` on for itself (`--no-films` measures the books alone).
 Each case keeps the film research and the drafts (`stories_trace`), so what the claim check dropped can be read. `--max-usd`
 starts no further case once the run may have cost that much, with every search at full price.
 

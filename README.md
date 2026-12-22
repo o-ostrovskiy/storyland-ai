@@ -353,7 +353,7 @@ storyland-ai/
 │       ├── v13.json              # + plainer book recommendations
 │       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
 │       ├── v15.json              # v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
-│       ├── v18.json              # Current prompts (CURRENT_PROMPT_VERSION): v17 + every book suggestion names a journey city or a book theme; no made-up reason for a real event (place→book); two new agents for the films of a place
+│       ├── v18.json              # Current prompts (CURRENT_PROMPT_VERSION): v17 + every book suggestion names a journey city or a book theme; two new agents for the films of a place
 │       ├── v17.json              # v16 + the typed place is quoted as data (place→book)
 │       ├── v16.json              # v15 + landmark_researcher writes one line per place (faster discovery)
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)

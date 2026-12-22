@@ -172,12 +172,15 @@ def get_place_to_book_resolver() -> PlaceToBookResolver:
     ``_create_langfuse_plugin``), instead of the credential-less observer this
     resolver used to build.
 
-    It is the books' resolver plus films and series (``core/place_stories.py``).
+    With PLACE_FILMS_ENABLED it is the books' resolver plus films and series
+    (``core/place_stories.py``). Without it, the default, films are never searched or read.
     """
     global _place_to_book_resolver
     if _place_to_book_resolver is None:
         app_state = get_app_state()
-        _place_to_book_resolver = PlaceStoryResolver(
+        films = app_state.config.place_films_enabled
+        get_logger("storyland.api").info("place_films_effective", enabled=films)
+        _place_to_book_resolver = (PlaceStoryResolver if films else PlaceToBookResolver)(
             model=app_state.executor.model,
             cache=build_place_to_book_cache(
                 app_state.config,
