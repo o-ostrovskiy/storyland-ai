@@ -55,6 +55,16 @@ from urllib.parse import urlparse
 #: to Google in this run.
 RESEARCH_REUSED = "storyland_research_reused"
 
+#: ``LlmResponse.custom_metadata`` key on the answer of a researcher that was asked
+#: a second time (agents/search_retry.py): "searched", "still_unsearched" or "failed".
+SEARCH_RETRY = "storyland_search_retry"
+
+
+def search_retry_status(response: object) -> Optional[str]:
+    """How the second request ended, or None when there was none."""
+    metadata = getattr(response, "custom_metadata", None)
+    return metadata.get(SEARCH_RETRY) if isinstance(metadata, dict) else None
+
 
 def is_reused_research(response: object) -> bool:
     """True when ``response`` is saved research, not a live model answer."""
