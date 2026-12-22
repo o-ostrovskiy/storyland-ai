@@ -1962,7 +1962,9 @@ here" read alike to a model, and a filming place sold as the setting is the mist
 5. `PLACE_FILMS_ENABLED` turns films on; the default is off (2026-12-22). Off, the API serves the plain
    `PlaceToBookResolver`: no film search, no cost, `stories: null`, and films saved earlier are not read. The gateway has its
    own switch of the same name, so either service alone can keep films from readers.
-6. When the book researchers decide twice that the place is invented, `stories` is `[]`, whatever the film search found.
+6. When the book researchers that searched say that the place is invented (`says_place_is_invented`), `stories` is `[]`,
+   whatever the film search found. An empty book search that says nothing of the kind is inconclusive (Luga, 2026-11-21): it
+   touches no film, and it is not saved as "no books here" either.
 
 **Consequences.** A place that is not cached costs one more search agent and one more formatter. An older gateway ignores
 `stories`; a newer gateway reads a missing key as `null`. Whether a title exists is not checked here: the gateway checks it against TMDB. In

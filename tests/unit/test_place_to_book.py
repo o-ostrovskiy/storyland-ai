@@ -1139,14 +1139,14 @@ class TestNoBookSearchGuard:
 
         assert [ttl for _, ttl in cache.writes] == [p2b.PLACE_TO_BOOK_TTL_SECONDS]
 
-    async def test_two_runs_without_a_book_search_are_cached_as_not_found(self, monkeypatch):
+    async def test_a_place_the_researchers_call_invented_is_cached_as_not_found(self, monkeypatch):
         # Wakanda in the 2026-11-21 live eval: Step 0 stops before any book
         # search, twice. That is a verdict; caching it keeps an invented place
         # at two runs an hour instead of two runs per request.
         cache = _SpyCache()
         runs = []
         resolver = _make_resolver(
-            monkeypatch, "Wakanda is fictional.", [], run_counter=runs,
+            monkeypatch, "Wakanda is an invented place.", [], run_counter=runs,
             cache=cache, queries_per_run=[["is Wakanda a real place"]],
         )
         import core.place_to_book as p2b
@@ -1157,6 +1157,41 @@ class TestNoBookSearchGuard:
         assert result.found is False
         assert len(runs) == 2  # one re-run, not a loop; the second ask is a cache hit
         assert [ttl for _, ttl in cache.writes] == [p2b._NOT_FOUND_TTL_SECONDS]
+
+    async def test_two_runs_without_a_book_search_say_nothing_about_a_real_place(self, monkeypatch):
+        """The Luga trace, twice: only reality checks, and nobody called the town invented."""
+        cache = _SpyCache()
+        runs = []
+        resolver = _make_resolver(
+            monkeypatch, "I cannot confirm five books set in Luga.", [], run_counter=runs,
+            cache=cache, queries_per_run=[self.REALITY_CHECK],
+        )
+        result = await resolver.resolve("Luga")
+        assert (result.found, result.names_invented_place) == (False, False)
+        assert cache.writes == [], "not remembered as 'no books here'"
+        await resolver.resolve("Luga")
+        assert len(runs) == 4, "the next request looks again"
+
+    @pytest.mark.parametrize("text,place,invented", [
+        ("Wakanda is an invented place.", "Wakanda", True),
+        ("Wakanda is a fictional country and does not exist as a real-world destination.", "Wakanda", True),
+        ("**Macondo** is an invented place.\n\nMacondo is a fictional town in a novel.", "Macondo", True),
+        ("Macondo is an invented place.", "Macondo, Colombia", True),
+        ("Zxqwerty Nonexistent Township is an invented place.", "Zxqwerty Nonexistent Township", True),
+        ("", "Luga", False),
+        ("I cannot confirm five books set in Luga.", "Luga", False),
+        ("Luga is a real town in Russia. No book search was run.", "Luga", False),
+        ("Luga is not an invented place.", "Luga", False),
+        ("Luga is a town. Macondo is an invented place.", "Luga", False),
+        ("Macondo is an invented place.", "Luga", False),
+        # The researchers disagree, or one of them is unsure: the question is open.
+        ("Luga is an invented place.\n\nLuga lies on the Luga river.", "Luga", False),
+        ("Luga is an invented place.", "", False),
+    ])
+    def test_only_a_plain_statement_makes_a_place_invented(self, text, place, invented):
+        from core.place_to_book import says_place_is_invented
+
+        assert says_place_is_invented(text, place) is invented
 
     async def test_a_rerun_that_cannot_be_checked_is_never_written(self, monkeypatch):
         cache = _SpyCache()
