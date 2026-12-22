@@ -319,6 +319,11 @@ WHY_MIN_SHARE = 0.5
 def ground_blurbs(candidates: List[dict], researcher_text: str, place: str) -> List[dict]:
     """Remove a ``description`` or ``why_it_fits`` that the research does not back (ai-private#8).
 
+    ``researcher_text`` is everything the formatter was handed, also from a researcher that did not search. The title
+    check is stricter and reads only ``searched_text``. About half the researchers answer without searching, and the
+    formatter often takes a searched book's description from one of them: held to ``searched_text``, 40 of the 128
+    books in the v17 eval lost their description (2026-12-21).
+
     The words of the place the reader typed are left out of the count: the researchers read that text, so finding
     it in their answer proves nothing, and a sentence made of it has no evidence at all. ``description`` follows
     ``is_title_grounded``; ``why_it_fits`` needs ``WHY_MIN_SHARE`` of its words. An unbacked description becomes None
@@ -329,6 +334,8 @@ def ground_blurbs(candidates: List[dict], researcher_text: str, place: str) -> L
     writing in its own words is in the evidence, so only the prompt guards against it.
     """
     haystack = grounding_token_set(researcher_text)
+    if not haystack:  # nothing was captured, which says nothing about the text; the title check decides
+        return list(candidates)
     typed = grounding_token_set(place_words(place))
     grounded: List[dict] = []
     for c in candidates:
@@ -714,7 +721,7 @@ class PlaceToBookResolver:
 
         raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
         evidence = self._evidence(researcher_text, lookup, place)
-        cleaned = self._clean(raw_candidates, evidence, place)
+        cleaned = self._clean(raw_candidates, evidence)
 
         if raw_candidates is not None and not queries and not evidence.strip() and self.variant != "wikidata":
             # No researcher searched, so neither the books nor an empty answer says
@@ -722,7 +729,7 @@ class PlaceToBookResolver:
             logger.warning("place_to_book_no_search", place=normalized, attempt=1)
             raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
             evidence = self._evidence(researcher_text, lookup, place)
-            cleaned = self._clean(raw_candidates, evidence, place)
+            cleaned = self._clean(raw_candidates, evidence)
 
         # Under ``wikidata`` an empty answer is never a decided "no books":
         # either no record came back, or the formatter returned only titles no
@@ -744,7 +751,7 @@ class PlaceToBookResolver:
             )
             raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
             evidence = self._evidence(researcher_text, lookup, place)
-            cleaned = self._clean(raw_candidates, evidence, place)
+            cleaned = self._clean(raw_candidates, evidence)
             if not cleaned and (raw_candidates is None or not evidence.strip()):
                 logger.warning("place_to_book_couldnt_check", place=normalized)
                 return self._not_found(place, normalized)
@@ -798,7 +805,7 @@ class PlaceToBookResolver:
         except Exception as exc:  # noqa: BLE001 - keep the answer we have
             logger.warning("place_to_book_top_up_failed", error=str(exc))
             return books, guide
-        found = self._clean(raw, self._evidence(researcher_text, lookup, place), place)
+        found = self._clean(raw, self._evidence(researcher_text, lookup, place))
         merged = drop_repeated_titles([*books, *found])
         logger.info("place_to_book_topped_up", before=len(books), after=len(merged))
         return merged, {
@@ -817,7 +824,7 @@ class PlaceToBookResolver:
             return researcher_text
         return "\n\n".join(t for t in (researcher_text, records_grounding_text(lookup)) if t)
 
-    def _clean(self, raw_candidates: Optional[List[dict]], evidence: str, place: str) -> List[dict]:
+    def _clean(self, raw_candidates: Optional[List[dict]], evidence: str) -> List[dict]:
         # The grounding filter fails open on empty evidence. Under ``wikidata``
         # there is no researcher, so empty evidence means no record supports any
         # title: drop them all, and ``resolve`` answers "couldn't check" (ai#327).
@@ -830,9 +837,6 @@ class PlaceToBookResolver:
                 )
             return []
         grounded = filter_grounded_candidates(raw_candidates, evidence)
-        # Only for ``search``: a book that only a Wikidata record names has no research text to check against.
-        if self.variant == "search":
-            grounded = ground_blurbs(grounded, evidence, place)
         return drop_repeated_titles(enforce_label_invariants(drop_unnamed_authors(grounded)))
 
     async def _read_cache(self, key: str, normalized: str) -> Optional[PlaceToBookResult]:
@@ -924,6 +928,10 @@ class PlaceToBookResolver:
         if refreshed is not None:
             run_state = SessionStateAccessor(refreshed.state)
             candidates = extract_place_to_book_from_state(run_state)
+            # Only for ``search``: a book that only a Wikidata record names has no research text to check against.
+            if candidates and self.variant == "search":
+                handed_over = "\n\n".join(capture.text_for(name) or "" for name in PLACE_TO_BOOK_RESEARCHERS)
+                candidates = ground_blurbs(candidates, handed_over, place)
             guide = extract_guide_from_state(run_state)
             lookup = lookup_from(refreshed.state.get(WIKIDATA_LOOKUP_KEY))
 

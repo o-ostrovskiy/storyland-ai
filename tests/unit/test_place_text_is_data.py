@@ -90,7 +90,7 @@ BOOK = {
 class Pipeline:
     """The real resolver on a scripted model; ``sent`` holds (instruction, conversation) of every call."""
 
-    def __init__(self, monkeypatch, *books, research=RESEARCH, **guide):
+    def __init__(self, monkeypatch, *books, research=RESEARCH, unsearched=None, **guide):
         import google.adk.models.google_llm as google_llm
 
         self.sent = []
@@ -102,10 +102,13 @@ class Pipeline:
                 "\n".join(p.text or "" for c in llm_request.contents for p in c.parts),
             ))
             researcher = bool(config.tools)
-            text = research if researcher else json.dumps({"candidates": list(books or [BOOK]), **guide})
+            # With ``unsearched``, the general researcher answers that text and shows no search receipt.
+            from_memory = researcher and unsearched and "REVERSE of the usual flow" in self.sent[-1][0]
+            text = unsearched if from_memory else research if researcher else json.dumps({"candidates": list(books or [BOOK]), **guide})
             yield LlmResponse(
                 content=types.Content(role="model", parts=[types.Part(text=text)]),
-                grounding_metadata=types.GroundingMetadata(web_search_queries=["novels set there"]) if researcher else None,
+                grounding_metadata=types.GroundingMetadata(web_search_queries=["novels set there"])
+                if researcher and not from_memory else None,
             )
 
         monkeypatch.setattr(google_llm.Gemini, "generate_content_async", scripted)
@@ -212,6 +215,19 @@ async def test_a_location_made_of_the_attack_never_reaches_the_reader(monkeypatc
 def _blurbs(description, why, research=RESEARCH, place="Lisbon"):
     (book,) = ground_blurbs([{**BOOK, "description": description, "why_it_fits": why}], research, place)
     return book["description"], book["why_it_fits"]
+
+
+async def test_a_blurb_from_a_researcher_that_did_not_search_is_kept(monkeypatch):
+    """v17 eval, 2026-12-21: a searched book often gets its text from a researcher that answered from memory."""
+    text = {"description": "Soares keeps ledgers and records passing moods.", "why_it_fits": "Soares records his passing moods."}
+    pipeline = Pipeline(
+        monkeypatch, {**BOOK, **text}, {**BOOK, "title": "Another Novel Entirely"},
+        research="The Book of Disquiet by Fernando Pessoa.",
+        unsearched=f"The Book of Disquiet. {text['description']} Another Novel Entirely.",
+    )
+    (book,) = (await pipeline.ask("Lisbon")).candidates  # the book only that researcher named is still dropped
+    assert book.title == BOOK["title"]
+    assert {"description": book.description, "why_it_fits": book.why_it_fits} == text
 
 
 def test_backed_blurbs_are_untouched():

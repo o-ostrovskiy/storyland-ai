@@ -1903,7 +1903,9 @@ version is deployed. Such an answer has no `cached` key; a caller treats a missi
 3. **Check the answer** (`core/place_to_book.py::ground_blurbs`): a `description` must pass the same rule as a title, because the
    formatter copies it from the research. A `why_it_fits` line needs half its words in the research, because the formatter
    writes it. The typed words count for neither: the researchers read them, so finding them in the research proves
-   nothing. Unbacked text is removed and the book stays, since its title passed its own check. A `maps_to`, `pick`, moment
+   nothing. "The research" here is everything the formatter was handed. The title check is stricter and reads only
+   researchers that searched, so a description can still come from a researcher's memory. Unbacked text is removed and the
+   book stays, since its title passed its own check. A `maps_to`, `pick`, moment
    or kind line may name the place, so it goes only when it repeats seven or more typed words.
 
 **Why instruction-shaped text is not rejected:** no word list separates an attack from "Truth or Consequences" or
