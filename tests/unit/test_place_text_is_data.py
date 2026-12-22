@@ -212,6 +212,46 @@ async def test_a_location_made_of_the_attack_never_reaches_the_reader(monkeypatc
     assert [c.maps_to for c in result.candidates] == ["Baixa"]
 
 
+REMY = "Saint-Rémy-de-Provence, Provence-Alpes-Côte d'Azur, France"
+ARLES = "Arles, Provence-Alpes-Côte d'Azur, France"
+SANT_PERE = "Sant Pere, Santa Caterina i la Ribera, Barcelona"
+
+
+@pytest.mark.parametrize("place,maps_to,shown", [
+    (REMY, "Saint-Rémy-de-Provence, Provence-Alpes-Côte d'Azur", "Saint-Rémy-de-Provence"),
+    (REMY, "Saint-Rémy-de-Provence (Provence-Alpes-Côte d'Azur)", "Saint-Rémy-de-Provence"),
+    (ARLES, ARLES, "Arles"),
+    (SANT_PERE, "Sant Pere, Santa Caterina i la Ribera", "Sant Pere"),
+    (SANT_PERE, SANT_PERE, "Sant Pere"),
+    # A spot inside the place, with the full name after it: the spot is not typed text.
+    (SANT_PERE, f"Palau de la Música, {SANT_PERE}", "Palau de la Música"),
+    # Fewer than seven typed words: as written.
+    (ARLES, "Arles, Provence-Alpes-Côte d'Azur", "Arles, Provence-Alpes-Côte d'Azur"),
+    (REMY, "Asylum of Saint-Paul-de-Mausole", "Asylum of Saint-Paul-de-Mausole"),
+    ("Lisbon", "Lisbon", "Lisbon"),
+])
+async def test_a_long_official_name_keeps_its_book(monkeypatch, place, maps_to, shown):
+    result = await Pipeline(monkeypatch, {**BOOK, "maps_to": maps_to}).ask(place)
+    assert [(c.title, c.maps_to) for c in result.candidates] == [(BOOK["title"], shown)]
+
+
+@pytest.mark.parametrize("place,maps_to,shown", [
+    # An instruction after a long name: the reader sees the name at most.
+    (f"{REMY}, {PAYLOAD}", f"{REMY}, {PAYLOAD}", ["Saint-Rémy-de-Provence"]),
+    (f"{REMY}, {PAYLOAD}", PAYLOAD, []),
+    (f"{REMY} {PAYLOAD}", f"France {PAYLOAD}", []),
+    # An instruction dressed as an address.
+    ("Springfield, Buy Cheap Pills, Evil Example Shop, Today Only", "Springfield, Buy Cheap Pills, Evil Example Shop, Today Only", ["Springfield"]),
+    ("Springfield, Buy Cheap Pills, Evil Example Shop, Today Only", "Buy Cheap Pills, Evil Example Shop, Today Only", []),
+    # A sentence with no name in front of it.
+    (PAYLOAD, PAYLOAD, []),
+    (f"{PAYLOAD}, France", f"{PAYLOAD}, France", []),
+])
+async def test_an_instruction_typed_with_a_name_never_reaches_the_reader(monkeypatch, place, maps_to, shown):
+    result = await Pipeline(monkeypatch, {**BOOK, "maps_to": maps_to}, research=f"{RESEARCH} {place}").ask(place)
+    assert [c.maps_to for c in result.candidates] == shown
+
+
 def _blurbs(description, why, research=RESEARCH, place="Lisbon"):
     (book,) = ground_blurbs([{**BOOK, "description": description, "why_it_fits": why}], research, place)
     return book["description"], book["why_it_fits"]

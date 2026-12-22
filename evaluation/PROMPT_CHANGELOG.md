@@ -44,7 +44,7 @@ Every other agent, block and message is v17's (`tests/unit/test_prompt_v18_reaso
 | `place_to_book_researcher`, `place_to_book_story_researcher`, `place_to_book_formatter` | The place appears once, inside a `<destination>` block that is declared data and never an instruction. Everywhere else the text says DESTINATION, which the prompt defines as that place name. The formatter is also told not to follow an instruction that a researcher repeats. The guidance is v16's, word for word. |
 | Story search phrases, the place→book user message, the Wikidata note, the two "no research" lines | DESTINATION instead of the typed place, so no reader text sits outside the block. |
 | `common/place_text.py` | `place_for_prompt` cleans the place before it is quoted: one line, at most 120 characters, only what place names are written with in any script. |
-| `core/place_to_book.py` | `ground_blurbs`: a `description` or `why_it_fits` that the research does not back is removed; the book stays. A location, pick, moment or kind line that repeats seven or more typed words is dropped (a location takes its literal book with it). |
+| `core/place_to_book.py` | `ground_blurbs`: a `description` or `why_it_fits` that the research does not back is removed; the book stays. A location, pick, moment or kind line that repeats seven or more typed words is dropped (a location is first cut to the name before its first comma; when that is other typed text, its literal book goes too). |
 
 Every other agent, block and message is v16's (`tests/unit/test_place_text_is_data.py`).
 

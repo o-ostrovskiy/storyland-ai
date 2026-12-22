@@ -1906,7 +1906,9 @@ version is deployed. Such an answer has no `cached` key; a caller treats a missi
    nothing. "The research" here is everything the formatter was handed. The title check is stricter and reads only
    researchers that searched, so a description can still come from a researcher's memory. Unbacked text is removed and the
    book stays, since its title passed its own check. A `maps_to`, `pick`, moment
-   or kind line may name the place, so it goes only when it repeats seven or more typed words.
+   or kind line may name the place, so it goes only when it repeats seven or more typed words. An official name can be that
+   long ("Saint-Rémy-de-Provence, Provence-Alpes-Côte d'Azur, France"), so a `maps_to` is first cut to its part before the
+   comma: the place's own name, or a spot inside it. The book is dropped only when that part is other typed text.
 
 **Why instruction-shaped text is not rejected:** no word list separates an attack from "Truth or Consequences" or
 "Nothing, Arizona", and refusing real places is worse than the defect.
