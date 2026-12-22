@@ -14,8 +14,9 @@ envelope unwritten, because it says nothing about the place. So does an empty
 answer from a researcher that never searched for a book (Luga, 2026-11-21: it
 ran only "is Luga a real place" searches and gave up): that run is retried
 once before any not-found is cached (see ``searched_for_books``). A second
-empty answer with no book search is the researcher's "invented place" verdict
-and is cached as not-found.
+empty answer with no book search is still inconclusive and is not cached, unless
+the researchers that searched say that the place is invented
+(``says_place_is_invented``): that is a verdict, cached as not-found.
 
 HTTP surface: exposed as the internal ``POST /place-to-book`` endpoint
 (``api/routes.py``, gateway secret enforced). The storyland-services gateway
@@ -500,6 +501,29 @@ def searched_for_books(queries: List[str]) -> bool:
     return any(_BOOK_QUERY.search(q or "") for q in queries)
 
 
+_CALLS_IT_INVENTED = r" (?:is|was) (?:(?:an?|the|entirely|purely|completely) )*(?:invented|fictional|imaginary)\b"
+
+
+def says_place_is_invented(researcher_text: str, place: str) -> bool:
+    """True when the researchers that searched say, and say nothing else, that nobody can
+    travel to ``place``: "Wakanda is an invented place."
+
+    What a researcher did not do is no such statement. A real place whose lookup stopped
+    after "is Luga a real place" comes back just as empty as Wakanda does. So every
+    paragraph must open with the place's own name and call it invented; one that says
+    anything else leaves the question open.
+    """
+    def words(text: str) -> str:
+        return " ".join(re.findall(r"\w+", _fold(text).replace("_", " ")))
+
+    names = {words(place_for_prompt(place)), words(place_for_prompt(place).split(",")[0])} - {""}
+    paragraphs = [p for p in (words(p) for p in re.split(r"\n\s*\n", researcher_text or "")) if p]
+    opening = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+    return bool(names and paragraphs) and all(
+        re.match(f"(?:the )?(?:{opening}){_CALLS_IT_INVENTED}", p) for p in paragraphs
+    )
+
+
 def drop_repeated_titles(candidates: List[dict]) -> List[dict]:
     """Keep each book once (ai-private#71).
 
@@ -769,7 +793,6 @@ class PlaceToBookResolver:
             logger.warning("place_to_book_couldnt_check", place=normalized)
             return self._not_found(place, normalized)
 
-        invented = False
         # The book-search retry is about the researcher; with no researcher
         # (variant "wikidata") there is nothing to retry.
         if not cleaned and self.variant != "wikidata" and not searched_for_books(queries):
@@ -785,14 +808,15 @@ class PlaceToBookResolver:
                 logger.warning("place_to_book_couldnt_check", place=normalized)
                 return self._not_found(place, normalized)
             if not cleaned and not searched_for_books(queries):
-                # Two runs in a row stopped before any book search. That is
-                # the researcher's Step 0 verdict (an invented place: Wakanda,
-                # a gibberish string), so it is cached like any not-found;
-                # leaving it unwritten made every such request cost two runs.
+                # Two runs in a row stopped before any book search. Alone that is
+                # inconclusive: a real place can end here too.
                 logger.warning(
                     "place_to_book_no_book_search", place=normalized, queries=queries, attempt=2
                 )
-                invented = True
+                if not says_place_is_invented(researcher_text, place):
+                    # Not "no books here", so it is not remembered as that.
+                    logger.warning("place_to_book_couldnt_check", place=normalized)
+                    return self._not_found(place, normalized)
 
         if cleaned and len(cleaned) < TOP_UP_BELOW and self.variant == "search":
             cleaned, guide = await self._top_up(place, cleaned, guide)
@@ -811,7 +835,7 @@ class PlaceToBookResolver:
             )
         else:
             result = self._not_found(place, normalized)
-            if invented:
+            if says_place_is_invented(researcher_text, place):
                 result = result.as_invented_place()
 
         ttl = PLACE_TO_BOOK_TTL_SECONDS if result.found else _NOT_FOUND_TTL_SECONDS

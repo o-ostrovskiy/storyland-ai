@@ -244,7 +244,7 @@ class World:
     """A model that answers each agent by its instruction, and keeps what each was sent."""
 
     def __init__(self, monkeypatch, *, books=(BOOK,), films=(FILM,), film_text=FILM_TEXT, film_searches=True,
-                 film_error=None, film_delay=0.0, book_queries=("novels set in Dublin",)):
+                 film_error=None, film_delay=0.0, book_queries=("novels set in Dublin",), book_text=BOOK_TEXT):
         import google.adk.models.google_llm as google_llm
 
         self.film_calls, self.book_calls = [], []
@@ -261,7 +261,7 @@ class World:
                     raise film_error
             queries = None
             if config.tools:
-                text = film_text if is_film else BOOK_TEXT
+                text = film_text if is_film else book_text
                 queries = (["films set in Dublin"] if film_searches else None) if is_film else list(book_queries)
             elif is_film:
                 text = films if isinstance(films, str) else json.dumps({"stories": list(films)})
@@ -325,7 +325,7 @@ async def test_only_books_only_films_and_neither(monkeypatch, books, films, titl
 async def test_an_invented_place_has_no_films_even_when_the_film_search_finds_some(monkeypatch):
     """Black Panther takes place in Wakanda. The book researchers said nobody can travel there."""
     line = "SET: Black Panther is set in Wakanda."
-    world = World(monkeypatch, books=(), book_queries=("is Wakanda a real place",), film_text=line,
+    world = World(monkeypatch, books=(), book_queries=("is Wakanda a real place",), book_text="Wakanda is an invented place.", film_text=line,
                   films=(_draft("Black Panther", "set_here"),))
     assert (await world.resolver().resolve("Wakanda")).stories == []
     assert (await world.resolver().resolve("Wakanda")).stories == [], "the saved answer too"
@@ -333,6 +333,22 @@ async def test_an_invented_place_has_no_films_even_when_the_film_search_finds_so
     await world.cache.set(story_cache_key("Wakanda"), {"stories": [{"kind": "film", "title": "Black Panther", "screen_claims": ["set_here"]}]})
     await world.cache.set(cache_key("Wakanda"), None)
     assert [(await world.resolver().resolve("Wakanda")).stories for _ in range(2)] == [[], []]
+
+
+@pytest.mark.parametrize("saved", [False, True])
+async def test_an_inconclusive_book_search_touches_no_film(monkeypatch, saved):
+    """Luga is real: its book search stopped after reality checks, twice (Codex on ai#391)."""
+    line = "FILMED: Sashka was filmed in Luga."
+    world = World(monkeypatch, books=(), book_queries=("is Luga a real place",), book_text="I cannot confirm any book.",
+                  film_text=line, films=(_draft("Sashka", "filmed_here"),))
+    entry = {"stories": [{"kind": "film", "title": "Sashka", "screen_claims": ["filmed_here"]}]}
+    if saved:
+        await world.cache.set(story_cache_key("Luga"), entry)
+    for _ in range(2):
+        result = await world.resolver().resolve("Luga")
+        assert result.found is False and [s.title for s in result.stories] == ["Sashka"]
+    assert [s["title"] for s in (await world.cache.get(story_cache_key("Luga")))["stories"]] == ["Sashka"]
+    assert await world.cache.get(cache_key("Luga")) is None, "nor is 'no books here' saved"
 
 
 @pytest.mark.parametrize("trouble", [

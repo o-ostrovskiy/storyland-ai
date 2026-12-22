@@ -192,7 +192,8 @@ class PlaceToBookResult(BaseModel):
             "`found` and `message` are about the books only."
         ),
     )
-    # The book researchers' own verdict that nobody can travel to this place. Not part
+    # The book researchers' own statement that nobody can travel to this place, never
+    # drawn from a search that found or asked nothing. Not part
     # of the answer or of the saved entry.
     _invented_place: bool = PrivateAttr(default=False)
 
