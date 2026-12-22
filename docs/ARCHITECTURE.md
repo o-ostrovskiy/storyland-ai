@@ -1933,11 +1933,14 @@ here" read alike to a model, and a filming place sold as the setting is the mist
    formatter), session and cache entry (`place2story:v1:<prompt version>:<place>`), and run at the same time. Putting films
    into the book researchers was rejected: longer research prompts made the model search less (v14), and every book
    answer would have changed.
-2. One claim per title: `screen_claim` is `set_here` or `filmed_here`. When both are true, it is `set_here`.
-3. The researcher writes one fixed line per confirmed tie, and the formatter returns that line as `claim_evidence`. Code
-   keeps a title only when the line stands word for word in the text of a researcher that searched, names the title and
+2. `screen_claims` lists every proven claim: `set_here`, `filmed_here` or both (Olga, 2026-12-22: a film that is set and
+   filmed in a place shows both labels). `screen_claim` is the first of them, `set_here` when it is there, for a reader of one claim.
+   `maps_to` belongs to that first claim.
+3. The researcher writes one fixed line per confirmed tie, and the formatter returns each line in its own field,
+   `set_evidence` and `filmed_evidence`; it names no claim itself. Code keeps a claim only when its line stands word for word in the text of a researcher that searched, names the title and
    then makes that claim about this place under its whole name (`supports_claim`): not "New York" for York, not a place
-   that "stands in" for another, not a sentence with a "not" in it. Otherwise the title is dropped. A claim is never changed to the other one.
+   that "stands in" for another, not a sentence with a "not" in it.
+   A claim without such a line is left out, never changed to the other one, and a title with neither is dropped.
 4. `stories: null` means that nobody looked or the search could not be completed, and `[]` means that it found none.
    Finished books wait at most 8 s for their films. A slower search gives `null`, goes on for up to 90 s and is saved for the
    next request. A failed one gives `null` and is not paid for again for 10 minutes. `found`, `message` and `cached` stay about the books.

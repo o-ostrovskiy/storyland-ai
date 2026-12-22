@@ -199,11 +199,14 @@ real towns must come back non-empty: Holcomb, Kansas needs one literal book, and
 block of run-level means, the numbers a prompt PR compares before and after.
 
 **Films and series (storyland-team-os#78).** A `search` run also finds films and series. A case can name known ones with
-their true claim, `"screen_claims": {"Game of Thrones": "filmed_here"}`, and how many of them must come back
-(`min_screen`). A named title with the other claim fails the case, and the hard metric `screen_claims_correct` then blocks
+their true claims, `"screen_claims": {"Game of Thrones": ["filmed_here"]}`, and how many of them must come back
+(`min_screen`). A named title with a claim outside its list fails the case (a true claim it lacks is counted in
+`n_screen_claims_missing`), and the hard metric `screen_claims_correct` then blocks
 the release. An invented place must have no film. `films_checked` is the share of cases whose film search was
 completed; their tokens are in `stories_token_usage`, apart from the books' `token_usage`, so the variant table still
 compares books. The latency covers both, and the eval waits for every film search to end, where a reader waits at most 8 s after the books. A `wikidata` or `both` run finds no films.
+Each case keeps the film research and the drafts (`stories_trace`), so what the claim check dropped can be read. `--max-usd`
+starts no further case once the run may have cost that much, with every search at full price.
 
 > Note: `_extract_input_from_case` stores `{place}` (not `{book_title, author}`) for
 > place→book cases, and carries the grounding expectations (`expect`, `min_literal`,

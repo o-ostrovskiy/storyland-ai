@@ -340,7 +340,7 @@ async def test_a_failed_run_still_closes_its_wikidata_source(monkeypatch):
         async def aclose(self):
             Source.closed = True
 
-    async def failing_run(max_cases, register, output_dir, variant, transport, opened):
+    async def failing_run(max_cases, register, output_dir, variant, transport, opened, max_usd=None):
         opened.append(Source())
         raise RuntimeError("Langfuse went away mid-run")
 
@@ -353,8 +353,8 @@ async def test_a_failed_run_still_closes_its_wikidata_source(monkeypatch):
 # --- films and series (storyland-team-os#78) ---------------------------------------
 
 
-def _film(title, claim):
-    return SimpleNamespace(kind="film", title=title, year=None, screen_claim=claim, maps_to=None)
+def _film(title, *claims):
+    return SimpleNamespace(kind="film", title=title, year=None, screen_claims=list(claims), maps_to=None)
 
 
 def _place(stories, found=True):
@@ -363,12 +363,13 @@ def _place(stories, found=True):
     return result
 
 
-GOT = {"Game of Thrones": "filmed_here"}
+GOT = {"Game of Thrones": ["filmed_here"]}
 
 
 @pytest.mark.parametrize("stories,ok,wrong", [
     ([_film("Game of Thrones", "filmed_here")], True, 0),
     ([_film("Game of Thrones", "set_here")], False, 1),
+    ([_film("Game of Thrones", "set_here", "filmed_here")], False, 1),  # one true claim does not cover a false one
     ([_film("Another Film", "set_here")], False, 0),  # the expected title is missing
     ([], False, 0),
     (None, False, 0),
@@ -377,6 +378,20 @@ def test_a_known_film_must_come_back_with_its_true_claim(stories, ok, wrong):
     scored = score_case(_place(stories), "found", 1, None, GOT, 1)
     assert (scored["pass"], scored["n_screen_claims_wrong"]) == (ok, wrong)
     assert scored["stories_checked"] is (stories is not None)
+
+
+def test_a_true_claim_that_is_missing_is_counted_and_does_not_fail():
+    known = {"Amélie": ["set_here", "filmed_here"]}
+    scored = score_case(_place([_film("Amélie", "set_here")]), "found", 1, None, known, 1)
+    assert (scored["pass"], scored["n_screen_claims_wrong"], scored["n_screen_claims_missing"]) == (True, 0, 1)
+
+
+def test_the_ceiling_counts_books_films_and_every_search():
+    from evaluation.tools.run_place_to_book_eval import spent_usd
+
+    case = {"token_usage": {"cost_usd": 0.01}, "stories_token_usage": {"cost_usd": 0.002},
+            "search_queries": 10, "stories_search_queries": 4}
+    assert spent_usd([case, {"status": "skipped"}, case]) == pytest.approx(2 * (0.012 + 14 * 0.014))
 
 
 def test_an_invented_place_with_a_film_fails():
@@ -402,7 +417,7 @@ def test_the_evalset_films_reach_the_runner():
 
     cases = json.loads(Path("evaluation/place_to_book_v1.evalset.json").read_text())["eval_cases"]
     claims = {c["eval_id"]: c["screen_claims"] for c in cases if "screen_claims" in c}
-    assert claims["p2b_dubrovnik"] == GOT and claims["p2b_casablanca"] == {"Casablanca": "set_here"}
-    assert {v for c in claims.values() for v in c.values()} == {"set_here", "filmed_here"}
+    assert claims["p2b_dubrovnik"] == GOT and claims["p2b_casablanca"] == {"Casablanca": ["set_here"]}
+    assert {v for c in claims.values() for known in c.values() for v in known} == {"set_here", "filmed_here"}
     source = inspect.getsource(langfuse_eval)
     assert "'screen_claims', 'min_screen'" in source
