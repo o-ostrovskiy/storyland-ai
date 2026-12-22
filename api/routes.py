@@ -491,6 +491,10 @@ async def place_to_book(
     `cache_only: true` a place that is not cached answers `cached: false` and
     `found: false` at once: it was not looked up, so that is not a "no books
     here" verdict. A cached "no books here" answers `cached: true`.
+
+    `stories` holds films and series beside the books, each `set_here` or
+    `filmed_here`. `null` means "not looked up or couldn't check", `[]` means none
+    were found. `found`, `message` and `cached` are about the books.
     """
     logger.info(
         "place_to_book_request", place=request.place, cache_only=request.cache_only, place_qid=request.place_qid

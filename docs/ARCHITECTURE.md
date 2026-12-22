@@ -1919,6 +1919,32 @@ version is deployed. Such an answer has no `cached` key; a caller treats a missi
 **Limits:** a researcher that is talked into writing something in its own words puts it into the evidence, so only
 layers 1 and 2 stand against that. A repeat of fewer than seven typed words in a location or a guide line passes. An answer is cached under the attacker's own string, so no other reader gets it.
 
+## 58. A Place Also Answers With Films and Series, Searched Beside the Books (2026-12-21, storyland-team-os#78)
+
+**Context.** Readers also come to a place for a film. `POST /place-to-book` should return films and series too, each
+marked as set there or filmed there, and its books must not change in any way. "The story takes place here" and "scenes were shot
+here" read alike to a model, and a filming place sold as the setting is the mistake a fan notices first.
+
+**Decision.**
+1. `PlaceStoryResolver` (`core/place_stories.py`) extends `PlaceToBookResolver` and is what the API serves. Its parent
+   answers the books; it adds `stories`. The films have their own graph (`create_place_to_story_workflow`: one researcher, one
+   formatter), session and cache entry (`place2story:v1:<prompt version>:<place>`), and run at the same time. Putting films
+   into the book researchers was rejected: longer research prompts made the model search less (v14), and every book
+   answer would have changed.
+2. One claim per title: `screen_claim` is `set_here` or `filmed_here`. When both are true, it is `set_here`.
+3. The researcher writes one fixed line per confirmed tie, and the formatter returns that line as `claim_evidence`. Code
+   keeps a title only when the line stands word for word in the text of a researcher that searched, names the title and
+   then makes that claim about this place under its whole name (`supports_claim`): not "New York" for York, not a place
+   that "stands in" for another, not a sentence with a "not" in it. Otherwise the title is dropped. A claim is never changed to the other one.
+4. `stories: null` means that nobody looked or the search could not be completed, and `[]` means that it found none.
+   Finished books wait at most 8 s for their films. A slower search gives `null`, goes on for up to 90 s and is saved for the
+   next request. A failed one gives `null` and is not paid for again for 10 minutes. `found`, `message` and `cached` stay about the books.
+5. When the book researchers decide twice that the place is invented, `stories` is `[]`, whatever the film search found.
+
+**Consequences.** A place that is not cached costs one more search agent and one more formatter. An older gateway ignores
+`stories`; a newer gateway reads a missing key as `null`. Whether a title exists is not checked here: the gateway checks it against TMDB. How
+many true films the claim check drops is not measured yet: it needs one paid `place_to_book_v1` run.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
@@ -1965,6 +1991,7 @@ layers 1 and 2 stand against that. A repeat of fewer than seven typed words in a
 | **Side-flow cache (ADR #54)** | A repeated expansion, local outing or book recommendation costs no model call, and a prompt change empties only its own flow | The same answer for every reader who asks the same thing for 30 days |
 | **`cached` + `cache_only` (ADR #56)** | The gateway charges its daily search limit only for new searches | One extra request on a miss |
 | **Typed place as data (ADR #57)** | Text typed as a place cannot change an instruction, and cannot reach the reader as a book blurb | Prompt v17 empties the discovery and compose caches once |
+| **Films beside the books (ADR #58)** | A place answers with films marked set or filmed there, and its books do not move by a byte | One more search and one more model call for a place that is not cached; a true film whose sentence the check cannot read is dropped |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
 

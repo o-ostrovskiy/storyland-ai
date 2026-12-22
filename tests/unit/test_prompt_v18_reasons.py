@@ -19,6 +19,8 @@ from agents.prompts import load_prompts
 
 BOOK_AGENTS = ["book_recommendation_formatter", "book_recommendation_researcher"]
 PLACE_AGENTS = ["place_to_book_formatter", "place_to_book_researcher", "place_to_book_story_researcher"]
+# storyland-team-os#78: films and series for a place (test_place_stories.py).
+FILM_AGENTS = {"place_to_story_formatter", "place_to_story_researcher"}
 
 
 def _version(version: str) -> dict:
@@ -36,9 +38,10 @@ def _book_instructions() -> tuple[str, str]:
 
 def test_v18_changes_only_the_agents_that_give_reasons():
     old, new = _version("v17"), _version("v18")
-    assert set(old["agents"]) == set(new["agents"])
+    assert set(new["agents"]) - set(old["agents"]) == FILM_AGENTS and set(old["agents"]) <= set(new["agents"])
     assert sorted(name for name in old["agents"] if old["agents"][name] != new["agents"][name]) == BOOK_AGENTS + PLACE_AGENTS
-    assert (old["blocks"], old["messages"]) == (new["blocks"], new["messages"])
+    assert new["blocks"] == {**old["blocks"], "place_to_story_searches": new["blocks"]["place_to_story_searches"]}
+    assert new["messages"] == {**old["messages"], "place_to_story": new["messages"]["place_to_story"]}
 
 
 def test_both_book_agents_ask_for_a_tie_to_a_city_or_a_theme():

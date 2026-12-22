@@ -37,6 +37,7 @@ from evaluation.tools.research_source import LIVE  # noqa: E402
 
 from common.config import load_config
 from common.logging import configure_logging, get_logger
+from core.place_stories import STORIES_TIMEOUT_SECONDS
 from core.wikidata import make_wikidata_source
 
 try:
@@ -82,8 +83,14 @@ def score_case(
     expect: str,
     min_literal: Optional[int],
     expected_examples: Optional[List[str]] = None,
+    screen_claims: Optional[Dict[str, str]] = None,
+    min_screen: int = 0,
 ) -> Dict[str, Any]:
     """Score one resolved place against its grounding expectation.
+
+    ``screen_claims`` (storyland-team-os#78) names films and series whose claim about
+    this place is known: ``{"Game of Thrones": "filmed_here"}``. At least
+    ``min_screen`` of them must come back, and any that does must carry that claim.
 
     Returns a dict with the boolean verdict plus the numeric signals logged to
     Langfuse. ``literal`` candidates that survive ``enforce_label_invariants``
@@ -139,6 +146,18 @@ def score_case(
     )
     passed = passed and n_duplicate_titles == 0 and n_author_mismatches == 0
 
+    stories = [
+        {"kind": s.kind, "title": s.title, "year": s.year, "screen_claim": s.screen_claim, "maps_to": s.maps_to}
+        for s in getattr(result, "stories", None) or []
+    ]
+    known_claims = {_norm_title(title): claim for title, claim in (screen_claims or {}).items()}
+    named = [s for s in stories if _norm_title(s["title"]) in known_claims]
+    n_screen_claims_wrong = sum(1 for s in named if s["screen_claim"] != known_claims[_norm_title(s["title"])])
+    if expect == "found":
+        passed = passed and len(named) >= min_screen and n_screen_claims_wrong == 0
+    else:
+        passed = passed and not stories
+
     return {
         "expect": expect,
         "found": bool(result.found),
@@ -149,6 +168,10 @@ def score_case(
         "found_classification": found_classification,
         "n_duplicate_titles": n_duplicate_titles,
         "n_author_mismatches": n_author_mismatches,
+        "stories": stories,
+        # False = the film search could not be completed, which is not "no films".
+        "stories_checked": getattr(result, "stories", None) is not None,
+        "n_screen_claims_wrong": n_screen_claims_wrong,
         "pass": bool(passed),
         "candidates": candidates,
     }
@@ -169,6 +192,8 @@ def aggregate_metrics(evaluated: List[Dict[str, Any]]) -> Dict[str, float]:
         "grounding_clean": mean(lambda c: float(c["grounding_clean"])),
         "no_duplicate_titles": mean(lambda c: float(c["n_duplicate_titles"] == 0)),
         "authors_correct": mean(lambda c: float(c["n_author_mismatches"] == 0)),
+        "screen_claims_correct": mean(lambda c: float(c.get("n_screen_claims_wrong", 0) == 0)),
+        "films_checked": mean(lambda c: float(bool(c.get("stories_checked")))),
         "literal_grounded_mean": mean(lambda c: float(c["n_literal_grounded"])),
     }
 
@@ -290,6 +315,8 @@ async def _run(
     from api import dependencies
     await dependencies.initialize()
     resolver = dependencies.get_place_to_book_resolver()
+    # Score every film search that ends, not only the ones a reader would wait for.
+    resolver.stories_wait_seconds = STORIES_TIMEOUT_SECONDS
     if variant != "search":
         # Same model, cache and Langfuse config; the cache key carries the
         # variant, so this run never writes into the production keys.
@@ -326,6 +353,9 @@ async def _run(
         expect = meta.get("expect", "found")
         min_literal = meta.get("min_literal")
         expected_examples = meta.get("expected_literal_examples") or []
+        # The Wikidata variants find books only (core/place_stories.py).
+        screen_claims = (meta.get("screen_claims") or {}) if variant == "search" else {}
+        min_screen = int(meta.get("min_screen") or 0) if variant == "search" else 0
 
         if not place:
             logger.warning("place_to_book_item_missing_place", item_id=item.id)
@@ -340,7 +370,9 @@ async def _run(
                 result = await resolver.resolve(place)
                 latency_s = round(time.monotonic() - started, 2)
                 run_info = dict(getattr(resolver, "last_run", {}) or {})
-                scored = score_case(result, expect, min_literal, expected_examples)
+                scored = score_case(
+                    result, expect, min_literal, expected_examples, screen_claims, min_screen
+                )
                 try:
                     root_span.update(input={"place": place}, output=scored)
                 except Exception:  # pragma: no cover - richness only, never fatal
@@ -370,6 +402,10 @@ async def _run(
                     name="authors_correct", value=float(scored["n_author_mismatches"] == 0),
                     comment="1.0 = every returned evalset-known book names its real author",
                 )
+                root_span.score_trace(
+                    name="screen_claims_correct", value=float(scored["n_screen_claims_wrong"] == 0),
+                    comment="1.0 = every evalset-known film or series carries its true claim (set or filmed here)",
+                )
                 case_results.append({
                     "item_id": item.id, "place": place, "run_name": run_name, **scored,
                     "latency_s": latency_s,
@@ -378,6 +414,7 @@ async def _run(
                     "wikidata_status": run_info.get("wikidata_status"),
                     "wikidata_works": run_info.get("wikidata_works", 0),
                     "token_usage": run_info.get("token_usage"),
+                    "stories_token_usage": run_info.get("stories_token_usage"),
                 })
                 logger.info(
                     "place_to_book_case_evaluated", item_id=item.id, place=place,
@@ -446,7 +483,8 @@ async def _run(
 # Release floor (2026-11-19). Baseline Jun–Aug 2026: 9/10–10/11 (~90%) with one stable known miss; 85% leaves room
 # for that miss and nothing more. Fabricated grounding (a literal with no maps_to, or a vibe with one) is never OK.
 MIN_PASS_RATE = 0.85
-HARD_METRICS = ("grounding_clean",)
+# Nor is a film sold under the wrong claim (storyland-team-os#78).
+HARD_METRICS = ("grounding_clean", "screen_claims_correct")
 
 
 def main():

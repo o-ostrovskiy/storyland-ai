@@ -17,7 +17,7 @@ The eval harness in [`evaluation/`](evaluation/README.md) runs the pipeline on f
 | Flow | Dataset | What is scored |
 |---|---|---|
 | Book → trip | `storyland_eval`, `books_v1` (10 books each) | An LLM judge scores six dimensions from 1 to 5: book relevance, preferences (not scored since preferences were parked in v8), completeness, actionability, geography, engagement. The runner also records which researchers called Google Search. |
-| Place → books | `place_to_book_v1` (16 places) | Pass or fail: a minimum number of `literal` books per place, an empty answer for invented places (Macondo, Wakanda), no book listed twice, the expected author for each named book. |
+| Place → books | `place_to_book_v1` (19 places) | Pass or fail: a minimum number of `literal` books per place, an empty answer for invented places (Macondo, Wakanda), no book listed twice, the expected author for each named book, and the true claim (set here or filmed here) for each named film. |
 | "Find books like this" | `book_recommendation_v1` (10 trips) | Pass or fail: 3 to 5 books, never the source book, no book twice, every book found in Open Library under the named author. A judge checks that each reason ties the book to the trip or the source book's themes without invented facts. One invented book blocks the release. |
 | Near me, suggestion chips, film and series claims | `local_atmosphere_v1` (8), `expansion_v1` (5), `screen_v1` (15) | Pass-or-fail checks; "near me" is also scored by the judge. |
 | Journey text rewrite | `journey_rewrite_v1` (8 saved journeys) | Pass or fail, no judge: the same towns, stops and days, no non-text field changed, no broken text rule, no new year, highlights that match their text. |
@@ -93,6 +93,7 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 - **Reader-facing text** - since prompt v12 every agent that writes text a reader sees (trip composer, local-atmosphere, expansion, book-recommendation and place→book formatters, city and landmark formatters, region analyzer, films and series included) gets ONE shared block, `JOURNEY_CLARITY_BLOCK` (the prompt version's `blocks.clarity_block`, read in `agents/prompts.py`), appended at load time: Olga's "write for human understanding" rules (main point first, short familiar words, no noun stacks, no stock travel phrases, keep every fact and hedge) and plain text with no markdown. `core/reading_highlights.py` also strips any `**`/`*`/`__` the model still writes, because the page does its own bolding from the `*_highlights` lists
 - **Reader preferences** - parked since 2026-12-08 (prompt v10): the API still accepts `preferences` and keeps them in `user:preferences`, but no prompt receives them, because the model echoed them back as "moderate pace" / "moderate budget" and the site does not let readers set them. The separate reader-profile agent was removed in MYS-436
 - **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30). Wikidata (`core/wikidata.py`, P840 "narrative location") is a second source behind a `variant` switch: `search` (production), `wikidata`, `both`; Wikidata candidates carry their work and place QIDs (ADR #42); an eval run can reach Wikidata over HTTP (default) or the Wikidata MCP server (`run_place_to_book_eval.py --transport http|mcp`, ADR #43)
+- **Films and series of a place** - `core/place_stories.py`: `PlaceStoryResolver`, the resolver the API serves, runs a second researcher → formatter beside the books and adds `stories`, each `set_here` or `filmed_here` (ADR #58)
 - **Local Atmosphere Pipeline** - Single-phase researcher → formatter that finds nearby places (within ~80 km of the user) whose mood and aesthetic evoke the book, for readers who can't travel to the actual setting
 - **Expansion Pipeline** - On-demand researcher → formatter that adds 3-5 new places to an existing city when the user clicks a suggestion chip
 - **Book Recommendation Agent** - On-demand single agent that recommends 5 books based on the source book, destination cities, and themes (triggered by the "Find books like this" chip)
@@ -316,6 +317,7 @@ storyland-ai/
 │   │                    # RegionCity, RegionOption, RegionAnalysis
 │   ├── itinerary.py     # TripItinerary, CityPlan, CityStop
 │   ├── place_to_book.py # PlaceBookCandidate/PlaceToBookCandidates/Result (reverse discovery)
+│   ├── place_story.py   # PlaceStoryCandidate/PlaceStories (films and series of a place)
 │   └── preferences.py   # TravelPreferences
 │
 │
@@ -327,6 +329,7 @@ storyland-ai/
 │   ├── expansion_agent.py           # Researcher+formatter for place expansion chips
 │   ├── book_recommendation_agent.py # Researcher+formatter for "Find books like this" chip
 │   ├── place_to_book_agent.py        # Researchers (general + one per group of story kinds) + formatter for place→book
+│   ├── place_to_story_agent.py       # Researcher + formatter for the films and series of a place
 │   ├── wikidata_nodes.py             # Wikidata lookup + evidence graph nodes for place→book (no model call)
 │   ├── region_analyzer_agent.py     # Geographic region grouping
 │   ├── search_retry.py              # Asks a place researcher again when it did not search
@@ -349,7 +352,7 @@ storyland-ai/
 │       ├── v13.json              # + plainer book recommendations
 │       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
 │       ├── v15.json              # v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
-│       ├── v18.json              # Current prompts (CURRENT_PROMPT_VERSION): v17 + every book suggestion names a journey city or a book theme; no made-up reason for a real event (place→book)
+│       ├── v18.json              # Current prompts (CURRENT_PROMPT_VERSION): v17 + every book suggestion names a journey city or a book theme; no made-up reason for a real event (place→book); two new agents for the films of a place
 │       ├── v17.json              # v16 + the typed place is quoted as data (place→book)
 │       ├── v16.json              # v15 + landmark_researcher writes one line per place (faster discovery)
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
@@ -365,6 +368,7 @@ storyland-ai/
 │   ├── executor.py      # WorkflowExecutor (discover/compose/expand/recommend)
 │   ├── run_harness.py   # Shared ADK runner scaffold (event pump, timeout/error policy)
 │   ├── place_to_book.py # PlaceToBookResolver (place→book reverse routing)
+│   ├── place_stories.py # PlaceStoryResolver: the books plus films and series, and the claim check
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, side-flow, place→book stores)
 │   ├── journey_rewrite.py  # New text for a saved journey, same stops (services#378)
 │   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days)
@@ -477,7 +481,7 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 | Film & series | `test_work_kind.py`, `test_screen_prompts.py`, `test_screen_claims.py`, `test_screen_world.py`, `test_screen_no_biography.py`, `test_screen_eval.py` |
 | API layer | `test_api.py`, `test_gateway_auth.py`, `test_ratelimit.py`, `test_request_input_limits.py`, `test_dependencies.py` |
 | Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_side_flow_cache.py`, `test_title_key.py`, `test_research_store.py`, `test_shared_runs.py`, `test_cache_only.py` |
-| Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_text_is_data.py`, `test_place_to_book_eval.py` |
+| Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_text_is_data.py`, `test_place_to_book_eval.py`, `test_place_stories.py` |
 | Quality & guardrails | `test_llm_scorer.py`, `test_tone_guardrail.py`, `test_recommendation_floor.py`, `test_judge_calibration.py`, `test_spot_check.py` |
 | Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py`, `test_journey_rewrite_eval.py`, `test_eval_research_source.py`, `test_eval_cost.py` |
 | Prompt versioning | `test_prompt_renders_unchanged.py` (471 rendered prompts pinned to origin/main), `test_versioned_prompt_files.py`, `test_sync_prompts_to_langfuse.py` |

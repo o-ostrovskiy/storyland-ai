@@ -752,6 +752,7 @@ class PlaceToBookResolver:
             logger.warning("place_to_book_couldnt_check", place=normalized)
             return self._not_found(place, normalized)
 
+        invented = False
         # The book-search retry is about the researcher; with no researcher
         # (variant "wikidata") there is nothing to retry.
         if not cleaned and self.variant != "wikidata" and not searched_for_books(queries):
@@ -774,6 +775,7 @@ class PlaceToBookResolver:
                 logger.warning(
                     "place_to_book_no_book_search", place=normalized, queries=queries, attempt=2
                 )
+                invented = True
 
         if cleaned and len(cleaned) < TOP_UP_BELOW and self.variant == "search":
             cleaned, guide = await self._top_up(place, cleaned, guide)
@@ -792,6 +794,8 @@ class PlaceToBookResolver:
             )
         else:
             result = self._not_found(place, normalized)
+            if invented:
+                result = result.as_invented_place()
 
         ttl = PLACE_TO_BOOK_TTL_SECONDS if result.found else _NOT_FOUND_TTL_SECONDS
         await self._write_cache(key, result, ttl)
@@ -866,7 +870,7 @@ class PlaceToBookResolver:
         """Store plain data, not a pickled model, so a model change can't break
         reading it back. A failed write only costs the next caller a fresh run."""
         try:
-            await self._cache.set(key, result.model_dump(exclude={"cached"}), ttl_seconds=ttl_seconds)
+            await self._cache.set(key, result.model_dump(exclude={"cached", "stories"}), ttl_seconds=ttl_seconds)
         except Exception as exc:  # noqa: BLE001 - the reader still gets this answer
             logger.warning("place_to_book_cache_write_failed", place=result.query, error=str(exc))
 

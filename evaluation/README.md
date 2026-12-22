@@ -86,7 +86,7 @@ agent it never observed — so an empty ledger, the one state that means the
 measurement itself broke, reported a clean 4/4. `cases_fully_grounded` reads
 `grounded == total` for the same reason.
 - `books_v1` — 10 cases with expected outputs and book-specific scoring criteria
-- `place_to_book_v1` — 16 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
+- `place_to_book_v1` — 19 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
 - `local_atmosphere_v1` — 8 cases for the **local-atmosphere** ("book near me") flow: mixed preference shapes (4 with / 4 without `user:preferences`), LLM judge + deterministic envelope/radius gate.
 - `expansion_v1` — 5 cases for the **expansion** (suggestion-chip) flow: deterministic two-step gate (compose → expand), no judge.
 - `screen_v1` — 15 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere (since ai-private#141 also The Great Gatsby 2013 and Brokeback Mountain, whose story places must come back next to the filming places), fictional worlds, series with a source book, films with no book, an original film with few known locations (ai-private#106), one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
@@ -197,6 +197,13 @@ real towns must come back non-empty: Holcomb, Kansas needs one literal book, and
 (Leningrad Oblast) uses `min_literal: 0`, which passes on any grounded book, literal or vibe
 (an unset `min_literal` still means 1). The results JSON carries a `metrics`
 block of run-level means, the numbers a prompt PR compares before and after.
+
+**Films and series (storyland-team-os#78).** A `search` run also finds films and series. A case can name known ones with
+their true claim, `"screen_claims": {"Game of Thrones": "filmed_here"}`, and how many of them must come back
+(`min_screen`). A named title with the other claim fails the case, and the hard metric `screen_claims_correct` then blocks
+the release. An invented place must have no film. `films_checked` is the share of cases whose film search was
+completed; their tokens are in `stories_token_usage`, apart from the books' `token_usage`, so the variant table still
+compares books. The latency covers both, and the eval waits for every film search to end, where a reader waits at most 8 s after the books. A `wikidata` or `both` run finds no films.
 
 > Note: `_extract_input_from_case` stores `{place}` (not `{book_title, author}`) for
 > place→book cases, and carries the grounding expectations (`expect`, `min_literal`,
@@ -852,7 +859,7 @@ evaluation/
 │   └── judge_calibration.py       # Human-label queue + judge-vs-human agreement
 ├── storyland_eval.evalset.json    # Dataset (10 diverse books, incl. 2 fictional-world)
 ├── books_v1.evalset.json          # Dataset (10 books with expected output + criteria)
-├── place_to_book_v1.evalset.json  # Dataset (16 place→book reverse-routing grounding cases)
+├── place_to_book_v1.evalset.json  # Dataset (19 place→book reverse-routing grounding cases)
 ├── local_atmosphere_v1.evalset.json  # Dataset (8 local-atmosphere cases, mixed preference shapes)
 ├── expansion_v1.evalset.json      # Dataset (5 expansion two-step deterministic cases)
 ├── place_recall_v1.evalset.json   # Dataset (17 books, gold lists of real visitable places)

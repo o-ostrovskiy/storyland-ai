@@ -16,7 +16,9 @@ from __future__ import annotations
 
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
+
+from models.place_story import PlaceStoryCandidate
 
 
 MatchType = Literal["literal", "vibe"]
@@ -182,6 +184,25 @@ class PlaceToBookResult(BaseModel):
     kind_lines: List[PlaceBookKindLine] = Field(
         default_factory=list, description="One line per kind that has 2 or more candidates"
     )
+    stories: Optional[List[PlaceStoryCandidate]] = Field(
+        default=None,
+        description=(
+            "Films and series, each 'set_here' or 'filmed_here'. Empty when the search "
+            "found none; null when nobody looked or the search could not be completed. "
+            "`found` and `message` are about the books only."
+        ),
+    )
+    # The book researchers' own verdict that nobody can travel to this place. Not part
+    # of the answer or of the saved entry.
+    _invented_place: bool = PrivateAttr(default=False)
+
+    @property
+    def names_invented_place(self) -> bool:
+        return self._invented_place
+
+    def as_invented_place(self) -> "PlaceToBookResult":
+        self._invented_place = True
+        return self
 
     @field_validator("candidates", mode="before")
     @classmethod

@@ -157,12 +157,14 @@ class LangfuseEvalPipeline:
             # dedicated runners' pass/fail scoring; without them the item
             # carries no usable target (the generic itinerary extractor would
             # otherwise store an empty {book_title, author}).
-            #   place→book:       expect, min_literal, expected_literal_examples
+            #   place→book:       expect, min_literal, expected_literal_examples,
+            #                     screen_claims, min_screen
             #   local-atmosphere: location_label, lat, lng, radius_km
             #   expansion:        chip_keyword, region_selection, min_new_places
             #   book recommendation: destinations, themes, source_aliases, shape
             for key in (
                 'expect', 'min_literal', 'expected_literal_examples', 'notes',
+                'screen_claims', 'min_screen',
                 'location_label', 'lat', 'lng', 'radius_km',
                 'chip_keyword', 'region_selection', 'min_new_places',
                 'destinations', 'themes', 'source_aliases', 'shape',

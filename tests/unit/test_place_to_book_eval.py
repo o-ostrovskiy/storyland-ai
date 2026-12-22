@@ -348,3 +348,61 @@ async def test_a_failed_run_still_closes_its_wikidata_source(monkeypatch):
     with pytest.raises(RuntimeError):
         await tool.run(1, False, "/tmp", variant="both", transport="mcp")
     assert Source.closed
+
+
+# --- films and series (storyland-team-os#78) ---------------------------------------
+
+
+def _film(title, claim):
+    return SimpleNamespace(kind="film", title=title, year=None, screen_claim=claim, maps_to=None)
+
+
+def _place(stories, found=True):
+    result = _result(found, [_cand("literal", "Stradun")] if found else [])
+    result.stories = stories
+    return result
+
+
+GOT = {"Game of Thrones": "filmed_here"}
+
+
+@pytest.mark.parametrize("stories,ok,wrong", [
+    ([_film("Game of Thrones", "filmed_here")], True, 0),
+    ([_film("Game of Thrones", "set_here")], False, 1),
+    ([_film("Another Film", "set_here")], False, 0),  # the expected title is missing
+    ([], False, 0),
+    (None, False, 0),
+])
+def test_a_known_film_must_come_back_with_its_true_claim(stories, ok, wrong):
+    scored = score_case(_place(stories), "found", 1, None, GOT, 1)
+    assert (scored["pass"], scored["n_screen_claims_wrong"]) == (ok, wrong)
+    assert scored["stories_checked"] is (stories is not None)
+
+
+def test_an_invented_place_with_a_film_fails():
+    assert score_case(_place([], found=False), "not_found", None)["pass"] is True
+    assert score_case(_place([_film("Black Panther", "set_here")], found=False), "not_found", None)["pass"] is False
+
+
+def test_a_wrong_claim_blocks_the_release():
+    from evaluation.tools.run_place_to_book_eval import HARD_METRICS, aggregate_metrics
+
+    good, bad = (score_case(_place([_film("Game of Thrones", c)]), "found", 1, None, GOT, 1)
+                 for c in ("filmed_here", "set_here"))
+    assert "screen_claims_correct" in HARD_METRICS
+    assert aggregate_metrics([good, bad])["screen_claims_correct"] == 0.5
+
+
+def test_the_evalset_films_reach_the_runner():
+    import inspect
+    import json
+    from pathlib import Path
+
+    from evaluation.tools import langfuse_eval
+
+    cases = json.loads(Path("evaluation/place_to_book_v1.evalset.json").read_text())["eval_cases"]
+    claims = {c["eval_id"]: c["screen_claims"] for c in cases if "screen_claims" in c}
+    assert claims["p2b_dubrovnik"] == GOT and claims["p2b_casablanca"] == {"Casablanca": "set_here"}
+    assert {v for c in claims.values() for v in c.values()} == {"set_here", "filmed_here"}
+    source = inspect.getsource(langfuse_eval)
+    assert "'screen_claims', 'min_screen'" in source
