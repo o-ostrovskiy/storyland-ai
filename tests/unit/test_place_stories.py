@@ -143,15 +143,15 @@ def test_an_unsupported_claim_drops_the_title_and_is_never_swapped():
 
 
 def test_details_the_research_does_not_hold_are_removed_and_the_title_stays():
-    research = f"Trainspotting, film, 1996, Danny Boyle. A young man tries to leave heroin and his friends.\n{TRAINSPOTTING}"
+    research = f"Trainspotting (film, 1996), Danny Boyle. A young man tries to leave heroin and his friends.\n{TRAINSPOTTING}"
     good = _draft("Trainspotting", "set_here", year=1996, creator="Danny Boyle", maps_to="Leith",
                   why_it_fits="A young man tries to leave heroin behind.")
     (kept,) = clean_stories([good], research, "Edinburgh")
     assert (kept.year, kept.creator, kept.maps_to) == (1996, "Danny Boyle", "Leith")
     assert kept.why_it_fits == "A young man tries to leave heroin behind."
-    bad = {**good, "year": 2017, "creator": "Ken Loach", "maps_to": "Glasgow", "why_it_fits": "Pirates bury gold on Mars."}
+    bad = {**good, "creator": "Ken Loach", "maps_to": "Glasgow", "why_it_fits": "Pirates bury gold on Mars."}
     (kept,) = clean_stories([bad], research, "Edinburgh")
-    assert (kept.year, kept.creator, kept.maps_to, kept.why_it_fits) == (None, "", None, "")
+    assert (kept.year, kept.creator, kept.maps_to, kept.why_it_fits) == (1996, "", None, "")
     # A sentence that makes the other claim about the place is not shown under this one.
     (kept,) = clean_stories([{**good, "why_it_fits": "A young man, filmed in Edinburgh."}], research, "Edinburgh")
     assert kept.why_it_fits == ""
@@ -161,11 +161,12 @@ SET_LINE = "SET: Amélie is set in Montmartre, Paris."
 FILMED_LINE = "FILMED: Amélie was filmed in the Café des 2 Moulins, Paris."
 
 
-BOTH_LINES = f"{SET_LINE}\n{FILMED_LINE}"
+AMELIE = "**Amélie** (Film, 2001, directed by Jean-Pierre Jeunet)"
+BOTH_LINES = f"{AMELIE}\n{SET_LINE}\n{FILMED_LINE}"
 
 
 def _amelie(**fields):
-    return {**_draft("Amélie", "set_here"), "filmed_line": 2, **fields}
+    return {**_draft("Amélie", "set_here"), "filmed_line": 2, "year": 2001, **fields}
 
 
 def test_a_title_with_two_proofs_carries_both_claims():
@@ -175,8 +176,8 @@ def test_a_title_with_two_proofs_carries_both_claims():
 
 
 @pytest.mark.parametrize("research,claims", [
-    (SET_LINE, ["set_here"]),
-    (f"SET: Another Film is set in Lyon.\n{FILMED_LINE}", ["filmed_here"]),
+    (f"{AMELIE}\n{SET_LINE}", ["set_here"]),
+    (f"SET: Another Film is set in Lyon.\n{AMELIE}\n{FILMED_LINE}", ["filmed_here"]),
     ("Amélie, film, 2001. A waitress in Paris.", None),
 ])
 def test_one_proof_never_stands_for_the_other_claim(research, claims):
@@ -196,15 +197,66 @@ def test_a_wrong_number_proves_nothing(fields, claims):
     assert [s.screen_claims for s in kept] == ([claims] if claims else [])
 
 
-def test_two_films_of_one_name_keep_their_own_lines():
-    """In Cold Blood: the 1967 film was shot in Holcomb, the 1996 series was not (eval of 2026-12-22)."""
-    research = ("In Cold Blood, 1967.\nSET: *In Cold Blood* is set in Holcomb, Kansas.\n"
-                "FILMED: *In Cold Blood* was filmed in Holcomb, Kansas, including the original Clutter house.\n"
-                "In Cold Blood, 1996.\n**SET:** *In Cold Blood* is set in Holcomb, Kansas.")
-    drafts = [_draft("In Cold Blood", "set_here", year=1967, filmed_line=2),
-              _draft("In Cold Blood", "set_here", 3, kind="series", year=1996)]
-    assert [s.screen_claims for s in clean_stories(drafts, research, "Holcomb, Kansas")] == [
+COLD_1967 = "*   **In Cold Blood (Film, 1967)** – Directed by Richard Brooks."
+COLD_1996 = "*   **In Cold Blood (TV Miniseries, 1996)** – Directed by Jonathan Kaplan."
+COLD_SET = "    *   SET: *In Cold Blood* is set in Holcomb, Kansas."
+COLD_FILMED = "    *   FILMED: *In Cold Blood* was filmed at the Clutter house, 611 Oak Ave, Holcomb, Kansas."
+# The answer of the eval of 2026-12-22: the film was shot in Holcomb, the miniseries was not.
+COLD = "\n".join([COLD_1967, COLD_SET, COLD_FILMED, "", COLD_1996, COLD_SET])
+FILM_1967 = _draft("In Cold Blood", "set_here", 1, year=1967)
+SERIES_1996 = _draft("In Cold Blood", "set_here", 3, kind="series", year=1996)
+
+
+def _claims(draft, research, place="Holcomb, Kansas"):
+    return [c for s in clean_stories([draft], research, place) for c in s.screen_claims]
+
+
+def test_two_works_of_one_name_keep_their_own_lines():
+    drafts = [{**FILM_1967, "filmed_line": 2}, SERIES_1996]
+    assert [s.screen_claims for s in clean_stories(drafts, COLD, "Holcomb, Kansas")] == [
         ["set_here", "filmed_here"], ["set_here"]]
+
+
+@pytest.mark.parametrize("draft,claims", [
+    ({**SERIES_1996, "filmed_line": 2}, ["set_here"]),  # Codex on ai#391: the film's line, handed in for the series
+    ({**SERIES_1996, "set_line": 1}, []),
+    ({**FILM_1967, "set_line": 3}, []),
+    ({**FILM_1967, "kind": "series"}, []),  # the right year and the wrong kind
+    ({**FILM_1967, "year": None}, []),  # the draft does not say which one it is
+])
+def test_a_line_of_another_adaptation_proves_nothing(draft, claims):
+    assert _claims(draft, COLD) == claims
+
+
+@pytest.mark.parametrize("heading,claims", [
+    ("**In Cold Blood** (Film, 1967)", ["set_here"]),
+    ("### 1. In Cold Blood (1967)", ["set_here"]),
+    ("In Cold Blood is a 1967 crime film about the murders of 1959.", ["set_here"]),
+    ("**In Cold Blood** (*A sangre fría*) (Film, 1967, directed by Richard Brooks)", ["set_here"]),
+    # The passage does not say which work it means, or names another one.
+    ("**In Cold Blood**, directed by Richard Brooks", []),
+    ("A film about the Clutter family, 1967.", []),
+    ("**In Cold Blood: The Return** (Film, 1967)", []),
+    ("**Capote** (Film, 1967)", []),
+    ("In Cold Blood (Film, 1967)\nIn Cold Blood (Miniseries, 1996)", []),
+    ("", []),
+])
+def test_a_line_counts_only_under_a_heading_that_names_its_work(heading, claims):
+    assert _claims(FILM_1967, f"{heading}\n{COLD_SET}") == claims
+
+
+def test_a_line_that_names_the_year_itself_needs_no_heading():
+    line = "SET: In Cold Blood (1967) is set in Holcomb, Kansas."
+    assert _claims(FILM_1967, line) == ["set_here"]
+    assert _claims({**SERIES_1996, "set_line": 1}, line) == []
+    assert _claims(FILM_1967, f"{COLD_1996}\n{line}") == ["set_here"], "the line's own year goes first"
+
+
+def test_a_section_says_the_kind_when_the_heading_does_not():
+    research = f"### Films\nIn Cold Blood (1967)\n{COLD_SET}\n### TV Series\nIn Cold Blood (1996)\n{COLD_SET}"
+    assert _claims(FILM_1967, research) == ["set_here"]
+    assert _claims({**FILM_1967, "kind": "series"}, research) == []
+    assert _claims({**SERIES_1996, "set_line": 2}, research) == ["set_here"]
 
 
 def test_the_lines_are_numbered_as_the_check_counts_them():
@@ -223,7 +275,7 @@ def test_a_title_listed_once_per_line_becomes_one_title_with_both_claims(flip):
 
 def test_a_sentence_may_name_a_claim_that_is_proven():
     why = "A waitress in Montmartre, filmed in Paris."
-    research = f"A waitress in Montmartre.\n{SET_LINE}\n{FILMED_LINE}"
+    research = f"{AMELIE}\nA waitress in Montmartre.\n{SET_LINE}\n{FILMED_LINE}"
     assert clean_stories([_amelie(why_it_fits=why)], research, "Paris")[0].why_it_fits == why
     assert clean_stories([_amelie(why_it_fits=why, filmed_line=None)], research, "Paris")[0].why_it_fits == ""
 
@@ -338,9 +390,9 @@ async def test_an_invented_place_has_no_films_even_when_the_film_search_finds_so
 @pytest.mark.parametrize("saved", [False, True])
 async def test_an_inconclusive_book_search_touches_no_film(monkeypatch, saved):
     """Luga is real: its book search stopped after reality checks, twice (Codex on ai#391)."""
-    line = "FILMED: Sashka was filmed in Luga."
+    line = "Sashka (Film, 1981)\nFILMED: Sashka was filmed in Luga."
     world = World(monkeypatch, books=(), book_queries=("is Luga a real place",), book_text="I cannot confirm any book.",
-                  film_text=line, films=(_draft("Sashka", "filmed_here"),))
+                  film_text=line, films=(_draft("Sashka", "filmed_here", year=1981),))
     entry = {"stories": [{"kind": "film", "title": "Sashka", "screen_claims": ["filmed_here"]}]}
     if saved:
         await world.cache.set(story_cache_key("Luga"), entry)
