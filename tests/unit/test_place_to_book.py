@@ -405,7 +405,8 @@ class TestPersistentCache:
         restarted.close()
 
         assert len(runs) == 1
-        assert second == first
+        assert first.cached is False
+        assert second == first.model_copy(update={"cached": True})
 
     async def test_a_disk_hit_logs_its_line(self, monkeypatch, tmp_path):
         import core.place_to_book as p2b

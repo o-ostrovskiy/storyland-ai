@@ -1864,6 +1864,56 @@ caches had kept the country since services#141; this was the last store that mer
 **Cost:** "Lisbon, Portugal" no longer shares "Lisbon"'s entry, so a qualified query runs once more before it is
 cached. The prefix bump empties the cache once; the prompt is unchanged.
 
+## 56. An Answer Says Whether It Was Cached, and a Caller Can Ask for a Cached Answer Only (2026-12-21, ai-private#152)
+
+**Decision:** the gateway limits how many *new* searches a day it pays for, so it has to know which answers cost nothing.
+
+- `POST /itinerary/discover` takes an optional `cache_only` (default false). The `regions` event carries `cached`: true
+  when this request searched nothing, false after a run of its own.
+- A `cache_only` hit streams the same events as any hit (`started`, `metadata`, `regions`, `done`). A miss streams one
+  event, `not_cached`, and ends: no `started`, no `done`, no `job_id`. No session exists, so nothing can be composed.
+- `POST /place-to-book` takes `cache_only` too, and its answer carries `cached`. On a miss it answers `cached: false`,
+  `found: false` with no candidates, and writes nothing. A cached "no books here" answers `cached: true`, `found: false`.
+
+**What counts as a miss:** no entry, an expired one, an entry that can't be read or holds no regions, the cache switched
+off, and a film entry whose landmark search never ran, which no reader is served (ai-private#150). A run in progress for the same book
+is a miss as well: `cache_only` neither waits for it nor joins it. An unreadable discovery entry is now a miss for a
+normal discover too; before, it failed the request.
+
+**Why `not_cached` is its own event:** an `error` event is a failed search to every existing consumer, and a miss is an
+expected answer. The entry is read once, before the session is created, and replayed from that read, so an entry that
+expires in between cannot start a paid run.
+
+**A shared run counts as cached.** A reader who joins another reader's run (ADR #53) gets `cached: true`: the first
+request already paid for the search.
+
+**Limits:** a `cache_only` request still counts toward `RATE_LIMIT_REQUESTS` and holds an in-flight slot while it reads.
+A service older than this change ignores `cache_only` and runs the full search, so the gateway may send it only once this
+version is deployed. Such an answer has no `cached` key; a caller treats a missing key as a new search.
+
+## 57. The Place a Reader Types Is Data, in the Prompt and in the Answer (2026-12-21, ai-private#8)
+
+**Decision:** three layers, because none is enough alone.
+
+1. **Clean** (`common/place_text.py::place_for_prompt`): letters, marks and digits of any script plus the punctuation that
+   place names use; everything else is removed. The result is one line without braces, quotes, tags, links or hidden
+   characters. Braces matter most: ADK fills `{name}` in an instruction from session state.
+2. **Quote** (prompt v17): each place→book agent sees the place once, in a `<destination>` block declared as data. No other
+   byte of any instruction or message depends on what was typed, and a test holds that through the real runner.
+3. **Check the answer** (`core/place_to_book.py::ground_blurbs`): a `description` must pass the same rule as a title, because the
+   formatter copies it from the research. A `why_it_fits` line needs half its words in the research, because the formatter
+   writes it. The typed words count for neither: the researchers read them, so finding them in the research proves
+   nothing. "The research" here is everything the formatter was handed. The title check is stricter and reads only
+   researchers that searched, so a description can still come from a researcher's memory. Unbacked text is removed and the
+   book stays, since its title passed its own check. A `maps_to`, `pick`, moment
+   or kind line may name the place, so it goes only when it repeats seven or more typed words.
+
+**Why instruction-shaped text is not rejected:** no word list separates an attack from "Truth or Consequences" or
+"Nothing, Arizona", and refusing real places is worse than the defect.
+
+**Limits:** a researcher that is talked into writing something in its own words puts it into the evidence, so only
+layers 1 and 2 stand against that. A repeat of fewer than seven typed words in a location or a guide line passes. An answer is cached under the attacker's own string, so no other reader gets it.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
@@ -1908,6 +1958,8 @@ cached. The prefix bump empties the cache once; the prompt is unchanged.
 | **Research store (ADR #52)** | A writing-prompt change searches nothing again; each place is a row linked to its work | Formatter changes no longer trigger fresh research; the file only grows |
 | **Shared runs (ADR #53)** | Simultaneous requests for one book cost one run, and a waiting request takes over when that run fails | In memory, so it covers one worker only |
 | **Side-flow cache (ADR #54)** | A repeated expansion, local outing or book recommendation costs no model call, and a prompt change empties only its own flow | The same answer for every reader who asks the same thing for 30 days |
+| **`cached` + `cache_only` (ADR #56)** | The gateway charges its daily search limit only for new searches | One extra request on a miss |
+| **Typed place as data (ADR #57)** | Text typed as a place cannot change an instruction, and cannot reach the reader as a book blurb | Prompt v17 empties the discovery and compose caches once |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
 

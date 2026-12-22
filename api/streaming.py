@@ -16,6 +16,7 @@ from api.models import (
     SSEStartedEvent,
     SSEMetadataEvent,
     SSERegionsEvent,
+    SSENotCachedEvent,
     SSEItineraryEvent,
     SSEExpansionEvent,
     SSEBookRecommendationsEvent,
@@ -29,6 +30,7 @@ from core.events import (
     JobStarted,
     MetadataReady,
     RegionsReady,
+    NotCached,
     ItineraryReady,
     ExpansionReady,
     BookRecommendationsReady,
@@ -75,13 +77,15 @@ def domain_event_to_sse(event: DomainEvent) -> dict:
                     creator=m.get("creator"),
                 ).model_dump_json(),
             )
-        case RegionsReady(job_id=j, regions=r, analysis_note=n):
+        case RegionsReady(job_id=j, regions=r, analysis_note=n, cached=c):
             return _sse(
                 "regions",
                 SSERegionsEvent(
-                    job_id=j, regions=r, analysis_note=n
+                    job_id=j, regions=r, analysis_note=n, cached=c
                 ).model_dump_json(),
             )
+        case NotCached():
+            return _sse("not_cached", SSENotCachedEvent().model_dump_json())
         case ItineraryReady(
             itinerary=i, suggestions=s, book_recommendation_chip=bc
         ):
@@ -208,6 +212,7 @@ async def discover_stream(
     taste_context: Optional[dict] = None,
     work: Optional[WorkRef] = None,
     request_source: Optional[RequestSource] = None,
+    cache_only: bool = False,
 ) -> AsyncGenerator[dict, None]:
     """Run phases 1-2 via executor and yield SSE events."""
     async for sse in track_abandonment(
@@ -221,6 +226,7 @@ async def discover_stream(
             user_id=user_id,
             work=work,
             request_source=request_source,
+            cache_only=cache_only,
         ),
     ):
         yield sse

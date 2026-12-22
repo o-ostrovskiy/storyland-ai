@@ -18,7 +18,7 @@ def test_v10_is_current_or_later():
     # v11 (ai-private#103) changes only the expansion agents and v12 (2026-12-09)
     # adds the clarity block on top; v13 changes only the book-recommendation
     # formatter, v14 only place-to-book, and v15 moves fixed text. v10's writer rules stand.
-    assert CURRENT_PROMPT_VERSION in ("v10", "v11", "v12", "v13", "v14", "v15", "v16")
+    assert CURRENT_PROMPT_VERSION in ("v10", "v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18")
 
 
 def test_v10_is_v9_plus_the_two_itinerary_writers_only():

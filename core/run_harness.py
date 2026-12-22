@@ -35,6 +35,7 @@ from .events import (
     Phase,
     ProgressEvent,
     RegionsReady,
+    NotCached,
     WorkflowComplete,
     WorkflowError,
 )
@@ -139,9 +140,11 @@ async def pump_events(
 Cleanup = Callable[[], Awaitable[None]]
 
 # The success payload each flow yields once. After one of these went out, the
-# flow's work is delivered: a later cancel skips on_cancel.
+# flow's work is delivered: a later cancel skips on_cancel. NotCached is the
+# full answer to a cache_only discover.
 RESULT_EVENTS = (
     RegionsReady,
+    NotCached,
     ItineraryReady,
     ExpansionReady,
     BookRecommendationsReady,

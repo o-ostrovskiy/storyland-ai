@@ -153,6 +153,7 @@ curl http://localhost:8080/api/v1/health
 curl -N -X POST http://localhost:8080/api/v1/itinerary/discover \
   -H "Content-Type: application/json" \
   -d '{"book_title": "1984", "author": "George Orwell"}'
+# Add "cache_only": true to get a cached answer or a single `not_cached` event, never a new search
 
 # Compose itinerary (phase 2) — streams final itinerary
 curl -N -X POST http://localhost:8080/api/v1/itinerary/{job_id}/compose \
@@ -173,7 +174,7 @@ curl -N -X POST http://localhost:8080/api/v1/itinerary/local-atmosphere \
 curl http://localhost:8080/api/v1/itinerary/{job_id}/status
 ```
 
-SSE event types: `progress`, `metadata`, `regions`, `itinerary`, `expansion`, `book_recommendations`, `error`, `done`. The local-atmosphere endpoint emits `progress → metadata → itinerary → done` (no `regions` event). The `/expand` endpoint emits `progress → expansion → done`. The `/recommend-books` endpoint emits `progress → book_recommendations → done`.
+SSE event types: `started`, `progress`, `metadata`, `regions` (with `cached`: true when the request searched nothing), `not_cached` (the whole answer to a `cache_only` request with no cached entry), `itinerary`, `expansion`, `book_recommendations`, `error`, `done`. The local-atmosphere endpoint emits `progress → metadata → itinerary → done` (no `regions` event). The `/expand` endpoint emits `progress → expansion → done`. The `/recommend-books` endpoint emits `progress → book_recommendations → done`.
 
 **Job status states** (`GET /api/v1/itinerary/{job_id}/status`):
 
@@ -348,7 +349,9 @@ storyland-ai/
 │       ├── v13.json              # + plainer book recommendations
 │       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
 │       ├── v15.json              # v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
-│       ├── v16.json              # Current prompts (CURRENT_PROMPT_VERSION): v15 + landmark_researcher writes one line per place (faster discovery)
+│       ├── v18.json              # Current prompts (CURRENT_PROMPT_VERSION): v17 + every book suggestion names a journey city or a book theme; no made-up reason for a real event (place→book)
+│       ├── v17.json              # v16 + the typed place is quoted as data (place→book)
+│       ├── v16.json              # v15 + landmark_researcher writes one line per place (faster discovery)
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
 │       ├── journey_rewrite_v2.json  # The journey text rewrite prompt (JOURNEY_REWRITE_PROMPT_VERSION): v1 + the travel note rule
 │       ├── journey_rewrite_v1.json  # The first journey text rewrite prompt (history, never edited)
@@ -383,6 +386,7 @@ storyland-ai/
 │
 ├── common/              # Shared utilities
 │   ├── author_key.py    # One key for the spellings of one author's name (ADR #53)
+│   ├── place_text.py    # The place a reader typed, cleaned before it is quoted in a prompt (ADR #57)
 │   ├── config.py        # Configuration management
 │   ├── logging.py       # Structured logging (structlog)
 │   ├── search_grounding.py  # Search receipts (queries/sources) off a model response
@@ -426,7 +430,7 @@ Agent prompts include reliability improvements:
 - **Error handling:** `"If the tool returns an error, report it clearly and explain what went wrong"`
 - **Disambiguation:** Book title and author injected into search queries to avoid confusion with similarly-named books
 
-**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v16.json` (`v1.json`–`v15.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v16`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
+**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v18.json` (`v1.json`–`v17.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v18`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
 
 ## Deployment
 
@@ -472,8 +476,8 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 | Core workflow | `test_core.py`, `test_discovery_errors.py`, `test_empty_discovery_guard.py`, `test_book_identity.py`, `test_retry_backoff.py` |
 | Film & series | `test_work_kind.py`, `test_screen_prompts.py`, `test_screen_claims.py`, `test_screen_world.py`, `test_screen_no_biography.py`, `test_screen_eval.py` |
 | API layer | `test_api.py`, `test_gateway_auth.py`, `test_ratelimit.py`, `test_request_input_limits.py`, `test_dependencies.py` |
-| Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_side_flow_cache.py`, `test_title_key.py`, `test_research_store.py`, `test_shared_runs.py` |
-| Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_to_book_eval.py` |
+| Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_side_flow_cache.py`, `test_title_key.py`, `test_research_store.py`, `test_shared_runs.py`, `test_cache_only.py` |
+| Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_text_is_data.py`, `test_place_to_book_eval.py` |
 | Quality & guardrails | `test_llm_scorer.py`, `test_tone_guardrail.py`, `test_recommendation_floor.py`, `test_judge_calibration.py`, `test_spot_check.py` |
 | Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py`, `test_journey_rewrite_eval.py`, `test_eval_research_source.py`, `test_eval_cost.py` |
 | Prompt versioning | `test_prompt_renders_unchanged.py` (471 rendered prompts pinned to origin/main), `test_versioned_prompt_files.py`, `test_sync_prompts_to_langfuse.py` |

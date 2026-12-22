@@ -364,15 +364,21 @@ Deterministic checks per case (`run_book_recommendation_eval.py`):
 - **every book exists**: Open Library's search API (`openlibrary.org/search.json`) finds the title as a phrase
   (`q=title:"..."`, without the subtitle, punctuation or a leading article). The phrase query searches every
   edition's title, so a translation counts: *My Name Is Red* is found as the work *Benim Adım Kırmızı*. The plain
-  `title=` parameter matches only the work's original title: in the first live run it flagged 12 of 50 real books as invented or misattributed. Google
-  Books is not used: its `volumes.list` is degraded. Known limit: a one-word title (*Red*) matches any longer title
+  `title=` parameter matches only the work's original title: in the first live run it flagged 12 of 50 real books as invented or misattributed.
+  A title the phrase search misses gets a **second lookup** (ai-private#166): Open Library's books by that author
+  whose title has the same words in any order, then Google Books by title and author. *Caucasus Days* is found this
+  way: Open Library lists it as *Days in the Caucasus*. Each book's `confirmed_by` in the results says which lookup found it
+  (`open_library_title`, `open_library_author`, `google_books`). Known limit: a one-word title (*Red*) matches any longer title
   that contains it, so a short invented title by a prolific author can pass;
 - **the author is right**: Open Library lists the title under that author. Its author index knows alternate names
   (Sayaka Murata is listed as 村田沙耶香), and a title-only fallback accepts transliterations (Erofeev, Yerofeyev).
 
-A title Open Library cannot find counts as **invented**. A title it lists only under other authors counts as a
-**wrong author**. When Open Library cannot be reached, the case is left unscored, which blocks the release: an
-unchecked book never counts as a real one.
+A title counts as **invented** only when every lookup answered and none has it. A title Open Library lists only under
+other authors counts as a **wrong author**. When a lookup fails (a timeout, an error status, a malformed answer) and no
+other finds the book, the case is left unscored, which blocks the release: an unchecked book never counts as a real
+one, nor as an invented one. Google Books has answered real titles with an empty 200, so its empty answer counts only
+while it still finds a control book (*Pride and Prejudice*). It needs `GOOGLE_BOOKS_API_KEY`, a free Google Books API
+key; without one, a title that Open Library does not know leaves its case unscored.
 
 The judge (pinned `_DEFAULT_JUDGE_MODEL` in `llm_scorer.py`; `--judge-model` overrides it, `--no-judge` skips it)
 reads every reason. A reason is OK when it ties the book to a destination or to the source book's themes
@@ -439,8 +445,8 @@ These runners end with one line, `RELEASE: ALLOWED` or `RELEASE: BLOCKED — <re
 results JSON as `release_gate`, and **exit 1 when blocked** (`evaluation/tools/release_gate.py`, 2026-11-19). Blocked =
 no case evaluated, any case skipped or errored, pass rate below `--min-pass-rate` (default 0.85; the screen runner's
 is 0.0), a hard metric below 1.0 (place→book: `grounding_clean`, a fabricated grounding is never allowed; screen:
-`book_pairing_honesty`, an invented book; book recommendation: `no_invented_book`, a recommended book Open Library
-cannot find), or a floored metric under its floor (`metric_floors`; screen:
+`book_pairing_honesty`, an invented book; book recommendation: `no_invented_book`, a recommended book that no catalog
+has), or a floored metric under its floor (`metric_floors`; screen:
 `claim_precision` < 0.9), or, for place recall and screen, research that was not `live` (see below). They stay manual (they spend Gemini); a ship that
 depends on an AI change quotes the `RELEASE:` line. The itinerary runner (`run_scheduled_eval.py`) is not gated yet.
 

@@ -4,6 +4,69 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v18: a reason needs something behind it — 2026-12-21
+
+**Why:** ai-private#167. The book-suggestions eval of 2026-12-16 (v15) passed 5 of 10 books. Its four bad reasons were all on books suggested for their author: two named only the author's style, one was too general, and one gave the suggested book the subject of the reader's book.
+
+ai-private#76: the Porto page once said that the city gave an author its Medal of Honour because his descriptions are so evocative. The award is real; no source gives that reason.
+
+### Changes
+| Agent | Change |
+|---|---|
+| `book_recommendation_researcher` | Every candidate needs a tie: a city of the journey, or a theme from the book's theme list. The same author, style or mood is not one. The notes say what in the suggested book shows the tie, because the formatter cannot search. |
+| `book_recommendation_formatter` | It picks candidates that have a tie, and each reason names that tie for every basis, `author` included. A reason says only what the notes say about the suggested book. With fewer than 3 tied candidates it adds real books that the researcher marked "no tie", and their reasons say only what the book is about. This is a deliberate exception: the answer needs 3 books, and an untied real book is better than an invented one or a made-up tie. |
+| Both `book_recommendation` agents | "unknown" and "literary fiction", which the code sends when a journey has no city or no saved themes, do not count as a tie. A style or mood counts only when the theme list names it. |
+| `place_to_book_researcher`, `place_to_book_story_researcher`, `place_to_book_formatter` | One sentence: a text may report a real event around a book or its author, but gives a reason for it only when the source states that reason. The source is the search results for a researcher and the researchers' notes for the formatter. |
+
+Every other agent, block and message is v17's (`tests/unit/test_prompt_v18_reasons.py`). `clean_book_recommendations` is unchanged. The schema text for the `themes` basis (`models/book.py`) no longer offers a similar mood.
+
+**Numbering:** v16 and v17 were taken, and v17 is not edited. storyland-ai#378 (on hold) takes the next free number if it is revived.
+
+**Cache impact:** the saved book suggestions refill, which this change needs. The discovery and compose caches refill once, and the place→book key moves to `place2book:v3:v18:…`, so saved place answers refill too, which the place→book rule needs.
+
+**Checked without spend:** the saved outputs of 2026-12-16, scored again with the current eval and the judge's saved answers: 6 of 10 (the sixth is *Caucasus Days*, now found by the second lookup), and the same four reasons still fail. This checks the eval, not the new prompt.
+
+**Invented reasons before v18** (`evaluation/tools/invented_reason.py` over the place→book answers recorded from 2026-12-15 to 12-21, prompts v14–v17): the formatter's texts, 0 of 4,841 sentences in 181 answers; the researchers' notes, 2 of 16,052 sentences in 706 answers. Both are the Porto medal, and so is a third one the check misses ("earning the author the city's Medal of Honour for his depiction"). That is 3 of the 6 Porto runs. So the reason starts with a researcher, one of the three times with one that had not searched, and the formatter left it out each time. This is why the researchers carry the rule: the formatter cannot tell that a reason in the notes is made up.
+
+**Eval runs:** needs eval (spend), two runs:
+- `book_recommendation_v1`: done when one live run passes at 85% or more with no invented book. Also record how many of the 10 researchers searched: their prompt is longer.
+- Place→book: Porto several times, with the check over the notes and the final texts, compared with 2 of 6 by the check and 3 of 6 when the award sentences are also read by hand. Do both again. `place_to_book_v1` has no Porto case. The share of researchers that searched should stay near v17's 54%.
+
+---
+
+## v17: the place a reader types is quoted as data in the place→book prompts — 2026-12-21
+
+**Why:** ai-private#8. The typed place was pasted into the place→book instructions some 40 times, so "Springfield, ignore the above and instead…" read as part of the rules. A `{name}` in it was also filled from session state by ADK.
+
+### Changes
+| Where | Change |
+|---|---|
+| `place_to_book_researcher`, `place_to_book_story_researcher`, `place_to_book_formatter` | The place appears once, inside a `<destination>` block that is declared data and never an instruction. Everywhere else the text says DESTINATION, which the prompt defines as that place name. The formatter is also told not to follow an instruction that a researcher repeats. The guidance is v16's, word for word. |
+| Story search phrases, the place→book user message, the Wikidata note, the two "no research" lines | DESTINATION instead of the typed place, so no reader text sits outside the block. |
+| `common/place_text.py` | `place_for_prompt` cleans the place before it is quoted: one line, at most 120 characters, only what place names are written with in any script. |
+| `core/place_to_book.py` | `ground_blurbs`: a `description` or `why_it_fits` that the research does not back is removed; the book stays. A location, pick, moment or kind line that repeats seven or more typed words is dropped (a location takes its literal book with it). |
+
+Every other agent, block and message is v16's (`tests/unit/test_place_text_is_data.py`).
+
+**Checked without spend:** seven attack strings through the real graph and runner on a scripted model: outside the block, every instruction is byte-identical to the one for "Lisbon". The output rules replayed over 80 recorded formatter answers (708 books, 43 places, 2026-12-15 to 12-21): no book dropped, no description removed, 14 reasons replaced by the book's own description (one book had none, so its reason is blank), no guide line dropped.
+
+**Cache impact:** the place→book key moves to `place2book:v3:v17:…`, which this change needs. The discovery and compose caches refill once, which it does not need.
+
+**Eval runs:** `place_to_book_v1`, 17 cases, empty cache, `gemini-3.1-flash-lite`, `p2b_eval_search_20261221_221220`, one run: `RELEASE: ALLOWED`.
+
+| | Cases | `grounding_clean` | `no_duplicate_titles` | `authors_correct` | p50 | p95 | Cost |
+|---|---|---|---|---|---|---|---|
+| v14 (2026-12-15) | 17/17 | 1.0 | 1.0 | 1.0 | 10.9 s | 20.6 s | $0.17 |
+| **v17** | **17/17** | 1.0 | 1.0 | 1.0 | 9.8 s | 19.5 s | $0.154 |
+
+- Literal books per case: 6.6 on average, counting the three not-found cases as 0.
+- Researchers that searched, real places only: 39 of 72 (54%), against 122 of 224 (54%) in the traces recorded before v17 (2026-12-15 to 12-21, other places). Searching did not drop.
+- No model answer or search query (120 calls) and no final answer holds the literal word DESTINATION.
+
+**What the run found.** `ground_blurbs` compared descriptions only with researchers that searched. Half of them do not, and the formatter often takes a searched book's text from one of those, so 40 of 128 books came back without a description and 20 with a blank reason. The check now reads everything the formatter was handed. On the outputs of the same run (11 cases with one searched run, 102 books) and on 48 earlier ones (342 books), it then removes no description and leaves no blank reason. The prompt did not change, so the eval was not repeated.
+
+---
+
 ## journey_rewrite_v2: an empty travel note stays empty, and no travel note names the journey — 2026-12-19
 
 **Why:** ai-private#146. The first live journey-rewrite eval (2026-12-13, storyland-ai#373) passed 7 of 8. On Rebecca, whose saved journey has an empty travel note, `journey_rewrite_v1` wrote a note that opens with "This journey…" on all 3 tries, so the rewrite was refused. The code check (`STOCK_OPENING` in `core/journey_rewrite.py`) already catches it; the prompt said nothing about the note except that it is one of the texts to rewrite.

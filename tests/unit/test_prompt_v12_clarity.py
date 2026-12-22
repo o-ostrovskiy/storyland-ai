@@ -26,10 +26,10 @@ from core.reading_highlights import (
 )
 
 
-def test_current_is_v16_which_keeps_the_v12_block():
+def test_current_is_v18_which_keeps_the_v12_block():
     # v15 renders exactly what v14 does (test_prompt_renders_unchanged.py); v16
     # changes only landmark_researcher, which is not a writer.
-    assert CURRENT_PROMPT_VERSION == "v16"
+    assert CURRENT_PROMPT_VERSION == "v18"
 
 
 def test_v12_json_is_v11_plus_the_composer_lines_only():
