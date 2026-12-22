@@ -33,8 +33,38 @@ Every other agent, block and message is v17's (`tests/unit/test_prompt_v18_reaso
 - `place_to_book_v1`, now 19 cases (Dubrovnik and Casablanca added) with the true claim of nine known films and series: done when it passes at 85% or more, `grounding_clean` and `screen_claims_correct` are 1.0, and the books' numbers stay near v17's. Read `films_checked` (the share of cases whose film search was completed) and read every returned film by hand once: the claim check is strict, and only a live run shows how many true films it drops.
   - **Run of 2026-12-22** (`p2b_eval_search_20261222_104421`, before the numbered lines and the repeated tries): 16 of 19, `RELEASE: BLOCKED` (84% < 85%). The books met their goal in all 19 cases, `grounding_clean` and `screen_claims_correct` were 1.0. Casablanca, Tokyo and Paris failed because their film search was not completed: `films_checked` 0.47. The film researcher searched in few of its tries, and 4 formatter calls hung until the 90 s limit. Needs one more run.
   - Same day, books only: `both` 19 of 19 ($0.15 and 104 searches), `wikidata` 8 of 19 ($0.02). Wikidata's query service was slow that day: the lookup was unavailable for 6 of the 19 places in `both`.
-- `book_recommendation_v1`: done when one live run passes at 85% or more with no invented book. Also record how many of the 10 researchers searched: their prompt is longer.
-- Place→book: Porto several times, with the check over the notes and the final texts, compared with 2 of 6 by the check and 3 of 6 when the award sentences are also read by hand. Do both again. `place_to_book_v1` has no Porto case. The share of researchers that searched should stay near v17's 54%.
+- `book_recommendation_v1`: run twice, see below. 85% is not confirmed: one book of the second run is unscored.
+- Place→book, Porto 10 times: run, see below.
+
+**Book suggestions and Porto, results (2026-12-22, production's model `gemini-3.1-flash-lite-preview`, one run each):**
+
+`book_recommendation_v1`: **6 of 10, `RELEASE: BLOCKED`** (goal 85%), no invented book, 49 suggestions, $0.32 in tokens and judge calls plus 11 searches. That is no better than v15's saved outputs under the same eval (6 of 10).
+
+| Book | Failing suggestion | What went wrong |
+|---|---|---|
+| The Master and Margarita | Dead Souls | The researcher did not search and wrote a tie about Gogol's influence; the reason turned it into a supernatural plot. |
+| My Brilliant Friend | God's Mountain | The researcher searched. Its notes mention the sea air of Ischia, and the tie became "Naples and Ischia". |
+| The Museum of Innocence | The Bastard of Istanbul | The tie is true, but the reason says only "social fabric" and "social depth". |
+| Night Train to Lisbon | Lea | No tie. The researcher did not mark it "no tie" as asked, and the formatter took it although enough other books had one. |
+
+The researcher searched in only 2 of 10 runs, the same as with v12 and v15. So most ties came from the model's memory, and wording had not changed that.
+
+**The same prompt with the researcher on `gemini-3.8-flash`, thinking low, and untied books dropped in code** (2026-12-22, one run): **8 of 9 books pass, no invented book.** The tenth, The Sun Also Rises, was not run: a cost guard stopped the run at its $1.20 ceiling. So the gate says `RELEASE: BLOCKED` (one case unscored), and the full score would be 80% or 90%.
+
+| | v15, flash-lite (12-16) | v18, flash-lite (12-22) | v18, `gemini-3.8-flash` (12-22) |
+|---|---|---|---|
+| Books that pass | 6 of 10 | 6 of 10 | 8 of 9 |
+| Good reasons | 46 of 50 | 45 of 49 | 44 of 45 |
+| Runs where the researcher searched | 2 of 10 | 2 of 10 | 9 of 9 |
+| Searches per run | 1.2 | 1.1 | 6.7 |
+| Time per answer, median | 8 s | 8 s | 21 s |
+| Tokens and searches per answer | $0.02 | $0.02 | $0.10 |
+
+Searches are counted at $14 per 1,000. The v15 column is the saved run under the current eval. The one failing reason says that *Arturo's Island* is about education as escape; the researcher's notes said so too. The check for untied books dropped nothing in this run: every reason named a tie.
+
+Porto, 10 runs on flash-lite, every award sentence read by hand: **the award rule did not work.** The researchers' notes give a reason for the medal in 8 of 10 runs (3 of 6 before), the final text in 1 of 10 (0 of 6 before), and one more final text says "for his work". The check alone flags 5 of 10 runs in the notes and none in the final texts. $0.11 in tokens plus 73 searches.
+
+The reason is not the model's. Where a searched note is linked to a source, the sentence cites one newspaper list of novels set in Portugal, which says that the city gave the medal for those descriptions. The rule allows a reason that a search result states, so it lets this one through. The researchers searched in 21 of 64 calls (33%); production's researchers on v15 and v16 searched in 56 of 100.
 
 ---
 
