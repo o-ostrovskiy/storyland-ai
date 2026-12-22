@@ -5,7 +5,7 @@ on books suggested for their author. Two named only the author's style, one was 
 suggested book the subject of the reader's book.
 
 storyland-ai-private#76: a place page said that a city gave an author its medal because of his descriptions. The award
-is real and no source gives that reason. In the answers recorded since 2026-12-15 the reason starts with a researcher.
+is real; a newspaper list gives that reason, half in jest (found 2026-12-22). In the answers recorded since 2026-12-15 the reason starts with a researcher.
 """
 
 import json
