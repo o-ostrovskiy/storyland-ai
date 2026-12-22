@@ -162,6 +162,13 @@ class PlaceToBookResult(BaseModel):
         default=None,
         description="Human-readable note for the not-found state; null when found",
     )
+    cached: bool = Field(
+        default=False,
+        description=(
+            "True when the answer came from the cache. False in the answer to a "
+            "cache_only request means the place is not cached and was not looked up."
+        ),
+    )
     candidates: List[PlaceBookCandidateWithReceipts] = Field(
         default_factory=list,
         description="Labelled candidates; empty when not found",

@@ -617,8 +617,13 @@ class PlaceToBookResolver:
             session_service=self._session_service,
         )
 
-    async def resolve(self, place: str) -> PlaceToBookResult:
-        """Resolve ``place`` to a PlaceToBookResult (cached)."""
+    async def resolve(self, place: str, cache_only: bool = False) -> PlaceToBookResult:
+        """Resolve ``place`` to a PlaceToBookResult (cached).
+
+        ``cached`` on the result says whether it came from the cache. With
+        ``cache_only`` a miss (an unreadable entry included) returns the
+        not-found envelope with ``cached=False`` and runs nothing (ADR #56).
+        """
         normalized = normalize_place(place)
         if not normalized:
             return self._not_found(place, normalized)
@@ -639,6 +644,9 @@ class PlaceToBookResolver:
             logger.info(f"place2book cache hit ({backend})", place=normalized)
             self.last_run["cached"] = True
             return cached
+        if cache_only:
+            logger.info("place_to_book_not_cached", place=normalized)
+            return self._not_found(place, normalized)
 
         raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
         evidence = self._evidence(researcher_text, lookup, place)
@@ -765,7 +773,9 @@ class PlaceToBookResolver:
         the store outlives the code that wrote it."""
         try:
             cached: Any = await self._cache.get(key)
-            return None if cached is None else PlaceToBookResult.model_validate(cached)
+            if cached is None:
+                return None
+            return PlaceToBookResult.model_validate(cached).model_copy(update={"cached": True})
         except Exception as exc:  # noqa: BLE001 - a bad entry must never fail the request
             logger.warning("place_to_book_cache_unreadable", place=normalized, error=str(exc))
             return None
@@ -774,7 +784,7 @@ class PlaceToBookResolver:
         """Store plain data, not a pickled model, so a model change can't break
         reading it back. A failed write only costs the next caller a fresh run."""
         try:
-            await self._cache.set(key, result.model_dump(), ttl_seconds=ttl_seconds)
+            await self._cache.set(key, result.model_dump(exclude={"cached"}), ttl_seconds=ttl_seconds)
         except Exception as exc:  # noqa: BLE001 - the reader still gets this answer
             logger.warning("place_to_book_cache_write_failed", place=result.query, error=str(exc))
 

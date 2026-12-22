@@ -235,6 +235,14 @@ class DiscoverRequest(BaseModel):
             "Bounded + de-duplicated server-side; absent ⇒ unchanged behavior."
         ),
     )
+    cache_only: bool = Field(
+        default=False,
+        description=(
+            "Answer from the discovery cache or not at all. A hit streams like any "
+            "cached answer; a miss streams one `not_cached` event, creates no job "
+            "and calls no model."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -364,6 +372,13 @@ class PlaceToBookRequest(BaseModel):
         min_length=1,
         max_length=120,
         description="Free-text destination (e.g. 'Lisbon', 'Tokyo, Japan')",
+    )
+    cache_only: bool = Field(
+        default=False,
+        description=(
+            "Answer from the place cache or not at all. A miss returns "
+            "`cached: false` with no candidates and calls no model."
+        ),
     )
 
     @field_validator("place")
@@ -555,6 +570,23 @@ class SSERegionsEvent(BaseModel):
     job_id: str = Field(description="Job ID for the compose endpoint")
     regions: List[dict] = Field(description="Region options from RegionAnalysis")
     analysis_note: str = Field(default="")
+    cached: bool = Field(
+        default=False,
+        description=(
+            "True when this request searched nothing (the regions came from the "
+            "cache, or from another reader's run for the same book); false after "
+            "a run of its own"
+        ),
+    )
+
+
+class SSENotCachedEvent(BaseModel):
+    """The only event of a ``cache_only`` discover that found nothing cached.
+
+    There is no ``started`` before it and no ``done`` after it: no job exists.
+    """
+
+    event: Literal["not_cached"] = "not_cached"
 
 
 class SSEItineraryEvent(BaseModel):

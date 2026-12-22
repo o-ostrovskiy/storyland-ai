@@ -85,6 +85,7 @@ from .events import (
     JobStarted,
     MetadataReady,
     RegionsReady,
+    NotCached,
     ItineraryReady,
     ExpansionReady,
     BookRecommendationsReady,
@@ -743,6 +744,7 @@ class WorkflowExecutor:
             job_id=job_id,
             regions=region_analysis.get("regions", []),
             analysis_note=region_analysis.get("analysis_note", ""),
+            cached=True,
         )
         yield WorkflowComplete(job_id=job_id)
 
@@ -834,11 +836,13 @@ class WorkflowExecutor:
         taste_context: Optional[dict] = None,
         work: Optional[WorkRef] = None,
         request_source: Optional[RequestSource] = None,
+        cache_only: bool = False,
     ) -> AsyncGenerator[DomainEvent, None]:
         """Run phases 1-2: confirm book metadata + location discovery.
 
         Yields domain events as work progresses. The final meaningful event
         before WorkflowComplete is always either RegionsReady or WorkflowError.
+        The one exception is a ``cache_only`` miss, which is a single NotCached.
 
         Args:
             book_title: Title of the book (pre-confirmed by caller)
@@ -849,6 +853,8 @@ class WorkflowExecutor:
                 book_title/author already mirror it (ADR #31)
             request_source: Set for an MCP-started run; stored in session
                 state so every trace on this job is tagged (services#266)
+            cache_only: Answer from the cache or not at all (ADR #56). A miss
+                creates no session and joins no run in progress.
         """
         job_id = str(uuid.uuid4())
 
@@ -860,6 +866,15 @@ class WorkflowExecutor:
             taste_context,
             kind=_work_kind(work),
         )
+        cache_key = self._versioned_key(discovery_key)
+        # Read before the session exists, and replayed below from this same
+        # read: an entry that expires in between must not start a run.
+        kept = await self._read_discovery_cache(cache_key, job_id, work) if cache_only else None
+        if cache_only and kept is None:
+            logger.info("discovery_not_cached")
+            yield NotCached()
+            return
+
         initial_state = {
             SessionStateKeys.BOOK_TITLE: book_title,
             SessionStateKeys.AUTHOR: author,
@@ -891,11 +906,17 @@ class WorkflowExecutor:
 
         yield JobStarted(job_id=job_id)
 
+        if kept is not None:
+            async for ev in self._emit_cached_discovery(
+                job_id, user_id, book_title, author, cached=kept, work=work
+            ):
+                yield ev
+            return
+
         # One run per book at a time (ADR #53). Joined BEFORE the cache is read:
         # a run caches its result before it closes, so whoever leads next
         # finds it there. Off with the cache, so an eval that repeats a book
         # still gets separate runs.
-        cache_key = self._versioned_key(discovery_key)
         seat = self._shared_runs.join(cache_key) if self._cache_enabled else None
         try:
             # aclosing: a reader who leaves must free the seat now, not when
@@ -921,10 +942,18 @@ class WorkflowExecutor:
 
         Only non-empty, validated region sets are ever cached, so a hit makes
         zero Gemini calls and cannot introduce a new fabrication; staleness is
-        bounded by the TTL.
+        bounded by the TTL. An entry that can't be read is a miss: the cache
+        must never fail a discover.
         """
-        cached = await self._discovery_cache.get(cache_key) if self._cache_enabled else None
-        if not cached:
+        if not self._cache_enabled:
+            return None
+        try:
+            cached = await self._discovery_cache.get(cache_key)
+        except Exception as exc:  # noqa: BLE001 - a read error is a miss, as in the other caches
+            logger.warning("discovery_cache_unreadable", job_id=job_id[:8], error=str(exc))
+            return None
+        analysis = cached.get("region_analysis") if isinstance(cached, dict) else None
+        if not isinstance(analysis, dict) or not analysis.get("regions"):
             return None
         if _screen_places_unverified(_work_kind(work), cached.get("unverified_discovery")):
             logger.info("discovery_cache_skipped", job_id=job_id[:8], reason="screen_places_unverified")

@@ -1317,7 +1317,7 @@ class _FakeResolver:
         self._result = result
         self.calls: list[str] = []
 
-    async def resolve(self, place: str) -> PlaceToBookResult:
+    async def resolve(self, place: str, cache_only: bool = False) -> PlaceToBookResult:
         self.calls.append(place)
         return self._result
 
