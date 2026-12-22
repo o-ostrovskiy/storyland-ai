@@ -52,6 +52,7 @@ from google.adk.plugins.logging_plugin import LoggingPlugin
 from agents.saved_research import ResearchRun
 from agents.work_prompts import screen_prompt_hash
 from agents.book_recommendation_agent import clean_book_recommendations
+from agents.book_ties import drop_untied_books
 from agents.composer_truncation import COMPOSER_ATTEMPTS, find_composer_truncation
 from agents.prompts import preferences_block
 from agents.orchestrator import (
@@ -410,7 +411,10 @@ class WorkflowExecutor:
         # store, and a namespace per flow, so a prompt change empties one flow.
         self._side_flow_cache = build_side_flow_cache(config)
         self._side_flow_versions = {
-            flow: compute_side_flow_cache_version(flow, config.model_name)
+            # Only the book-suggestions researcher runs on the research model.
+            flow: compute_side_flow_cache_version(
+                flow, research_key if flow == "recommend_books" else config.model_name
+            )
             for flow in SIDE_FLOWS
         }
         # Researchers' saved findings and places (ADR #52); None when off. Its
@@ -2863,10 +2867,8 @@ class WorkflowExecutor:
             author = state.author
 
             itinerary = state.final_itinerary or {}
-            destinations = ", ".join(
-                city.get("name", "") for city in itinerary.get("cities", [])
-                if city.get("name")
-            ) or "unknown"
+            cities = [city["name"] for city in itinerary.get("cities", []) if city.get("name")]
+            destinations = ", ".join(cities) or "unknown"
 
             book_context = state.book_context or {}
             themes_list = book_context.get("themes", [])
@@ -2882,7 +2884,11 @@ class WorkflowExecutor:
                     extract_book_recommendations_from_state(answer), researcher_text
                 )
                 # ai-private#130: plain titles and cover names, no "source book".
-                return clean_book_recommendations(found, book_title)
+                cleaned = clean_book_recommendations(found, book_title)
+                # ai-private#167: a book tied to nothing goes when 3 others have a tie.
+                return drop_untied_books(
+                    cleaned, book_title, cities, themes_list, floor=getattr(self._config, "rec_min_results", 3)
+                )
 
             cache_key = self._side_flow_key(
                 "recommend_books",
@@ -2914,6 +2920,8 @@ class WorkflowExecutor:
                     author=author,
                     destinations=destinations,
                     themes=themes,
+                    research_model=self._research_model,
+                    research_thinking_level=self._research_thinking_level,
                 )
                 runner = self._build_runner(book_rec_wf, langfuse_plugin)
 

@@ -41,11 +41,12 @@ class Config:
     max_context_tokens: int
     model_name: str
     # Model for the two place-search researchers in Discovery
-    # (city_researcher, landmark_researcher; ai-private#110). Equal to
+    # (city_researcher, landmark_researcher; ai-private#110) and the
+    # book-suggestions researcher (ai-private#167). Equal to
     # model_name unless DISCOVERY_RESEARCH_MODEL_NAME is set, so an unset var
     # changes nothing. Every other agent keeps model_name.
     discovery_research_model_name: str
-    # Thinking level for those same two researchers ("minimal", "low",
+    # Thinking level for those same three researchers ("minimal", "low",
     # "medium", "high"; ai-private#110). None (DISCOVERY_RESEARCH_THINKING_LEVEL
     # unset) sends no thinking config, so the model's own default applies, as
     # today. Validated at boot: a typo fails loudly rather than being ignored.
@@ -205,8 +206,9 @@ def load_config() -> Config:
 
     Optional:
         - DISCOVERY_RESEARCH_MODEL_NAME: model for the city and landmark
-          researchers in Discovery only (ai-private#110). (default: MODEL_NAME)
-        - DISCOVERY_RESEARCH_THINKING_LEVEL: thinking level for those two
+          researchers in Discovery and the book-suggestions researcher only.
+          (default: MODEL_NAME)
+        - DISCOVERY_RESEARCH_THINKING_LEVEL: thinking level for those three
           researchers only: minimal, low, medium or high. Unset sends no
           thinking config (the model's default). (default: unset)
         - DATABASE_URL: Database connection string
