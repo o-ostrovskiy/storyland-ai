@@ -1122,6 +1122,13 @@ Researcher agents are configured with Gemini's built-in `google_search` and thei
 - The guard itself is unchanged. If the second attempt does not search either, the payload is still unverified.
 - Cost: one extra researcher call on the affected runs. The replaced response's tokens are not in the run's reported token usage.
 
+**Addendum (2026-12-22, storyland-ai-private#7): the author and book-context researchers are asked once more too, for every kind of work.** Skipping depends on the model more than on the wording. With the same instruction, `city_researcher` skipped in 12 of 35 production book runs on `gemini-3.1-flash-lite-preview` and in 1 of 85 on `gemini-3.8-flash` with low thinking (12-04 to 12-21). Two earlier rewordings changed nothing. The author and book-context researchers stay on flash-lite and skipped in 19 of 120 and 13 of 122 runs.
+
+- One retry, never a loop. It is cut off after `FACT_RETRY_SECONDS` (20 s) and the first answer stands. When the first request itself took longer than that, there is no retry.
+- `book_context_researcher` is wrapped in the local-atmosphere flow as well.
+- The answer carries how the retry ended (`searched`, `still_unsearched`, `failed`), and the Langfuse generation shows it as `metadata.search_retry`. The rate to watch is the share of these researchers with no search receipt.
+- City and landmark keep the 2026-12-15 behavior: a book's answer from memory is not asked again there.
+
 ### Files Affected
 
 - `common/search_grounding.py` (new), `common/logging.py` (Sentry allowlist; query strings deliberately never forwarded — they embed the user-supplied book title)

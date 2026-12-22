@@ -8,7 +8,7 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 **Why:** ai-private#167. The book-suggestions eval of 2026-12-16 (v15) passed 5 of 10 books. Its four bad reasons were all on books suggested for their author: two named only the author's style, one was too general, and one gave the suggested book the subject of the reader's book.
 
-ai-private#76: the Porto page once said that the city gave an author its Medal of Honour because his descriptions are so evocative. The award is real; no source gives that reason.
+ai-private#76: the Porto page once said that the city gave an author its Medal of Honour because his descriptions are so evocative. The award is real. The card said that no source gives that reason; the eval below shows that one does.
 
 ### Changes
 | Agent | Change |

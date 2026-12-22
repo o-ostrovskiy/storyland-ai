@@ -71,6 +71,18 @@ def _with_thinking_level(config, level: str):
     return config
 
 
+#: Longest second request of the book-context and author researchers. Their first one
+#: takes about 5 s. Two of these fit well inside WORKFLOW_TIMEOUT (300 s by default).
+FACT_RETRY_SECONDS = 20.0
+
+
+def _retry_unsearched(researcher) -> None:
+    """Ask a researcher that answered from memory once more, for at most ``FACT_RETRY_SECONDS``."""
+    researcher.model = with_search_retry(
+        researcher.model, researcher.name, any_unsearched=True, max_seconds=FACT_RETRY_SECONDS
+    )
+
+
 def create_book_to_place_discovery_workflow(
     model,
     book_title: str,
@@ -185,6 +197,9 @@ def create_book_to_place_discovery_workflow(
             researcher.name,
             any_unsearched=work_kind != DEFAULT_WORK_KIND,
         )
+    # ai-private#7: these two skipped the search in 11-16% of production runs.
+    for researcher in (book_context_researcher, author_researcher):
+        _retry_unsearched(researcher)
     if research_run is not None:
         # Last: the key reads each researcher's final instruction, model and
         # config. The three place researchers read the book context, so their
@@ -284,6 +299,7 @@ def create_local_atmosphere_workflow(
     book_context_researcher, book_context_formatter = create_book_context_agents(
         model, google_search, book_title=book_title, author=author, prompts=prompts
     )
+    _retry_unsearched(book_context_researcher)
     local_researcher, local_formatter = create_local_atmosphere_agents(
         model,
         google_search,

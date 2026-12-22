@@ -13,12 +13,19 @@ response carries no search receipt, the same request is sent once more:
 
 * always, when the text is a search call written out as text: that response is
   never an answer;
-* for a film or series (``any_unsearched=True``), also when the researcher
-  answered from memory, because there its places cannot support a stop.
+* with ``any_unsearched=True``, also when the researcher answered from memory.
+  Films and series use it for the place researchers, because there an unsearched
+  place cannot support a stop; every work uses it for the author and
+  book-context researchers (storyland-ai-private#7).
 
-The second response is used only if it did search, or if the first one was a
+The second response is used only if it is a complete answer and it did search, or if the first one was a
 written-out call. Nothing is relaxed downstream: a researcher that still has
 not searched is still unverified.
+
+There is one retry, never a loop. ``max_seconds`` limits what it can add to the
+run: a retry is cut off after that long and the first answer stands, and there
+is none at all when the first request already took longer. How the retry ended is
+on the response (``SEARCH_RETRY``), so the trace shows it.
 
 The tokens of a replaced response are not in the run's token usage, which is
 collected from the responses that reach the agent.
@@ -26,15 +33,18 @@ collected from the responses that reach the agent.
 
 from __future__ import annotations
 
+import asyncio
 import re
-from typing import Any, AsyncGenerator
+import time
+from typing import Any, AsyncGenerator, Optional
 
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
+from google.genai import types
 
 from common.logging import get_logger
-from common.search_grounding import extract_search_metadata
+from common.search_grounding import SEARCH_RETRY, extract_search_metadata
 
 logger = get_logger("storyland.agents.search_retry")
 
@@ -56,6 +66,7 @@ class SearchRetryLlm(BaseLlm):
     inner: BaseLlm
     agent_name: str
     any_unsearched: bool = False
+    max_seconds: Optional[float] = None
 
     @property
     def capabilities(self):
@@ -71,29 +82,40 @@ class SearchRetryLlm(BaseLlm):
 
         # The model call may edit the request, so the retry gets its own copy.
         retry_request = llm_request.model_copy(deep=True)
+        started = time.monotonic()
         first = [r async for r in self.inner.generate_content_async(llm_request)]
+        took = time.monotonic() - started
         written_out = any(is_written_out_search_call(r) for r in first)
         if _failed(first) or _searched(first) or not (written_out or self.any_unsearched):
             for response in first:
                 yield response
             return
+        if self.max_seconds is not None and took > self.max_seconds:
+            logger.info("researcher_search_retry_skipped", agent=self.agent_name, reason="slow_first_answer")
+            for response in first:
+                yield response
+            return
 
         try:
-            second = [r async for r in self.inner.generate_content_async(retry_request)]
+            async with asyncio.timeout(self.max_seconds):
+                second = [r async for r in self.inner.generate_content_async(retry_request)]
         except Exception as exc:  # noqa: BLE001 - the first answer still stands
             logger.warning(
                 "researcher_search_retry_failed", agent=self.agent_name, error_type=type(exc).__name__
             )
             second = []
-        searched = _searched(second)
+        usable = _usable(second)
+        searched = usable and _searched(second)
+        status = "searched" if searched else "still_unsearched" if usable else "failed"
         logger.info(
             "researcher_search_retried",
             agent=self.agent_name,
             reason="written_out_call" if written_out else "no_search",
-            status="searched" if searched else "still_unsearched",
+            status=status,
         )
-        use_second = searched or (written_out and bool(second) and not _failed(second))
+        use_second = searched or (written_out and usable)
         for response in second if use_second else first:
+            response.custom_metadata = {**(response.custom_metadata or {}), SEARCH_RETRY: status}
             yield response
 
 
@@ -105,10 +127,25 @@ def _failed(responses: list) -> bool:
     return any(r.error_code for r in responses)
 
 
-def with_search_retry(model: Any, agent_name: str, *, any_unsearched: bool) -> Any:
+def _usable(responses: list) -> bool:
+    """True for a finished answer with text. An empty or cut-off one can still carry search receipts."""
+    return (
+        not _failed(responses)
+        and all(r.finish_reason in (None, types.FinishReason.STOP) for r in responses)
+        and any(p.text and not p.thought for r in responses for p in (getattr(r.content, "parts", None) or []))
+    )
+
+
+def with_search_retry(
+    model: Any, agent_name: str, *, any_unsearched: bool, max_seconds: Optional[float] = None
+) -> Any:
     """``model`` wrapped for one researcher; a bare model name is returned as is."""
     if not isinstance(model, BaseLlm):
         return model
     return SearchRetryLlm(
-        model=model.model, inner=model, agent_name=agent_name, any_unsearched=any_unsearched
+        model=model.model,
+        inner=model,
+        agent_name=agent_name,
+        any_unsearched=any_unsearched,
+        max_seconds=max_seconds,
     )

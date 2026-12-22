@@ -332,7 +332,7 @@ storyland-ai/
 │   ├── place_to_story_agent.py       # Researcher + formatter for the films and series of a place
 │   ├── wikidata_nodes.py             # Wikidata lookup + evidence graph nodes for place→book (no model call)
 │   ├── region_analyzer_agent.py     # Geographic region grouping
-│   ├── search_retry.py              # Asks a place researcher again when it did not search
+│   ├── search_retry.py              # Asks a discovery researcher again, once, when it did not search
 │   ├── saved_research.py            # Replays a researcher's saved answer instead of searching again (ADR #52)
 │   ├── orchestrator.py              # Two-phase + local-atmosphere + expansion + book-rec + place→book workflows
 │   ├── prompts.py                   # AgentPrompts dataclass + versioned loader

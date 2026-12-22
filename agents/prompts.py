@@ -142,8 +142,9 @@ from pathlib import Path
 # Same version, storyland-ai-private#76: the three place_to_book agents may
 # report a real event (an award, a statue) but give a reason for it only when
 # the source states one. The Porto page once said that the city gave an author
-# its medal because of his descriptions; no source says why. The researchers
-# carry the rule too: recorded answers show that the reason starts with them.
+# its medal because of his descriptions. The researchers carry the rule too:
+# recorded answers show that the reason starts with them. (Found 2026-12-22: a
+# newspaper list gives that reason, so the rule lets it through.)
 # The place2book key moves to place2book:v3:v18:…, which this change needs.
 # Same version, storyland-team-os#78: two new agents, place_to_story_researcher
 # and place_to_story_formatter, find films and series for a place. They run in a
