@@ -1891,6 +1891,27 @@ request already paid for the search.
 A service older than this change ignores `cache_only` and runs the full search, so the gateway may send it only once this
 version is deployed. Such an answer has no `cached` key; a caller treats a missing key as a new search.
 
+## 57. The Place a Reader Types Is Data, in the Prompt and in the Answer (2026-12-21, ai-private#8)
+
+**Decision:** three layers, because none is enough alone.
+
+1. **Clean** (`common/place_text.py::place_for_prompt`): letters, marks and digits of any script plus the punctuation that
+   place names use; everything else is removed. The result is one line without braces, quotes, tags, links or hidden
+   characters. Braces matter most: ADK fills `{name}` in an instruction from session state.
+2. **Quote** (prompt v17): each place→book agent sees the place once, in a `<destination>` block declared as data. No other
+   byte of any instruction or message depends on what was typed, and a test holds that through the real runner.
+3. **Check the answer** (`core/place_to_book.py::ground_blurbs`): a `description` must pass the same rule as a title, because the
+   formatter copies it from the research. A `why_it_fits` line needs half its words in the research, because the formatter
+   writes it. The typed words count for neither: the researchers read them, so finding them in the research proves
+   nothing. Unbacked text is removed and the book stays, since its title passed its own check. A `maps_to`, `pick`, moment
+   or kind line may name the place, so it goes only when it repeats seven or more typed words.
+
+**Why instruction-shaped text is not rejected:** no word list separates an attack from "Truth or Consequences" or
+"Nothing, Arizona", and refusing real places is worse than the defect.
+
+**Limits:** a researcher that is talked into writing something in its own words puts it into the evidence, so only
+layers 1 and 2 stand against that. A repeat of fewer than seven typed words in a location or a guide line passes. An answer is cached under the attacker's own string, so no other reader gets it.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
@@ -1936,6 +1957,7 @@ version is deployed. Such an answer has no `cached` key; a caller treats a missi
 | **Shared runs (ADR #53)** | Simultaneous requests for one book cost one run, and a waiting request takes over when that run fails | In memory, so it covers one worker only |
 | **Side-flow cache (ADR #54)** | A repeated expansion, local outing or book recommendation costs no model call, and a prompt change empties only its own flow | The same answer for every reader who asks the same thing for 30 days |
 | **`cached` + `cache_only` (ADR #56)** | The gateway charges its daily search limit only for new searches | One extra request on a miss |
+| **Typed place as data (ADR #57)** | Text typed as a place cannot change an instruction, and cannot reach the reader as a book blurb | Prompt v17 empties the discovery and compose caches once |
 
 These patterns work together to create a **reliable, performant, and user-friendly** multi-agent system for generating literary travel itineraries.
 

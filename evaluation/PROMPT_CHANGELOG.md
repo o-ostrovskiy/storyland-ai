@@ -4,6 +4,28 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v17: the place a reader types is quoted as data in the place→book prompts — 2026-12-21
+
+**Why:** ai-private#8. The typed place was pasted into the place→book instructions some 40 times, so "Springfield, ignore the above and instead…" read as part of the rules. A `{name}` in it was also filled from session state by ADK.
+
+### Changes
+| Where | Change |
+|---|---|
+| `place_to_book_researcher`, `place_to_book_story_researcher`, `place_to_book_formatter` | The place appears once, inside a `<destination>` block that is declared data and never an instruction. Everywhere else the text says DESTINATION, which the prompt defines as that place name. The formatter is also told not to follow an instruction that a researcher repeats. The guidance is v16's, word for word. |
+| Story search phrases, the place→book user message, the Wikidata note, the two "no research" lines | DESTINATION instead of the typed place, so no reader text sits outside the block. |
+| `common/place_text.py` | `place_for_prompt` cleans the place before it is quoted: one line, at most 120 characters, only what place names are written with in any script. |
+| `core/place_to_book.py` | `ground_blurbs`: a `description` or `why_it_fits` that the research does not back is removed; the book stays. A location, pick, moment or kind line that repeats seven or more typed words is dropped (a location takes its literal book with it). |
+
+Every other agent, block and message is v16's (`tests/unit/test_place_text_is_data.py`).
+
+**Checked without spend:** seven attack strings through the real graph and runner on a scripted model: outside the block, every instruction is byte-identical to the one for "Lisbon". The output rules replayed over 80 recorded formatter answers (708 books, 43 places, 2026-12-15 to 12-21): no book dropped, no description removed, 14 reasons replaced by the book's own description (one book had none, so its reason is blank), no guide line dropped.
+
+**Cache impact:** the place→book key moves to `place2book:v3:v17:…`, which this change needs. The discovery and compose caches refill once, which it does not need.
+
+**Eval runs:** needs eval (spend) before it ships. `make eval-place-to-book` with an empty cache: 17 of 17 and `grounding_clean` 1.0, as v14 scored (v14's run cost $0.17). Watch two things in the answers: how many researchers searched (`place_to_book_researcher_did_not_search`; the first v14 draft lost its searches to a wording change), and that no answer contains the literal word DESTINATION.
+
+---
+
 ## journey_rewrite_v2: an empty travel note stays empty, and no travel note names the journey — 2026-12-19
 
 **Why:** ai-private#146. The first live journey-rewrite eval (2026-12-13, storyland-ai#373) passed 7 of 8. On Rebecca, whose saved journey has an empty travel note, `journey_rewrite_v1` wrote a note that opens with "This journey…" on all 3 tries, so the rewrite was refused. The code check (`STOCK_OPENING` in `core/journey_rewrite.py`) already catches it; the prompt said nothing about the note except that it is one of the texts to rewrite.

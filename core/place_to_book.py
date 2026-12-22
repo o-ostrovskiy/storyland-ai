@@ -29,6 +29,8 @@ Grounding contract:
   * ``literal`` matches must name a real ``maps_to`` location; a literal claim
     without one is dropped (it cannot be a grounded "set there" match).
   * ``vibe`` matches always have ``maps_to=None``.
+  * A candidate's ``description`` and ``why_it_fits`` must be backed by the
+    research too (``ground_blurbs``). Unbacked text is removed; the book stays.
   * If nothing survives, the resolver returns a clean not-found result with an
     empty candidate list — never a fabricated list.
 """
@@ -52,6 +54,7 @@ from agents.prompts import CURRENT_PROMPT_VERSION
 from core.prompts import build_place_to_book_prompt
 from agents.wikidata_nodes import WIKIDATA_LOOKUP_KEY, lookup_from, records_grounding_text
 from common.logging import get_logger
+from common.place_text import place_for_prompt, place_words
 from models.place_to_book import (
     PlaceBookCandidateWithReceipts,
     PlaceToBookCandidates,
@@ -221,17 +224,33 @@ def _title_finder(candidates: List[dict]):
     return find
 
 
-def keep_guide_for(guide: dict, candidates: List[dict]) -> dict:
+# A name, even with its region and country, has fewer words than this ("Truth or Consequences, Sierra County, New
+# Mexico" has seven with "or"); a line that repeats this many typed words is repeating a sentence.
+_TYPED_SENTENCE_WORDS = 7
+
+
+def _repeats_place(text: Optional[str], place: str) -> bool:
+    """True when a location or a guide line is mostly a sentence that the reader typed as the place (ai-private#8).
+    These texts may name the place, and guide lines are too free for a research check (5% of recorded moments share
+    under 0.3 of their words with it), so only a long repeat counts. The recorded lines and locations have none."""
+    words = grounding_token_set(text) - _FUNCTION_WORDS
+    typed = words & grounding_token_set(place_words(place))
+    return len(typed) >= _TYPED_SENTENCE_WORDS and 2 * len(typed) >= len(words)
+
+
+def keep_guide_for(guide: dict, candidates: List[dict], place: str = "") -> dict:
     """Keep only what points at a book that survived the grounding filters.
 
     ``pick`` and ``moments`` name books by title. A title that was dropped (or
     that the formatter made up) must not come back through them, so each is
     matched by title key and rewritten to the candidate's own spelling. A moment
     and a book are used once each. A ``kind_lines`` entry needs a surviving book
-    of that kind.
+    of that kind. A line made of the ``place`` text itself is dropped.
     """
     find = _title_finder(candidates)
     pick = guide.get("pick")
+    if pick is not None and _repeats_place(pick.get("why"), place):
+        pick = None
     if pick is not None:
         title = find(pick.get("title"))
         pick = {**pick, "title": title} if title and (pick.get("why") or "").strip() else None
@@ -241,7 +260,7 @@ def keep_guide_for(guide: dict, candidates: List[dict]) -> dict:
     used_titles: set = set()
     for m in guide.get("moments") or []:
         title = find(m.get("title"))
-        if not title or not (m.get("why") or "").strip():
+        if not title or not (m.get("why") or "").strip() or _repeats_place(m["why"], place):
             continue
         if m["moment"] in used_moments or title in used_titles:
             continue
@@ -252,7 +271,7 @@ def keep_guide_for(guide: dict, candidates: List[dict]) -> dict:
     kinds = {c.get("kind") for c in candidates}
     lines: dict = {}
     for entry in guide.get("kind_lines") or []:
-        if entry["kind"] in kinds and (entry.get("line") or "").strip():
+        if entry["kind"] in kinds and (entry.get("line") or "").strip() and not _repeats_place(entry["line"], place):
             lines.setdefault(entry["kind"], entry)
     return {"pick": pick, "moments": moments, "kind_lines": list(lines.values())}
 
@@ -282,6 +301,51 @@ def filter_grounded_candidates(
             kept=len(grounded),
             dropped=len(candidates) - len(grounded),
         )
+    return grounded
+
+
+# Words with no evidence value in a sentence.
+_FUNCTION_WORDS = grounding_token_set(
+    "a about after an and are as at be been before between but by during for from has have he her his in into is it "
+    "its of on or over she that the their them they this through to under was were when where which while who whose "
+    "will with"
+)
+# Share of a ``why_it_fits`` line's words that the research must contain. The formatter copies ``description`` word
+# for word (697 of 697 recorded ones pass the title rule) but writes this line itself: in 708 recorded lines
+# (2026-12-15..21) the median share is 0.86 and 14 are under 0.5.
+WHY_MIN_SHARE = 0.5
+
+
+def ground_blurbs(candidates: List[dict], researcher_text: str, place: str) -> List[dict]:
+    """Remove a ``description`` or ``why_it_fits`` that the research does not back (ai-private#8).
+
+    The words of the place the reader typed are left out of the count: the researchers read that text, so finding
+    it in their answer proves nothing, and a sentence made of it has no evidence at all. ``description`` follows
+    ``is_title_grounded``; ``why_it_fits`` needs ``WHY_MIN_SHARE`` of its words. An unbacked description becomes None
+    and an unbacked reason becomes the description, or "" without one. The book stays: its title already passed the
+    title check. Only a ``maps_to`` that repeats a long typed text costs the book its place in the list.
+
+    Limit: this catches text the formatter adds or copies from the place. Text that a researcher was talked into
+    writing in its own words is in the evidence, so only the prompt guards against it.
+    """
+    haystack = grounding_token_set(researcher_text)
+    typed = grounding_token_set(place_words(place))
+    grounded: List[dict] = []
+    for c in candidates:
+        entry = dict(c)
+        described = grounding_token_set(entry.get("description")) - typed
+        if entry.get("description") and not is_title_grounded(" ".join(described), haystack):
+            logger.info("place_to_book_blurb_removed", field="description", title=c.get("title"))
+            entry["description"] = None
+        reason = grounding_token_set(entry.get("why_it_fits")) - typed - _FUNCTION_WORDS
+        if not reason or len(reason & haystack) < WHY_MIN_SHARE * len(reason):
+            logger.info("place_to_book_blurb_removed", field="why_it_fits", title=c.get("title"))
+            entry["why_it_fits"] = entry.get("description") or ""
+        if _repeats_place(entry.get("maps_to"), place):
+            # ``enforce_label_invariants`` then drops a literal book: it has no location left.
+            logger.info("place_to_book_blurb_removed", field="maps_to", title=c.get("title"))
+            entry["maps_to"] = None
+        grounded.append(entry)
     return grounded
 
 
@@ -625,7 +689,7 @@ class PlaceToBookResolver:
         not-found envelope with ``cached=False`` and runs nothing (ADR #56).
         """
         normalized = normalize_place(place)
-        if not normalized:
+        if not normalized or not place_for_prompt(place):
             return self._not_found(place, normalized)
 
         key = cache_key(place, self.variant, self.transport)
@@ -650,7 +714,7 @@ class PlaceToBookResolver:
 
         raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
         evidence = self._evidence(researcher_text, lookup, place)
-        cleaned = self._clean(raw_candidates, evidence)
+        cleaned = self._clean(raw_candidates, evidence, place)
 
         if raw_candidates is not None and not queries and not evidence.strip() and self.variant != "wikidata":
             # No researcher searched, so neither the books nor an empty answer says
@@ -658,7 +722,7 @@ class PlaceToBookResolver:
             logger.warning("place_to_book_no_search", place=normalized, attempt=1)
             raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
             evidence = self._evidence(researcher_text, lookup, place)
-            cleaned = self._clean(raw_candidates, evidence)
+            cleaned = self._clean(raw_candidates, evidence, place)
 
         # Under ``wikidata`` an empty answer is never a decided "no books":
         # either no record came back, or the formatter returned only titles no
@@ -680,7 +744,7 @@ class PlaceToBookResolver:
             )
             raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
             evidence = self._evidence(researcher_text, lookup, place)
-            cleaned = self._clean(raw_candidates, evidence)
+            cleaned = self._clean(raw_candidates, evidence, place)
             if not cleaned and (raw_candidates is None or not evidence.strip()):
                 logger.warning("place_to_book_couldnt_check", place=normalized)
                 return self._not_found(place, normalized)
@@ -706,7 +770,7 @@ class PlaceToBookResolver:
                 found=True,
                 message=None,
                 candidates=[PlaceBookCandidateWithReceipts(**c) for c in cleaned],
-                **keep_guide_for(guide, cleaned),
+                **keep_guide_for(guide, cleaned, place),
             )
         else:
             result = self._not_found(place, normalized)
@@ -734,7 +798,7 @@ class PlaceToBookResolver:
         except Exception as exc:  # noqa: BLE001 - keep the answer we have
             logger.warning("place_to_book_top_up_failed", error=str(exc))
             return books, guide
-        found = self._clean(raw, self._evidence(researcher_text, lookup, place))
+        found = self._clean(raw, self._evidence(researcher_text, lookup, place), place)
         merged = drop_repeated_titles([*books, *found])
         logger.info("place_to_book_topped_up", before=len(books), after=len(merged))
         return merged, {
@@ -753,7 +817,7 @@ class PlaceToBookResolver:
             return researcher_text
         return "\n\n".join(t for t in (researcher_text, records_grounding_text(lookup)) if t)
 
-    def _clean(self, raw_candidates: Optional[List[dict]], evidence: str) -> List[dict]:
+    def _clean(self, raw_candidates: Optional[List[dict]], evidence: str, place: str) -> List[dict]:
         # The grounding filter fails open on empty evidence. Under ``wikidata``
         # there is no researcher, so empty evidence means no record supports any
         # title: drop them all, and ``resolve`` answers "couldn't check" (ai#327).
@@ -766,6 +830,9 @@ class PlaceToBookResolver:
                 )
             return []
         grounded = filter_grounded_candidates(raw_candidates, evidence)
+        # Only for ``search``: a book that only a Wikidata record names has no research text to check against.
+        if self.variant == "search":
+            grounded = ground_blurbs(grounded, evidence, place)
         return drop_repeated_titles(enforce_label_invariants(drop_unnamed_authors(grounded)))
 
     async def _read_cache(self, key: str, normalized: str) -> Optional[PlaceToBookResult]:

@@ -110,7 +110,7 @@ class TestGraphShapes:
 class TestRecordsBlock:
     def test_found_lists_titles_and_authors_as_json(self):
         block = records_block(FOUND, "Dublin")
-        assert block.startswith("WIKIDATA RECORDS for Dublin.")
+        assert block.startswith("WIKIDATA RECORDS for DESTINATION.")
         data = json.loads(block[block.index("["):])
         assert data[0] == {"title": "Ulysses", "authors": ["James Joyce"]}
         assert "work_qid" not in block, "QIDs stay in code; the model never sees one to copy"
@@ -169,7 +169,7 @@ class TestEvidenceNode:
 
     async def test_lookup_only_input(self):
         out = await self._run(FOUND.model_dump())
-        assert out.startswith("WIKIDATA RECORDS for Dublin.")
+        assert out.startswith("WIKIDATA RECORDS for DESTINATION.")
 
     async def test_wikidata_down_passes_the_research_through_unchanged(self):
         out = await self._run(
@@ -179,7 +179,7 @@ class TestEvidenceNode:
 
     async def test_never_an_empty_turn(self):
         out = await self._run({"status": "unavailable"})
-        assert out == "No research and no Wikidata records were found for Dublin."
+        assert out == "No research and no Wikidata records were found for DESTINATION."
 
 
 # --- Receipts ------------------------------------------------------------------------
@@ -351,7 +351,7 @@ class TestRealGraph:
     async def test_both_merges_search_and_wikidata_with_receipts(self, monkeypatch):
         result, seen, resolver = await self._resolve(monkeypatch, "both", FOUND)
         formatter_input = seen[-1]
-        assert "Grounded research" in formatter_input and "WIKIDATA RECORDS for Dublin." in formatter_input
+        assert "Grounded research" in formatter_input and "WIKIDATA RECORDS for DESTINATION." in formatter_input
         by_title = {c.title: c for c in result.candidates}
         assert "Invented Book" not in by_title, "a title from neither source is still dropped"
         assert by_title["Ulysses"].sources == ["search", "wikidata"]
@@ -554,6 +554,6 @@ class TestWikidataWithoutRecords:
         )
         result = await resolver.resolve("Dublin")
 
-        assert "WIKIDATA RECORDS for Dublin." in seen[0], "the formatter still reads the note"
+        assert "WIKIDATA RECORDS for DESTINATION." in seen[0], "the formatter still reads the note"
         assert result.found is False and result.candidates == []
         assert cache.writes == [], "an answer no record supports is couldn't check, never cached"

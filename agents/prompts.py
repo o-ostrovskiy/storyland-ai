@@ -124,7 +124,14 @@ from pathlib import Path
 # replace that agent (screen overlay). The landmark research key moves, so each
 # book's landmark research runs once more; the discovery and compose caches
 # refill once, and the place2book key moves to place2book:v2:v16:….
-CURRENT_PROMPT_VERSION = "v16"
+# v17 (2026-12-21, storyland-ai-private#8): v16 + place_to_book only. The place a
+# reader typed used to be pasted into the instructions some 40 times, so text
+# after a place name read as part of the rules. It now appears once per agent,
+# inside a <destination> block declared as data, and the rest of the text says
+# DESTINATION; the user message and the search phrases carry no reader text at
+# all. The place2book key moves to place2book:v3:v17:…, which this change needs;
+# the discovery and compose caches refill once, which it does not.
+CURRENT_PROMPT_VERSION = "v17"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}
