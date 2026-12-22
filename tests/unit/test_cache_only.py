@@ -272,7 +272,7 @@ class Places(PlaceToBookResolver):
         super().__init__(model=object(), **kwargs)
         self.runs, self.books = 0, books
 
-    async def _run_pipeline(self, place):
+    async def _run_pipeline(self, place, place_qid=None):
         self.runs += 1
         if isinstance(self.books, Exception):
             raise self.books

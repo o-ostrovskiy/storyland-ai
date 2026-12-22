@@ -453,7 +453,7 @@ class TestPersistentCache:
         cache = _SpyCache()
         resolver = _make_resolver(monkeypatch, "x", [], cache=cache)
 
-        async def boom(place):
+        async def boom(place, place_qid=None):
             raise RuntimeError("model down")
 
         monkeypatch.setattr(resolver, "_run_pipeline", boom)
@@ -1123,7 +1123,7 @@ class TestNoBookSearchGuard:
         calls = []
         real = resolver._run_pipeline
 
-        async def first_empty(place):
+        async def first_empty(place, place_qid=None):
             candidates, guide, text, queries, lookup = await real(place)
             calls.append(queries)
             return ([], guide, text, queries, lookup) if len(calls) == 1 else (candidates, guide, text, queries, lookup)
@@ -1167,7 +1167,7 @@ class TestNoBookSearchGuard:
         real = resolver._run_pipeline
         calls = []
 
-        async def second_malformed(place):
+        async def second_malformed(place, place_qid=None):
             candidates, guide, text, queries, lookup = await real(place)
             calls.append(1)
             return (candidates, guide, text, queries, lookup) if len(calls) == 1 else (None, guide, text, queries, lookup)
@@ -1248,7 +1248,7 @@ class TestRunCountersAddUp:
         real = resolver._run_pipeline
         calls = []
 
-        async def first_empty(place):
+        async def first_empty(place, place_qid=None):
             candidates, guide, text, queries, lookup = await real(place)
             calls.append(1)
             return ([], guide, text, queries, lookup) if len(calls) == 1 else (candidates, guide, text, queries, lookup)
@@ -1385,7 +1385,7 @@ class TestTopUp:
         )
         real = resolver._run_pipeline
 
-        async def run(place):
+        async def run(place, place_qid=None):
             first = await real(place)
             return first if len(runs) == 1 else second(first)
 

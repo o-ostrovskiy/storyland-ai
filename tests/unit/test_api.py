@@ -1317,8 +1317,11 @@ class _FakeResolver:
         self._result = result
         self.calls: list[str] = []
 
-    async def resolve(self, place: str, cache_only: bool = False) -> PlaceToBookResult:
+    async def resolve(
+        self, place: str, cache_only: bool = False, place_qid: str | None = None
+    ) -> PlaceToBookResult:
         self.calls.append(place)
+        self.place_qid = place_qid
         return self._result
 
 
@@ -1420,6 +1423,25 @@ class TestPlaceToBookEndpoint:
         )
         assert response.status_code == 422
         assert fake.calls == []  # validation short-circuits before the resolver
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sent,used", [
+        ({"place_qid": "Q597"}, "Q597"),
+        ({}, None),  # a gateway from before ai-private#81
+        ({"place_qid": None}, None),
+        ({"place_qid": "Q597;Q1"}, None),
+        ({"place_qid": 597}, None),
+    ])
+    async def test_the_gateways_place_id_is_optional_and_never_refuses(
+        self, test_client, reset_p2b_singleton, sent, used
+    ):
+        import api.dependencies as deps
+
+        fake = _FakeResolver(PlaceToBookResult(place="Lisbon", query="lisbon", found=False))
+        deps._place_to_book_resolver = fake
+        response = await test_client.post("/api/v1/place-to-book", json={"place": "Lisbon", **sent})
+        assert response.status_code == 200
+        assert fake.place_qid == used
 
     @pytest.mark.asyncio
     async def test_missing_place_rejected(self, test_client, reset_p2b_singleton):

@@ -145,6 +145,9 @@ from pathlib import Path
 # its medal because of his descriptions; no source says why. The researchers
 # carry the rule too: recorded answers show that the reason starts with them.
 # The place2book key moves to place2book:v3:v18:…, which this change needs.
+# Same version, storyland-team-os#78: two new agents, place_to_story_researcher
+# and place_to_story_formatter, find films and series for a place. They run in a
+# workflow of their own (core/place_stories.py), so no place_to_book text changed.
 CURRENT_PROMPT_VERSION = "v18"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
@@ -175,6 +178,9 @@ class AgentPrompts:
     # From v14: template with {place} and {searches}; "" in older versions, which
     # run the general researcher alone.
     place_to_book_story_researcher: str = ""
+    # From v18: films and series for a place; "" in older versions, which find none.
+    place_to_story_researcher: str = ""  # template with {place} and {searches}
+    place_to_story_formatter: str = ""  # template with {place}
 
     @property
     def version(self) -> str:
@@ -380,6 +386,7 @@ _EXPLANATION_AGENTS = (
     "expansion_formatter",
     "book_recommendation_formatter",
     "place_to_book_formatter",
+    "place_to_story_formatter",
 )
 
 

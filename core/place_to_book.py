@@ -68,7 +68,7 @@ from .disk_cache import DiskTTLCache
 from .extraction import grounding_token_set, is_title_grounded
 from .run_harness import RunCapture, collect_token_usage, pump_events
 from .session_state import SessionStateAccessor
-from .wikidata import HttpWikidataSource, WikidataLookup, WikidataSource
+from .wikidata import HttpWikidataSource, WikidataLookup, WikidataSource, is_qid
 
 logger = get_logger("storyland.core.place_to_book")
 
@@ -137,7 +137,9 @@ def normalize_place(place: object) -> str:
     return text
 
 
-def cache_key(place: str, variant: str = "search", transport: str = "http") -> str:
+def cache_key(
+    place: str, variant: str = "search", transport: str = "http", place_qid: Optional[str] = None
+) -> str:
     """Return the versioned cache key for a (raw) place string.
 
     The ``search`` key is the production key and has no variant part, so
@@ -146,7 +148,8 @@ def cache_key(place: str, variant: str = "search", transport: str = "http") -> s
     production reads. A Wikidata variant run through the MCP server gets the
     run label as its segment (``both-mcp``), so an MCP run never serves the
     HTTP run's cached answers (ai#329 round 1). ``search`` asks no Wikidata,
-    so it has no transport.
+    so it has no transport. For the same reason ``place_qid`` counts only for a
+    Wikidata variant: there it decides which same-named place was looked up.
     """
     if variant == "search":
         variant_part = ""
@@ -154,6 +157,8 @@ def cache_key(place: str, variant: str = "search", transport: str = "http") -> s
         variant_part = f"{variant}:"
     else:
         variant_part = f"{variant}-{transport}:"
+    if variant != "search" and is_qid(place_qid):
+        variant_part += f"{place_qid}:"
     return f"{_CACHE_KEY_PREFIX}{CURRENT_PROMPT_VERSION}:{variant_part}{normalize_place(place)}"
 
 
@@ -705,18 +710,24 @@ class PlaceToBookResolver:
             session_service=self._session_service,
         )
 
-    async def resolve(self, place: str, cache_only: bool = False) -> PlaceToBookResult:
+    async def resolve(
+        self, place: str, cache_only: bool = False, place_qid: Optional[str] = None
+    ) -> PlaceToBookResult:
         """Resolve ``place`` to a PlaceToBookResult (cached).
 
         ``cached`` on the result says whether it came from the cache. With
         ``cache_only`` a miss (an unreadable entry included) returns the
         not-found envelope with ``cached=False`` and runs nothing (ADR #56).
+
+        ``place_qid`` is the place's Wikidata id when the caller already has it: a
+        Wikidata variant then skips its own name search. ``search`` asks Wikidata
+        nothing, so there the id changes neither the run nor the cache key.
         """
         normalized = normalize_place(place)
         if not normalized or not place_for_prompt(place):
             return self._not_found(place, normalized)
 
-        key = cache_key(place, self.variant, self.transport)
+        key = cache_key(place, self.variant, self.transport, place_qid)
         # Token usage and search counts add up over every pipeline run this
         # call makes (the no-book-search retry runs it twice), so the eval's
         # cost matches its latency, which spans the whole call (ai#327).
@@ -736,7 +747,7 @@ class PlaceToBookResolver:
             logger.info("place_to_book_not_cached", place=normalized)
             return self._not_found(place, normalized)
 
-        raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
+        raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
         evidence = self._evidence(researcher_text, lookup, place)
         cleaned = self._clean(raw_candidates, evidence)
 
@@ -744,7 +755,7 @@ class PlaceToBookResolver:
             # No researcher searched, so neither the books nor an empty answer says
             # anything about the place: run once more for real evidence.
             logger.warning("place_to_book_no_search", place=normalized, attempt=1)
-            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
+            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
             evidence = self._evidence(researcher_text, lookup, place)
             cleaned = self._clean(raw_candidates, evidence)
 
@@ -758,6 +769,7 @@ class PlaceToBookResolver:
             logger.warning("place_to_book_couldnt_check", place=normalized)
             return self._not_found(place, normalized)
 
+        invented = False
         # The book-search retry is about the researcher; with no researcher
         # (variant "wikidata") there is nothing to retry.
         if not cleaned and self.variant != "wikidata" and not searched_for_books(queries):
@@ -766,7 +778,7 @@ class PlaceToBookResolver:
             logger.warning(
                 "place_to_book_no_book_search", place=normalized, queries=queries, attempt=1
             )
-            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place)
+            raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
             evidence = self._evidence(researcher_text, lookup, place)
             cleaned = self._clean(raw_candidates, evidence)
             if not cleaned and (raw_candidates is None or not evidence.strip()):
@@ -780,6 +792,7 @@ class PlaceToBookResolver:
                 logger.warning(
                     "place_to_book_no_book_search", place=normalized, queries=queries, attempt=2
                 )
+                invented = True
 
         if cleaned and len(cleaned) < TOP_UP_BELOW and self.variant == "search":
             cleaned, guide = await self._top_up(place, cleaned, guide)
@@ -798,6 +811,8 @@ class PlaceToBookResolver:
             )
         else:
             result = self._not_found(place, normalized)
+            if invented:
+                result = result.as_invented_place()
 
         ttl = PLACE_TO_BOOK_TTL_SECONDS if result.found else _NOT_FOUND_TTL_SECONDS
         await self._write_cache(key, result, ttl)
@@ -872,7 +887,7 @@ class PlaceToBookResolver:
         """Store plain data, not a pickled model, so a model change can't break
         reading it back. A failed write only costs the next caller a fresh run."""
         try:
-            await self._cache.set(key, result.model_dump(exclude={"cached"}), ttl_seconds=ttl_seconds)
+            await self._cache.set(key, result.model_dump(exclude={"cached", "stories"}), ttl_seconds=ttl_seconds)
         except Exception as exc:  # noqa: BLE001 - the reader still gets this answer
             logger.warning("place_to_book_cache_write_failed", place=result.query, error=str(exc))
 
@@ -886,7 +901,7 @@ class PlaceToBookResolver:
         )
 
     async def _run_pipeline(
-        self, place: str
+        self, place: str, place_qid: Optional[str] = None
     ) -> Tuple[Optional[List[dict]], dict, str, List[str], Optional[WikidataLookup]]:
         """Run the pipeline once; return (candidate dicts, the formatter's
         guide (pick, moments, kind lines), researcher text, researcher search queries, Wikidata lookup). Candidates are None when
@@ -905,6 +920,7 @@ class PlaceToBookResolver:
             place=place,
             variant=self.variant,
             wikidata_source=self._wikidata_source,
+            place_qid=place_qid,
         )
         langfuse_plugin = self._create_langfuse_plugin()
         runner = self._build_runner(workflow, langfuse_plugin)

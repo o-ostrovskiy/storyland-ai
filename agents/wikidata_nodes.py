@@ -120,13 +120,16 @@ def create_research_node(place: str) -> FunctionNode:
     return FunctionNode(func=place_to_book_research, name=RESEARCH_NODE)
 
 
-def create_wikidata_lookup_node(source: "WikidataSource", place: str) -> FunctionNode:
-    """The node that asks Wikidata which written works are set in ``place``."""
+def create_wikidata_lookup_node(
+    source: "WikidataSource", place: str, place_qid: Optional[str] = None
+) -> FunctionNode:
+    """The node that asks Wikidata which written works are set in ``place``.
+    ``place_qid``, when the gateway sent it, replaces the search by name."""
 
     async def wikidata_lookup(ctx) -> dict:
         from core.wikidata import lookup_works_set_in
 
-        lookup = await lookup_works_set_in(source, place)
+        lookup = await lookup_works_set_in(source, place, place_qid=place_qid)
         dumped = lookup.model_dump()
         ctx.state[WIKIDATA_LOOKUP_KEY] = dumped
         return dumped

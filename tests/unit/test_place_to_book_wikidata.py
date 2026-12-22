@@ -557,3 +557,62 @@ class TestWikidataWithoutRecords:
         assert "WIKIDATA RECORDS for DESTINATION." in seen[0], "the formatter still reads the note"
         assert result.found is False and result.candidates == []
         assert cache.writes == [], "an answer no record supports is couldn't check, never cached"
+
+
+# --- The gateway's place id (Part 4) -------------------------------------------------
+
+
+class _Places:
+    """A Wikidata that knows works by place id and counts the searches by name."""
+
+    def __init__(self):
+        self.searches, self.queries = [], []
+
+    async def search_items(self, name, limit):
+        self.searches.append(name)
+        return []
+
+    async def sparql(self, query):
+        self.queries.append(query)
+        uri = wikidata._ENTITY_PREFIX
+        if "P840" in query:
+            return [{"work": {"value": f"{uri}Q6511"}, "loc": {"value": f"{uri}Q1761"}}]
+        return [{
+            "work": {"value": f"{uri}Q6511"}, "workLabel": {"value": "Ulysses"},
+            "authorLabel": {"value": "James Joyce"},
+        }]
+
+
+class TestPlaceIdFromTheGateway:
+    async def _resolve(self, monkeypatch, variant, place_qid, cache=None):
+        from google.adk.sessions import InMemorySessionService
+
+        source, seen = _Places(), []
+        model = _scripted_model(monkeypatch, TestRealGraph.RESEARCH, [_cand("Ulysses", "James Joyce")], seen)
+        resolver = PlaceToBookResolver(
+            model, session_service=InMemorySessionService(), variant=variant, wikidata_source=source, cache=cache
+        )
+        return await resolver.resolve("Dublin", place_qid=place_qid), source
+
+    @pytest.mark.parametrize("variant", ["wikidata", "both"])
+    async def test_the_id_is_used_and_the_name_is_not_searched(self, monkeypatch, variant):
+        result, source = await self._resolve(monkeypatch, variant, "Q1761")
+        assert source.searches == []
+        assert "wd:Q1761" in source.queries[0]
+        assert result.candidates[0].work_qid == "Q6511"
+
+    @pytest.mark.parametrize("place_qid", [None, "Q1761 } ; DROP", ""])
+    async def test_without_a_usable_id_the_name_is_searched_as_before(self, monkeypatch, place_qid):
+        _, source = await self._resolve(monkeypatch, "both", place_qid)
+        assert source.searches == ["Dublin"]
+
+    async def test_production_search_asks_wikidata_nothing_with_an_id_too(self, monkeypatch):
+        result, source = await self._resolve(monkeypatch, "search", "Q1761")
+        assert (source.searches, source.queries) == ([], [])
+        assert result.candidates[0].sources is None
+
+    def test_the_id_keys_only_the_answers_it_can_change(self):
+        assert cache_key("Dublin", place_qid="Q1761") == cache_key("Dublin")
+        ireland, ohio = (cache_key("Dublin", "both", place_qid=q) for q in ("Q1761", "Q351521"))
+        assert len({ireland, ohio, cache_key("Dublin", "both")}) == 3
+        assert cache_key("Dublin", "both", place_qid="nonsense") == cache_key("Dublin", "both")

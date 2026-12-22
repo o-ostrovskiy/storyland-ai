@@ -38,6 +38,7 @@ from .discovery_agents import (
 )
 from .book_recommendation_agent import create_book_recommendation_agents
 from .place_to_book_agent import create_place_to_book_agents, create_story_researchers
+from .place_to_story_agent import create_place_to_story_agents
 from .wikidata_nodes import (
     create_research_node,
     create_wikidata_evidence_node,
@@ -417,6 +418,7 @@ def create_place_to_book_workflow(
     *,
     variant: str = "search",
     wikidata_source=None,
+    place_qid: str | None = None,
 ):
     """
     Create the place→book reverse-routing workflow (AI candidate layer).
@@ -462,6 +464,8 @@ def create_place_to_book_workflow(
         variant: ``search`` · ``wikidata`` · ``both``.
         wikidata_source: The ``WikidataSource`` to ask; required unless
             ``variant`` is ``search``.
+        place_qid: The place's Wikidata id when the caller has it; the lookup
+            then skips its name search. Unused by ``search``.
 
     Returns:
         Workflow graph for the place→book flow.
@@ -479,7 +483,7 @@ def create_place_to_book_workflow(
     )
 
     if variant == "wikidata":
-        lookup = create_wikidata_lookup_node(wikidata_source, place)
+        lookup = create_wikidata_lookup_node(wikidata_source, place, place_qid)
         edges = [(START, lookup, create_wikidata_evidence_node(place), formatter)]
     else:
         branches = [
@@ -487,7 +491,7 @@ def create_place_to_book_workflow(
             *create_story_researchers(model, google_search_tool, place=place, prompts=prompts),
         ]
         if variant == "both":
-            branches.append(create_wikidata_lookup_node(wikidata_source, place))
+            branches.append(create_wikidata_lookup_node(wikidata_source, place, place_qid))
             evidence = create_wikidata_evidence_node(place)
         else:
             evidence = create_research_node(place)
@@ -502,3 +506,20 @@ def create_place_to_book_workflow(
             ]
 
     return Workflow(name="place_to_book_workflow", edges=edges)
+
+
+def create_place_to_story_workflow(
+    model, google_search_tool, place: str, prompts: AgentPrompts | None = None
+) -> Workflow | None:
+    """Films and series for a place (storyland-team-os#78)::
+
+        START → place_to_story_researcher [google_search]
+              → place_to_story_formatter  [output_schema=PlaceStories]
+              → state["last_place_to_story"]
+
+    A graph of its own beside ``place_to_book``, so no book agent sees a film and
+    a failed film search cannot cost the reader the books. None for a prompt
+    version older than v18.
+    """
+    agents = create_place_to_story_agents(model, google_search_tool, place=place, prompts=prompts)
+    return Workflow(name="place_to_story_workflow", edges=[(START, *agents)]) if agents else None
