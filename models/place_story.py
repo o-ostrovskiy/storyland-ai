@@ -1,46 +1,60 @@
 """Films and series for a place (storyland-team-os#78).
 
-"Set here" and "filmed here" are two different claims. Every title carries exactly
-one: ``set_here`` when the story takes place there, ``filmed_here`` when scenes were
-shot there and the story takes place elsewhere (or nothing confirms that it
-takes place there). Whether the title exists is checked by the gateway against TMDB, the way
-it checks books against Google Books.
+"Set here" and "filmed here" are two different claims, and both can be true of one title.
+``screen_claims`` lists the ones that the research proves, each by its own line: ``set_here``
+when the story takes place there, ``filmed_here`` when scenes were shot there. One is never
+read out of the other. ``screen_claim`` is the first of them, for a reader of one claim.
+Whether the title exists is checked by the gateway against TMDB, the way it checks books against
+Google Books.
 """
 
 from __future__ import annotations
 
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 StoryKind = Literal["film", "series"]
-ScreenClaim = Literal["filmed_here", "set_here"]
+ScreenClaim = Literal["set_here", "filmed_here"]
+# The order a reader sees them in.
+SCREEN_CLAIMS: tuple[ScreenClaim, ...] = ("set_here", "filmed_here")
 
 
-class PlaceStoryCandidate(BaseModel):
-    """One film or series for a place."""
-
+class _Story(BaseModel):
     kind: StoryKind = Field(description="'film' or 'series'")
     title: str = Field(description="Exact title in English")
     creator: str = Field(default="", description="Director of a film, creator of a series; '' when unknown")
     year: Optional[int] = Field(default=None, description="Year of first release; null when unknown")
-    screen_claim: ScreenClaim = Field(
-        description=(
-            "'set_here' = the story takes place in the place | "
-            "'filmed_here' = scenes were shot there, and that is all the research confirms"
-        )
-    )
     why_it_fits: str = Field(default="", description="One sentence on what the story is about")
     maps_to: Optional[str] = Field(
-        default=None, description="Real location inside the place that the claim names; null when it names none"
+        default=None,
+        description="Real location inside the place that the first claim's line names; null when it names none",
     )
 
 
-class PlaceStoryDraft(PlaceStoryCandidate):
-    """What the formatter returns: a candidate plus the line that states its claim.
-    ``core.place_stories`` checks the line; it never leaves the service."""
+class PlaceStoryDraft(_Story):
+    """What the formatter returns. The model names no claim and copies no sentence: it points
+    at numbered lines of the research, and ``core.place_stories`` reads the claims out of them."""
 
-    claim_evidence: str = Field(description="The researcher's SET or FILMED line for this title, word for word")
+    set_line: Optional[int] = Field(default=None, description="Number of the title's SET line; null without one")
+    filmed_line: Optional[int] = Field(default=None, description="Number of the title's FILMED line; null without one")
+
+
+class PlaceStoryCandidate(_Story):
+    """One film or series for a place, with every claim that the research proves."""
+
+    screen_claims: List[ScreenClaim] = Field(
+        min_length=1,
+        description=(
+            "'set_here' = the story takes place in the place | 'filmed_here' = scenes were shot "
+            "there. Both when each has its own proof; 'set_here' comes first"
+        ),
+    )
+
+    @computed_field(description="The first of screen_claims, for a reader of one claim")  # type: ignore[prop-decorator]
+    @property
+    def screen_claim(self) -> ScreenClaim:
+        return self.screen_claims[0]
 
 
 class PlaceStories(BaseModel):

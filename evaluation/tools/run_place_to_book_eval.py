@@ -83,14 +83,16 @@ def score_case(
     expect: str,
     min_literal: Optional[int],
     expected_examples: Optional[List[str]] = None,
-    screen_claims: Optional[Dict[str, str]] = None,
+    screen_claims: Optional[Dict[str, List[str]]] = None,
     min_screen: int = 0,
 ) -> Dict[str, Any]:
     """Score one resolved place against its grounding expectation.
 
-    ``screen_claims`` (storyland-team-os#78) names films and series whose claim about
-    this place is known: ``{"Game of Thrones": "filmed_here"}``. At least
-    ``min_screen`` of them must come back, and any that does must carry that claim.
+    ``screen_claims`` (storyland-team-os#78) names films and series whose true claims
+    about this place are known: ``{"Game of Thrones": ["filmed_here"]}``. At least
+    ``min_screen`` of them must come back. One that comes back with a claim outside its
+    list fails the case. A true claim it does not carry is only counted: the research may
+    not have stated it.
 
     Returns a dict with the boolean verdict plus the numeric signals logged to
     Langfuse. ``literal`` candidates that survive ``enforce_label_invariants``
@@ -147,12 +149,13 @@ def score_case(
     passed = passed and n_duplicate_titles == 0 and n_author_mismatches == 0
 
     stories = [
-        {"kind": s.kind, "title": s.title, "year": s.year, "screen_claim": s.screen_claim, "maps_to": s.maps_to}
+        {"kind": s.kind, "title": s.title, "year": s.year, "screen_claims": list(s.screen_claims), "maps_to": s.maps_to}
         for s in getattr(result, "stories", None) or []
     ]
-    known_claims = {_norm_title(title): claim for title, claim in (screen_claims or {}).items()}
+    known_claims = {_norm_title(title): set(claims) for title, claims in (screen_claims or {}).items()}
     named = [s for s in stories if _norm_title(s["title"]) in known_claims]
-    n_screen_claims_wrong = sum(1 for s in named if s["screen_claim"] != known_claims[_norm_title(s["title"])])
+    n_screen_claims_wrong = sum(len(set(s["screen_claims"]) - known_claims[_norm_title(s["title"])]) for s in named)
+    n_screen_claims_missing = sum(len(known_claims[_norm_title(s["title"])] - set(s["screen_claims"])) for s in named)
     if expect == "found":
         passed = passed and len(named) >= min_screen and n_screen_claims_wrong == 0
     else:
@@ -172,6 +175,7 @@ def score_case(
         # False = the film search could not be completed, which is not "no films".
         "stories_checked": getattr(result, "stories", None) is not None,
         "n_screen_claims_wrong": n_screen_claims_wrong,
+        "n_screen_claims_missing": n_screen_claims_missing,
         "pass": bool(passed),
         "candidates": candidates,
     }
@@ -254,6 +258,21 @@ def variant_stats(case_results: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+# Grounded Google searches beyond the free monthly quota: $14 per 1,000 queries.
+SEARCH_QUERY_USD = 0.014
+
+
+def spent_usd(case_results: List[Dict[str, Any]]) -> float:
+    """The most the run can have cost so far: books and films, tokens and every search
+    query at full price. The invoice is lower while searches are inside the free quota."""
+    total = 0.0
+    for c in case_results:
+        for usage in (c.get("token_usage"), c.get("stories_token_usage")):
+            total += float((usage or {}).get("cost_usd") or 0.0)
+        total += SEARCH_QUERY_USD * (int(c.get("search_queries") or 0) + int(c.get("stories_search_queries") or 0))
+    return round(total, 4)
+
+
 def format_variant_cost(stats: Dict[str, Any]) -> str:
     """The variant table's cost cell: dollars only when every run was priced."""
     if stats.get("cost_complete") is False:
@@ -277,13 +296,13 @@ def run_label(variant: str, transport: str) -> str:
 
 async def run(
     max_cases: Optional[int], register: bool, output_dir: str, variant: str = "search",
-    transport: str = "http",
+    transport: str = "http", max_usd: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Run the eval. A Wikidata source the run opens is closed however the run
     ends, so a failed run never leaks the MCP session (ai#329 round 1)."""
     opened: List[Any] = []
     try:
-        return await _run(max_cases, register, output_dir, variant, transport, opened)
+        return await _run(max_cases, register, output_dir, variant, transport, opened, max_usd)
     finally:
         for source in opened:
             await source.aclose()
@@ -291,7 +310,7 @@ async def run(
 
 async def _run(
     max_cases: Optional[int], register: bool, output_dir: str, variant: str,
-    transport: str, opened: List[Any],
+    transport: str, opened: List[Any], max_usd: Optional[float] = None,
 ) -> Dict[str, Any]:
     config = load_config()
     configure_logging(level=config.log_level, enable_adk_debug=config.enable_adk_debug)
@@ -344,6 +363,7 @@ async def _run(
         "transport": transport if variant != "search" else None,
     }
     case_results: List[Dict[str, Any]] = []
+    partial = Path(output_dir) / f"{run_name}.partial.json"
 
     logger.info("starting_place_to_book_eval", dataset=DATASET_NAME, cases=len(items), run_name=run_name)
 
@@ -360,6 +380,12 @@ async def _run(
         if not place:
             logger.warning("place_to_book_item_missing_place", item_id=item.id)
             case_results.append({"item_id": item.id, "status": "skipped", "reason": "no place in input"})
+            continue
+        spent = spent_usd(case_results)
+        if max_usd is not None and spent >= max_usd:
+            # The next cases are left out, so the release gate blocks the run.
+            logger.warning("place_to_book_eval_ceiling_reached", spent_usd=spent, max_usd=max_usd)
+            case_results.append({"item_id": item.id, "status": "skipped", "reason": f"${max_usd} ceiling reached"})
             continue
 
         with langfuse.start_as_current_observation(
@@ -415,7 +441,13 @@ async def _run(
                     "wikidata_works": run_info.get("wikidata_works", 0),
                     "token_usage": run_info.get("token_usage"),
                     "stories_token_usage": run_info.get("stories_token_usage"),
+                    "stories_search_queries": run_info.get("stories_search_queries", 0),
+                    # The research and the formatter's drafts: what the claim check read.
+                    "stories_trace": run_info.get("stories_trace"),
                 })
+                # A run that breaks halfway keeps the cases it has paid for.
+                partial.parent.mkdir(parents=True, exist_ok=True)
+                partial.write_text(json.dumps(case_results, indent=2, ensure_ascii=False))
                 logger.info(
                     "place_to_book_case_evaluated", item_id=item.id, place=place,
                     passed=scored["pass"], found=scored["found"],
@@ -452,12 +484,14 @@ async def _run(
         "failed": len(evaluated) - passed,
         "metrics": aggregate_metrics(evaluated),
         "variant_stats": variant_stats(case_results),
+        "spent_usd_at_most": spent_usd(case_results),
         "case_results": case_results,
     }
 
     out_path = Path(output_dir) / f"place_to_book_{label}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
+    partial.unlink(missing_ok=True)
 
     print("\n" + "=" * 60)
     print(f"place→book grounding eval — {DATASET_NAME}")
@@ -475,6 +509,7 @@ async def _run(
     print(f"Metrics: {json.dumps(summary['metrics'])}")
     print(f"Variant {label}: {json.dumps(summary['variant_stats'])}")
     print(f"Variant {label} cost: {format_variant_cost(summary['variant_stats'])}")
+    print(f"Spent at most: ${summary['spent_usd_at_most']} (every search at full price)")
     print(f"Results saved to {out_path}")
     summary["_results_path"] = str(out_path)
     return summary
@@ -505,6 +540,10 @@ def main():
         "--transport", choices=TRANSPORTS, default="http",
         help="How a wikidata/both run reaches Wikidata: http (query.wikidata.org) · mcp (the Wikidata MCP server)",
     )
+    parser.add_argument(
+        "--max-usd", type=float, default=None,
+        help="Start no further case once the run may have cost this much (searches at full price)",
+    )
     add_trace_args(parser)
     add_gate_args(parser, MIN_PASS_RATE)
     args = parser.parse_args()
@@ -512,6 +551,7 @@ def main():
     summary = asyncio.run(run(
         max_cases=args.max_cases, register=not args.no_register,
         output_dir=args.output_dir, variant=args.variant, transport=args.transport,
+        max_usd=args.max_usd,
     ))
     path = summary.pop("_results_path", None)
     sys.exit(exit_with_verdict(summary, args.min_pass_rate, HARD_METRICS, results_path=path))

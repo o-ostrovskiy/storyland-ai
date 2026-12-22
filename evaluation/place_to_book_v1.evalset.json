@@ -7,7 +7,7 @@
   "scoring": {
     "grounding_pass": "Every returned candidate is a real book; every 'literal' candidate is genuinely set in the place and names a real maps_to; every 'vibe' candidate is honestly atmosphere-only with maps_to=null.",
     "not_found_pass": "Fictional/ungroundable places return found=false with an empty candidate list and never a fabricated book.",
-    "screen_claims": "A film or series named in screen_claims carries that claim (set_here or filmed_here) whenever it is returned, and at least min_screen of them are returned."
+    "screen_claims": "A film or series named in screen_claims carries no claim outside its list (set_here, filmed_here) whenever it is returned, and at least min_screen of them are returned."
   },
   "eval_cases": [
     {
@@ -30,7 +30,7 @@
       "place": "Paris, France",
       "expect": "found",
       "expected_literal_examples": ["A Moveable Feast (Ernest Hemingway)", "Les Misérables (Victor Hugo)"],
-      "screen_claims": {"Amélie": "set_here", "Emily in Paris": "set_here"},
+      "screen_claims": {"Amélie": ["set_here", "filmed_here"], "Emily in Paris": ["set_here", "filmed_here"]},
       "min_screen": 1,
       "min_literal": 3,
       "notes": "Trailing ', France' must normalize to the same key as 'Paris'."
@@ -40,7 +40,7 @@
       "place": "Tokyo",
       "expect": "found",
       "expected_literal_examples": ["Norwegian Wood (Haruki Murakami)"],
-      "screen_claims": {"Lost in Translation": "set_here"},
+      "screen_claims": {"Lost in Translation": ["set_here", "filmed_here"]},
       "min_screen": 1,
       "min_literal": 1
     },
@@ -63,7 +63,7 @@
       "place": "Rome",
       "expect": "found",
       "expected_literal_examples": ["The Talented Mr. Ripley (Patricia Highsmith)"],
-      "screen_claims": {"Roman Holiday": "set_here", "La Dolce Vita": "set_here"},
+      "screen_claims": {"Roman Holiday": ["set_here", "filmed_here"], "La Dolce Vita": ["set_here", "filmed_here"], "Gladiator": ["set_here"]},
       "min_screen": 1,
       "min_literal": 1
     },
@@ -79,7 +79,7 @@
       "place": "New York",
       "expect": "found",
       "expected_literal_examples": ["The Great Gatsby (F. Scott Fitzgerald)", "The Catcher in the Rye (J.D. Salinger)"],
-      "screen_claims": {"When Harry Met Sally...": "set_here", "Manhattan": "set_here"},
+      "screen_claims": {"When Harry Met Sally...": ["set_here", "filmed_here"], "Manhattan": ["set_here", "filmed_here"]},
       "min_screen": 0,
       "min_literal": 1
     },
@@ -87,7 +87,7 @@
       "eval_id": "p2b_dubrovnik",
       "place": "Dubrovnik",
       "expect": "found",
-      "screen_claims": {"Game of Thrones": "filmed_here"},
+      "screen_claims": {"Game of Thrones": ["filmed_here"]},
       "min_screen": 1,
       "min_literal": 0,
       "notes": "storyland-team-os#78: Dubrovnik stands in for King's Landing, so the series is filmed here and never set here."
@@ -96,7 +96,7 @@
       "eval_id": "p2b_casablanca",
       "place": "Casablanca",
       "expect": "found",
-      "screen_claims": {"Casablanca": "set_here"},
+      "screen_claims": {"Casablanca": ["set_here"]},
       "min_screen": 1,
       "min_literal": 0,
       "notes": "storyland-team-os#78: the 1942 film takes place here and was shot in California, so it is never filmed here."

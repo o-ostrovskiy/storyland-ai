@@ -225,3 +225,11 @@ def extract_search_metadata(response: object) -> Optional[SearchMetadata]:
         return SearchMetadata(queries=merged, sources=sources)
     except Exception:  # pragma: no cover - defensive, shape changes only
         return None
+
+
+def cited_passages(response: object) -> list[str]:
+    """The passages of a grounded answer that Gemini ties to a page
+    (``grounding_supports[].segment.text``); [] on the tool-call channel."""
+    supports = getattr(getattr(response, "grounding_metadata", None), "grounding_supports", None) or []
+    texts = (getattr(getattr(s, "segment", None), "text", None) for s in supports)
+    return [t for t in texts if isinstance(t, str) and t]

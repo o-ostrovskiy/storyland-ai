@@ -13,6 +13,7 @@ from google.genai import types
 
 import core.place_stories as place_stories
 from agents.orchestrator import create_place_to_story_workflow
+from agents.place_to_story_agent import claim_lines, create_place_to_story_agents, number_claim_lines
 from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
 from core.cache import TTLCache
 from core.place_stories import PlaceStoryResolver, claims_about, clean_stories, story_cache_key, supports_claim
@@ -23,10 +24,13 @@ GOT = "FILMED: Game of Thrones was filmed in the Old Town, Dubrovnik."
 TRAINSPOTTING = "SET: Trainspotting is set in Leith, Edinburgh."
 
 
-def _draft(title, claim, evidence, kind="film", **fields):
+def _draft(title, claim, line=1, kind="film", **fields):
+    """What the formatter returns: the number of the research line, in the field of ``claim``."""
     return {
-        "kind": kind, "title": title, "creator": "", "year": None, "screen_claim": claim,
-        "claim_evidence": evidence, "why_it_fits": "", "maps_to": None, **fields,
+        "kind": kind, "title": title, "creator": "", "year": None,
+        "set_line": line if claim == "set_here" else None,
+        "filmed_line": line if claim == "filmed_here" else None,
+        "why_it_fits": "", "maps_to": None, **fields,
     }
 
 
@@ -133,14 +137,14 @@ def test_a_title_with_a_claim_word_is_not_a_claim():
 
 
 def test_an_unsupported_claim_drops_the_title_and_is_never_swapped():
-    drafts = [_draft("Game of Thrones", "set_here", GOT, kind="series"), _draft("Trainspotting", "filmed_here", TRAINSPOTTING)]
+    drafts = [_draft("Game of Thrones", "set_here", kind="series"), _draft("Trainspotting", "filmed_here")]
     assert clean_stories(drafts[:1], GOT, "Dubrovnik") == []
     assert clean_stories(drafts[1:], TRAINSPOTTING, "Edinburgh") == []
 
 
 def test_details_the_research_does_not_hold_are_removed_and_the_title_stays():
     research = f"Trainspotting, film, 1996, Danny Boyle. A young man tries to leave heroin and his friends.\n{TRAINSPOTTING}"
-    good = _draft("Trainspotting", "set_here", TRAINSPOTTING, year=1996, creator="Danny Boyle", maps_to="Leith",
+    good = _draft("Trainspotting", "set_here", year=1996, creator="Danny Boyle", maps_to="Leith",
                   why_it_fits="A young man tries to leave heroin behind.")
     (kept,) = clean_stories([good], research, "Edinburgh")
     assert (kept.year, kept.creator, kept.maps_to) == (1996, "Danny Boyle", "Leith")
@@ -153,11 +157,75 @@ def test_details_the_research_does_not_hold_are_removed_and_the_title_stays():
     assert kept.why_it_fits == ""
 
 
-def test_one_title_is_listed_once_and_set_here_wins():
-    both = "SET: Amélie is set in Montmartre, Paris.\nFILMED: Amélie was filmed in Montmartre, Paris."
-    filmed, set_ = both.splitlines()[::-1]
-    drafts = [_draft("Amélie", "filmed_here", filmed), _draft("Amélie", "set_here", set_), _draft("Amélie", "set_here", set_)]
-    assert [s.screen_claim for s in clean_stories(drafts, both, "Paris")] == ["set_here"]
+SET_LINE = "SET: Amélie is set in Montmartre, Paris."
+FILMED_LINE = "FILMED: Amélie was filmed in the Café des 2 Moulins, Paris."
+
+
+BOTH_LINES = f"{SET_LINE}\n{FILMED_LINE}"
+
+
+def _amelie(**fields):
+    return {**_draft("Amélie", "set_here"), "filmed_line": 2, **fields}
+
+
+def test_a_title_with_two_proofs_carries_both_claims():
+    (kept,) = clean_stories([_amelie(maps_to="Montmartre")], BOTH_LINES, "Paris")
+    assert kept.screen_claims == ["set_here", "filmed_here"] and kept.screen_claim == "set_here"
+    assert kept.maps_to == "Montmartre"
+
+
+@pytest.mark.parametrize("research,claims", [
+    (SET_LINE, ["set_here"]),
+    (f"SET: Another Film is set in Lyon.\n{FILMED_LINE}", ["filmed_here"]),
+    ("Amélie, film, 2001. A waitress in Paris.", None),
+])
+def test_one_proof_never_stands_for_the_other_claim(research, claims):
+    """The formatter points at two lines; only a line that proves its own claim counts."""
+    kept = clean_stories([_amelie(maps_to="Montmartre")], research, "Paris")
+    assert [s.screen_claims for s in kept] == ([claims] if claims else [])
+    if claims == ["filmed_here"]:
+        assert kept[0].maps_to is None, "the location was the other claim's"
+
+
+@pytest.mark.parametrize("fields,claims", [
+    ({"filmed_line": 1}, ["set_here"]), ({"set_line": 2}, ["filmed_here"]),
+    ({"set_line": 2, "filmed_line": 1}, None), ({"set_line": 0, "filmed_line": 9}, None), ({"set_line": -1}, ["filmed_here"]),
+])
+def test_a_wrong_number_proves_nothing(fields, claims):
+    kept = clean_stories([_amelie(**fields)], BOTH_LINES, "Paris")
+    assert [s.screen_claims for s in kept] == ([claims] if claims else [])
+
+
+def test_two_films_of_one_name_keep_their_own_lines():
+    """In Cold Blood: the 1967 film was shot in Holcomb, the 1996 series was not (eval of 2026-12-22)."""
+    research = ("In Cold Blood, 1967.\nSET: *In Cold Blood* is set in Holcomb, Kansas.\n"
+                "FILMED: *In Cold Blood* was filmed in Holcomb, Kansas, including the original Clutter house.\n"
+                "In Cold Blood, 1996.\n**SET:** *In Cold Blood* is set in Holcomb, Kansas.")
+    drafts = [_draft("In Cold Blood", "set_here", year=1967, filmed_line=2),
+              _draft("In Cold Blood", "set_here", 3, kind="series", year=1996)]
+    assert [s.screen_claims for s in clean_stories(drafts, research, "Holcomb, Kansas")] == [
+        ["set_here", "filmed_here"], ["set_here"]]
+
+
+def test_the_lines_are_numbered_as_the_check_counts_them():
+    research = f"Intro\n  * **{SET_LINE}\nA set of plates: old\n\n*   FILMED: x"
+    assert number_claim_lines(research).splitlines() == [
+        "Intro", f"[1] * **{SET_LINE}", "A set of plates: old", "", "[2] *   FILMED: x"]
+    assert [line.strip() for line in claim_lines(research)] == [f"* **{SET_LINE}", "*   FILMED: x"]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_a_title_listed_once_per_line_becomes_one_title_with_both_claims(flip):
+    drafts = [_amelie(filmed_line=None, maps_to="Montmartre"), _amelie(set_line=None, maps_to="Café des 2 Moulins")]
+    (kept,) = clean_stories(drafts[::-1] if flip else drafts, BOTH_LINES, "Paris")
+    assert kept.screen_claims == ["set_here", "filmed_here"] and kept.maps_to == "Montmartre"
+
+
+def test_a_sentence_may_name_a_claim_that_is_proven():
+    why = "A waitress in Montmartre, filmed in Paris."
+    research = f"A waitress in Montmartre.\n{SET_LINE}\n{FILMED_LINE}"
+    assert clean_stories([_amelie(why_it_fits=why)], research, "Paris")[0].why_it_fits == why
+    assert clean_stories([_amelie(why_it_fits=why, filmed_line=None)], research, "Paris")[0].why_it_fits == ""
 
 
 # --- the real graphs, scripted ----------------------------------------------------------
@@ -168,7 +236,7 @@ BOOK = {
     "why_it_fits": "A man walks through the city for one day.", "match_type": "literal", "maps_to": "Eccles Street",
 }
 FILM_TEXT = "Once, film, 2007, John Carney. A busker meets a Czech flower seller.\nSET: Once is set in Grafton Street, Dublin."
-FILM = _draft("Once", "set_here", "SET: Once is set in Grafton Street, Dublin.", year=2007, creator="John Carney",
+FILM = _draft("Once", "set_here", year=2007, creator="John Carney",
               why_it_fits="A busker meets a Czech flower seller.", maps_to="Grafton Street")
 
 
@@ -222,8 +290,9 @@ async def test_a_place_with_books_and_films(monkeypatch):
     result = await world.resolver().resolve("Dublin")
     assert [c.title for c in result.candidates] == ["Ulysses"]
     assert [s.model_dump() for s in result.stories] == [{
-        "kind": "film", "title": "Once", "creator": "John Carney", "year": 2007, "screen_claim": "set_here",
+        "kind": "film", "title": "Once", "creator": "John Carney", "year": 2007,
         "why_it_fits": "A busker meets a Czech flower seller.", "maps_to": "Grafton Street",
+        "screen_claims": ["set_here"], "screen_claim": "set_here",
     }]
 
 
@@ -257,11 +326,11 @@ async def test_an_invented_place_has_no_films_even_when_the_film_search_finds_so
     """Black Panther takes place in Wakanda. The book researchers said nobody can travel there."""
     line = "SET: Black Panther is set in Wakanda."
     world = World(monkeypatch, books=(), book_queries=("is Wakanda a real place",), film_text=line,
-                  films=(_draft("Black Panther", "set_here", line),))
+                  films=(_draft("Black Panther", "set_here"),))
     assert (await world.resolver().resolve("Wakanda")).stories == []
     assert (await world.resolver().resolve("Wakanda")).stories == [], "the saved answer too"
     # Films saved before the verdict go as well.
-    await world.cache.set(story_cache_key("Wakanda"), {"stories": [{k: v for k, v in FILM.items() if k != "claim_evidence"}]})
+    await world.cache.set(story_cache_key("Wakanda"), {"stories": [{"kind": "film", "title": "Black Panther", "screen_claims": ["set_here"]}]})
     await world.cache.set(cache_key("Wakanda"), None)
     assert [(await world.resolver().resolve("Wakanda")).stories for _ in range(2)] == [[], []]
 
@@ -282,10 +351,22 @@ async def test_a_film_search_that_fails_costs_no_books_and_is_not_no_films(monke
     assert (await world.cache.get(story_cache_key("Dublin"))) == {"stories": None}
 
 
-async def test_a_researcher_that_did_not_search_is_asked_once_more(monkeypatch):
+async def test_a_researcher_that_does_not_search_is_asked_again_and_told_why(monkeypatch):
     world = World(monkeypatch, film_searches=False)
+    result = await world.resolver().resolve("Dublin")
+    assert result.stories is None and result.found
+    asked = [talk for instruction, talk in world.film_calls if "real films and TV series" in instruction]
+    assert len(asked) == 2 * place_stories._SEARCH_TRIES
+    assert ["without searching" in talk for talk in asked] == [False] * 2 + [True] * (len(asked) - 2)
+
+
+async def test_the_formatter_is_handed_numbered_lines_and_cannot_run_on(monkeypatch):
+    world = World(monkeypatch)
     await world.resolver().resolve("Dublin")
-    assert len(world.film_calls) == 4  # researcher and formatter, twice
+    instruction, talk = world.film_calls[-1]
+    assert "PlaceStories result" in instruction and "[1] SET: Once is set in Grafton Street, Dublin." in talk
+    _, formatter = create_place_to_story_agents(world.model, lambda q: q, "Dublin")
+    assert formatter.generate_content_config.max_output_tokens == 4096
 
 
 async def test_slow_films_do_not_hold_the_books_and_are_there_next_time(monkeypatch):

@@ -187,7 +187,7 @@ class PlaceToBookResult(BaseModel):
     stories: Optional[List[PlaceStoryCandidate]] = Field(
         default=None,
         description=(
-            "Films and series, each 'set_here' or 'filmed_here'. Empty when the search "
+            "Films and series, each 'set_here', 'filmed_here' or both. Empty when the search "
             "found none; null when nobody looked or the search could not be completed. "
             "`found` and `message` are about the books only."
         ),

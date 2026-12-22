@@ -2,7 +2,7 @@
 
 ``PlaceStoryResolver`` is the ``PlaceToBookResolver`` the API serves. It answers the
 books exactly as its parent does and adds ``stories``: films and series, each marked
-``set_here`` or ``filmed_here``.
+``set_here``, ``filmed_here`` or both.
 
 The two searches run side by side, each with its own agents, session and cache entry:
 
@@ -16,9 +16,10 @@ empty list means that the search ran and found no film. The two are never mixed.
 
 The claim is the risk here. "Set in" and "filmed in" read alike to a model, so a title
 stays only when the researcher's own line for it, word for word in the grounded research,
-makes that very claim about this place (``supports_claim``). A title without such a
-sentence is dropped, never given the other claim. Whether the title exists is
-checked by the gateway, against TMDB.
+makes that very claim about this place (``supports_claim``). Both claims can be true of one
+title; each then needs a line of its own. A claim without one is left out, never read out
+of the other, and a title with neither is dropped. Whether the title exists is checked by
+the gateway, against TMDB.
 """
 
 from __future__ import annotations
@@ -34,11 +35,11 @@ from google.adk.tools import google_search
 from google.genai import types
 
 from agents.orchestrator import create_place_to_story_workflow
-from agents.place_to_story_agent import PLACE_TO_STORY_OUTPUT_KEY, STORY_RESEARCHER
+from agents.place_to_story_agent import PLACE_TO_STORY_OUTPUT_KEY, STORY_RESEARCHER, claim_lines
 from agents.prompts import CURRENT_PROMPT_VERSION, prompt_message
 from common.logging import get_logger
 from common.place_text import place_for_prompt
-from models.place_story import PlaceStories, PlaceStoryCandidate, ScreenClaim
+from models.place_story import SCREEN_CLAIMS, PlaceStories, PlaceStoryCandidate, ScreenClaim
 from models.place_to_book import PlaceToBookResult
 from models.work import MAX_WORK_YEAR, MIN_WORK_YEAR
 
@@ -70,6 +71,9 @@ STORIES_TIMEOUT_SECONDS = 90.0
 # How long finished books wait for their films. The two searches start together. A film search
 # that needs longer goes on and is saved for the next request.
 STORIES_WAIT_SECONDS = 8.0
+# Runs of the film workflow before "couldn't check". In the eval of 2026-12-22 the
+# researcher searched in 9 of 27 tries, and a search costs far more than a try without one.
+_SEARCH_TRIES = 4
 # A film search that failed is not paid for again within this time.
 _FAILED_TTL_SECONDS = 10 * 60
 
@@ -217,23 +221,32 @@ def _after_words(text: str, count: int) -> str:
     return text[ends[count - 1]:] if 0 < count <= len(ends) else text
 
 
-def clean_stories(
-    drafts: List[dict], research: str, place: str
-) -> List[PlaceStoryCandidate]:
-    """The drafts whose title and claim the research confirms, each title once.
+_LINE_FIELD: Dict[ScreenClaim, str] = {"set_here": "set_line", "filmed_here": "filmed_line"}
 
-    ``research`` is the text of a researcher that really searched. A detail it does not
-    hold is removed and the title stays: a year, a creator, a location, a sentence. So
-    is a sentence that makes the other claim about the place.
+
+def clean_stories(drafts: List[dict], research: str, place: str) -> List[PlaceStoryCandidate]:
+    """The drafts whose title the research confirms with at least one proven claim, each title once.
+
+    ``research`` is the text of a researcher that really searched. Each claim needs a line of
+    its own (``supports_claim``); one without it is left out and the other stands alone. A
+    detail the research does not hold is removed and the title stays: a year, a creator, a
+    location, a sentence. So is a sentence that makes an unproven claim about the place.
     """
     words = frozenset(_words(research))
-    kept: dict = {}
+    numbered = claim_lines(research)
+
+    def line(number: Optional[int]) -> str:
+        return numbered[number - 1].strip() if number and 0 < number <= len(numbered) else ""
+
+    kept: Dict[tuple, PlaceStoryCandidate] = {}
     for draft in drafts:
-        title, claim = draft["title"].strip(), draft["screen_claim"]
-        if not is_title_grounded(_fold(title), words) or not supports_claim(
-            claim, draft["claim_evidence"], title, place, research
-        ):
-            logger.info("place_story_dropped", title=title, claim=claim, reason="claim_not_in_research")
+        title = draft["title"].strip()
+        lines = {claim: line(draft.get(field)) for claim, field in _LINE_FIELD.items()}
+        claims = [c for c in SCREEN_CLAIMS if lines[c] and supports_claim(c, lines[c], title, place, research)]
+        unproven = [c for c in SCREEN_CLAIMS if lines[c] and c not in claims]
+        if unproven or not claims:
+            logger.info("place_story_claim_dropped", title=title, unproven=unproven, kept=claims)
+        if not claims:
             continue
         year = draft.get("year")
         if year is not None and not (MIN_WORK_YEAR <= year <= MAX_WORK_YEAR and str(year) in words):
@@ -242,25 +255,28 @@ def clean_stories(
         if _NO_AUTHOR.search(creator) or not is_title_grounded(_fold(creator), words):
             creator = ""
         maps_to = (draft.get("maps_to") or "").strip() or None
-        if maps_to and (_repeats_place(maps_to, place) or not set(_words(maps_to)) <= set(_words(draft["claim_evidence"]))):
+        if maps_to and (_repeats_place(maps_to, place) or not set(_words(maps_to)) <= set(_words(lines[claims[0]]))):
             maps_to = None
         why = (draft.get("why_it_fits") or "").strip()
         evidence = set(_words(why)) - set(_words(place)) - _FUNCTION_WORDS
         if (
             not evidence
             or len(evidence & words) < WHY_MIN_SHARE * len(evidence)
-            or claims_about(why, place) - {claim}
+            or claims_about(why, place) - set(claims)
         ):
             why = ""
         story = PlaceStoryCandidate(
             kind=draft["kind"], title=title, creator=creator, year=year,
-            screen_claim=claim, why_it_fits=why, maps_to=maps_to,
+            screen_claims=claims, why_it_fits=why, maps_to=maps_to,
         )
         key = (story.kind, _title_key(title), year)
-        # Both claims can be true of one title. "Set here" is the one the reader is
-        # told, as in the gateway's own choice of a film's place.
-        if key not in kept or (claim == "set_here" and kept[key].screen_claim == "filmed_here"):
-            kept[key] = story
+        first = kept.get(key)
+        if first is not None:
+            # The formatter listed the title once per line: one title, both claims.
+            both = [c for c in SCREEN_CLAIMS if c in first.screen_claims or c in claims]
+            base = story if claims[0] == both[0] and first.screen_claims[0] != both[0] else first
+            story = base.model_copy(update={"screen_claims": both})
+        kept[key] = story
     return list(kept.values())[:MAX_STORIES]
 
 
@@ -337,19 +353,22 @@ class PlaceStoryResolver(PlaceToBookResolver):
 
     async def _find_stories(self, place: str) -> Optional[List[PlaceStoryCandidate]]:
         """None = couldn't check. A run whose researcher never searched is no evidence
-        either way, so it is repeated once, as for the books."""
-        for attempt in (1, 2):
-            drafts, research = await self._run_stories(place)
+        either way, so it is repeated, and told why. Each try asks the researcher twice at
+        most (``with_search_retry``)."""
+        for attempt in range(1, _SEARCH_TRIES + 1):
+            drafts, research = await self._run_stories(place, again=attempt > 1)
             if research:
                 break
             logger.warning("place_stories_no_search", place=normalize_place(place), attempt=attempt)
         if drafts is None or not research:
             return None
         stories = clean_stories(drafts, research, place)
+        # For the eval, which reads what the claim check dropped. Never read by the API.
+        self.last_run["stories_trace"] = {"research": research, "drafts": drafts, "cited": self.last_run.get("stories_cited")}
         logger.info("place_stories_resolved", place=normalize_place(place), found=len(drafts), kept=len(stories))
         return stories
 
-    async def _run_stories(self, place: str) -> Tuple[Optional[List[dict]], str]:
+    async def _run_stories(self, place: str, again: bool = False) -> Tuple[Optional[List[dict]], str]:
         """One run: the formatter's drafts, and the research when it was really searched."""
         workflow = create_place_to_story_workflow(self._model, google_search, place=place)
         session_id, user_id = str(uuid.uuid4()), "place2story"
@@ -363,7 +382,7 @@ class PlaceStoryResolver(PlaceToBookResolver):
                 self._build_runner(workflow, plugin),
                 user_id=user_id,
                 session_id=session_id,
-                message=types.Content(role="user", parts=[types.Part(text=prompt_message("place_to_story"))]),
+                message=types.Content(role="user", parts=[types.Part(text=prompt_message("place_to_story_again" if again else "place_to_story"))]),
                 agent_steps={},
                 capture=capture,
                 capture_authors=(STORY_RESEARCHER,),
@@ -377,6 +396,10 @@ class PlaceStoryResolver(PlaceToBookResolver):
             app_name=APP_NAME, user_id=user_id, session_id=session_id
         )
         drafts = _drafts(session.state.get(PLACE_TO_STORY_OUTPUT_KEY)) if session is not None else None
+        self.last_run["stories_search_queries"] = (
+            self.last_run.get("stories_search_queries", 0) + len(capture.queries_for(STORY_RESEARCHER))
+        )
+        self.last_run["stories_cited"] = capture.cited_texts.get(STORY_RESEARCHER, [])
         research = capture.text_for(STORY_RESEARCHER) if capture.searched(STORY_RESEARCHER) else ""
         return drafts, research.strip()
 

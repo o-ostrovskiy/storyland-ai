@@ -38,7 +38,7 @@ from .discovery_agents import (
 )
 from .book_recommendation_agent import create_book_recommendation_agents
 from .place_to_book_agent import create_place_to_book_agents, create_story_researchers
-from .place_to_story_agent import create_place_to_story_agents
+from .place_to_story_agent import create_place_to_story_agents, create_story_lines_node
 from .wikidata_nodes import (
     create_research_node,
     create_wikidata_evidence_node,
@@ -530,6 +530,7 @@ def create_place_to_story_workflow(
     """Films and series for a place (storyland-team-os#78)::
 
         START → place_to_story_researcher [google_search]
+              → place_to_story_lines      (numbers the SET and FILMED lines)
               → place_to_story_formatter  [output_schema=PlaceStories]
               → state["last_place_to_story"]
 
@@ -538,4 +539,9 @@ def create_place_to_story_workflow(
     version older than v18.
     """
     agents = create_place_to_story_agents(model, google_search_tool, place=place, prompts=prompts)
-    return Workflow(name="place_to_story_workflow", edges=[(START, *agents)]) if agents else None
+    if agents is None:
+        return None
+    researcher, formatter = agents
+    return Workflow(
+        name="place_to_story_workflow", edges=[(START, researcher, create_story_lines_node(), formatter)]
+    )
