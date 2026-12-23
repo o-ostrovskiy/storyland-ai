@@ -42,6 +42,7 @@ from google.genai import types
 
 from common.request_source import RequestSource
 from core.retry import build_retry_options
+from google.adk.errors import StaleSessionError
 from google.adk.events import Event
 from google.adk.events.event_actions import EventActions
 from google.adk.models.google_llm import Gemini
@@ -1380,100 +1381,118 @@ class WorkflowExecutor:
             request_source: Set for an MCP-started call; overrides the source
                 discover stored (None keeps it), services#266
         """
-        try:
-            session = await self._session_service.get_session(
-                app_name=APP_NAME, user_id=user_id, session_id=job_id
+        # ai-private#149: another writer on this job between the load and the
+        # append below (a dropped compose's on_cancel marking the job failed, or a
+        # second compose) made ADK raise StaleSessionError out of the stream. So
+        # the load, everything read from it and the append run again once, on a
+        # fresh copy; a second conflict ends the stream with the normal error.
+        for attempt in (1, 2):
+            try:
+                session = await self._session_service.get_session(
+                    app_name=APP_NAME, user_id=user_id, session_id=job_id
+                )
+            except Exception as e:
+                logger.error(
+                    "compose_session_lookup_failed",
+                    job_id=job_id,
+                    error=str(e),
+                    error_type=type(e).__name__,
+                )
+                for ev in error_events(
+                    job_id, "Failed to retrieve session", "SessionError"
+                ):
+                    yield ev
+                return
+
+            if session is None:
+                for ev in error_events(
+                    job_id,
+                    f"Job {job_id} not found. Run discover first.",
+                    "JobNotFound",
+                ):
+                    yield ev
+                return
+
+            state = SessionStateAccessor(session.state)
+            # The same regions on both paths (ai-private#131). A replayed discovery
+            # holds enriched regions, where a region without an identity says
+            # ``place_key: null``. A fresh one holds what ADK saved, and ADK leaves
+            # a null out. Without this the composer prompt, and so the compose cache
+            # key, differed between the first reader and the second.
+            all_regions = enrich_region_analysis(state.region_analysis).get("regions") or []
+
+            rejection = state.book_identity_rejection
+            if rejection is not None:
+                # discover() found a different book than the one typed (or none).
+                # Its regions are the wrong book's, so no retry may compose them.
+                logger.info("compose_refused_book_identity", job_id=job_id[:8])
+                await self._mark_session_failed(job_id, user_id)
+                for ev in error_events(
+                    job_id,
+                    rejection.get("message") or NOT_FOUND_MESSAGE,
+                    "BookNotFound",
+                    phase=Phase.COMPOSITION,
+                    reason=rejection.get("reason"),
+                    suggested_title=rejection.get("suggested_title"),
+                    suggested_author=rejection.get("suggested_author"),
+                ):
+                    yield ev
+                return
+
+            if not all_regions:
+                await self._mark_session_failed(job_id, user_id)
+                for ev in error_events(
+                    job_id,
+                    "No regions found in session. Discovery may not have completed.",
+                    "NoRegions",
+                    phase=Phase.COMPOSITION,
+                ):
+                    yield ev
+                return
+
+            selected_regions, invalid_ids = validate_region_selection(
+                region_ids, all_regions
             )
-        except Exception as e:
-            logger.error(
-                "compose_session_lookup_failed",
-                job_id=job_id,
-                error=str(e),
-                error_type=type(e).__name__,
+            if invalid_ids:
+                valid = sorted(get_valid_region_ids(all_regions))
+                await self._mark_session_failed(job_id, user_id)
+                for ev in error_events(
+                    job_id,
+                    f"Invalid region_ids: {invalid_ids}. Valid IDs: {valid}",
+                    "InvalidRegionIds",
+                    phase=Phase.COMPOSITION,
+                ):
+                    yield ev
+                return
+
+            # Persist retry-clear state: unmark failure, clear stale itinerary, record selection.
+            # In-place mutation of session.state does NOT survive get_session(); use append_event.
+            clear_delta = {
+                SessionStateKeys.JOB_FAILED: False,
+                SessionStateKeys.FINAL_ITINERARY: None,
+                SessionStateKeys.COMPOSER_ENVELOPE: None,
+                SessionStateKeys.SELECTED_REGIONS: selected_regions,
+            }
+            if request_source is not None:
+                clear_delta[SessionStateKeys.REQUEST_SOURCE] = request_source.to_state()
+            clear_event = Event(
+                invocation_id="system",
+                author="system",
+                actions=EventActions(state_delta=clear_delta),
             )
-            for ev in error_events(
-                job_id, "Failed to retrieve session", "SessionError"
-            ):
-                yield ev
-            return
-
-        if session is None:
-            for ev in error_events(
-                job_id,
-                f"Job {job_id} not found. Run discover first.",
-                "JobNotFound",
-            ):
-                yield ev
-            return
-
-        state = SessionStateAccessor(session.state)
-        # The same regions on both paths (ai-private#131). A replayed discovery
-        # holds enriched regions, where a region without an identity says
-        # ``place_key: null``. A fresh one holds what ADK saved, and ADK leaves
-        # a null out. Without this the composer prompt, and so the compose cache
-        # key, differed between the first reader and the second.
-        all_regions = enrich_region_analysis(state.region_analysis).get("regions") or []
-
-        rejection = state.book_identity_rejection
-        if rejection is not None:
-            # discover() found a different book than the one typed (or none).
-            # Its regions are the wrong book's, so no retry may compose them.
-            logger.info("compose_refused_book_identity", job_id=job_id[:8])
-            await self._mark_session_failed(job_id, user_id)
-            for ev in error_events(
-                job_id,
-                rejection.get("message") or NOT_FOUND_MESSAGE,
-                "BookNotFound",
-                phase=Phase.COMPOSITION,
-                reason=rejection.get("reason"),
-                suggested_title=rejection.get("suggested_title"),
-                suggested_author=rejection.get("suggested_author"),
-            ):
-                yield ev
-            return
-
-        if not all_regions:
-            await self._mark_session_failed(job_id, user_id)
-            for ev in error_events(
-                job_id,
-                "No regions found in session. Discovery may not have completed.",
-                "NoRegions",
-                phase=Phase.COMPOSITION,
-            ):
-                yield ev
-            return
-
-        selected_regions, invalid_ids = validate_region_selection(
-            region_ids, all_regions
-        )
-        if invalid_ids:
-            valid = sorted(get_valid_region_ids(all_regions))
-            await self._mark_session_failed(job_id, user_id)
-            for ev in error_events(
-                job_id,
-                f"Invalid region_ids: {invalid_ids}. Valid IDs: {valid}",
-                "InvalidRegionIds",
-                phase=Phase.COMPOSITION,
-            ):
-                yield ev
-            return
-
-        # Persist retry-clear state: unmark failure, clear stale itinerary, record selection.
-        # In-place mutation of session.state does NOT survive get_session(); use append_event.
-        clear_delta = {
-            SessionStateKeys.JOB_FAILED: False,
-            SessionStateKeys.FINAL_ITINERARY: None,
-            SessionStateKeys.COMPOSER_ENVELOPE: None,
-            SessionStateKeys.SELECTED_REGIONS: selected_regions,
-        }
-        if request_source is not None:
-            clear_delta[SessionStateKeys.REQUEST_SOURCE] = request_source.to_state()
-        clear_event = Event(
-            invocation_id="system",
-            author="system",
-            actions=EventActions(state_delta=clear_delta),
-        )
-        await self._session_service.append_event(session, clear_event)
+            try:
+                await self._session_service.append_event(session, clear_event)
+                break
+            except StaleSessionError:
+                if attempt == 1:
+                    logger.warning("compose_session_conflict_retry", job_id=job_id)
+                    continue
+                logger.error("compose_session_conflict", job_id=job_id, attempts=attempt)
+                for ev in error_events(
+                    job_id, "Failed to retrieve session", "SessionError"
+                ):
+                    yield ev
+                return
 
         exact_title = state.book_title
         exact_author = state.author
