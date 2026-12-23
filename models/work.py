@@ -14,6 +14,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from common.label_text import clean_author, clean_title
+
 WorkKind = Literal["book", "film", "series"]
 
 DEFAULT_WORK_KIND: WorkKind = "book"
@@ -64,9 +66,9 @@ class WorkRef(BaseModel):
     @field_validator("title")
     @classmethod
     def validate_title(cls, value: str) -> str:
-        return _non_blank(value, "work.title")
+        return _non_blank(clean_title(value), "work.title")
 
     @field_validator("creator")
     @classmethod
     def validate_creator(cls, value: str) -> str:
-        return _non_blank(value, "work.creator")
+        return _non_blank(clean_author(value), "work.creator")

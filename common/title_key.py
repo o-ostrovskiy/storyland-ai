@@ -1,7 +1,7 @@
 """One key for the spellings of one book's title (ADR #54).
 
-Used only to compare and to key: the title as typed still goes to the reader
-and into every researcher's instruction. Always used next to the author's key
+Used only to compare and to key: the title of the request, cleaned by
+``common.label_text``, is what the reader and the researchers see. Always used next to the author's key
 (``common.author_key``), never alone.
 """
 

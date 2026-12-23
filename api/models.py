@@ -19,6 +19,7 @@ from pydantic import (
     model_validator,
 )
 
+from common.label_text import clean_author, clean_title
 from core.wikidata import is_qid
 from models.urls import https_only
 from models.work import WorkKind, WorkRef
@@ -261,8 +262,8 @@ class DiscoverRequest(BaseModel):
     @field_validator("book_title")
     @classmethod
     def validate_book_title(cls, value: str) -> str:
-        """Require a non-empty, non-whitespace book title."""
-        normalized = value.strip()
+        """One clean line (``common.label_text``), and never an empty one."""
+        normalized = clean_title(value)
         if not normalized:
             raise ValueError("book_title must not be empty")
         return normalized
@@ -270,8 +271,8 @@ class DiscoverRequest(BaseModel):
     @field_validator("author")
     @classmethod
     def validate_author(cls, value: str) -> str:
-        """Require a non-empty, non-whitespace author name."""
-        normalized = value.strip()
+        """One clean line (``common.label_text``), and never an empty one."""
+        normalized = clean_author(value)
         if not normalized:
             raise ValueError("author must not be empty")
         return normalized
@@ -495,7 +496,7 @@ class LocalAtmosphereRequest(BaseModel):
     @field_validator("book_title")
     @classmethod
     def validate_book_title(cls, value: str) -> str:
-        normalized = value.strip()
+        normalized = clean_title(value)
         if not normalized:
             raise ValueError("book_title must not be empty")
         return normalized
@@ -503,7 +504,7 @@ class LocalAtmosphereRequest(BaseModel):
     @field_validator("author")
     @classmethod
     def validate_author(cls, value: str) -> str:
-        normalized = value.strip()
+        normalized = clean_author(value)
         if not normalized:
             raise ValueError("author must not be empty")
         return normalized
