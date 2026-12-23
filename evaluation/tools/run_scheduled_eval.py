@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from common.logging import get_logger, configure_logging
 from common.config import load_config
+from common.control_chars import count_control_chars
 from core.extraction import downgrade_ungrounded_match_types, validate_composer_envelope
 from core.reading_highlights import apply_reading_highlights, known_names
 from core.prompts import build_composition_prompt
@@ -443,13 +444,24 @@ def case_defect(exc: BaseException) -> Optional[str]:
     return None
 
 
+# ai-private#99: a composed payload with a control character in it ("S\u0006dermalm").
+CONTROL_CHARS_DEFECT = "composer_control_chars"
+
+
 def count_defects(case_results: List[Dict[str, Any]]) -> Dict[str, int]:
-    """Defect occurrences by name across a dataset's cases."""
+    """Defect occurrences by name across a dataset's cases.
+
+    A failed case names its defect (``defect``). A case whose composed payload
+    held control characters counts once as ``CONTROL_CHARS_DEFECT``, so a prompt
+    change that makes the model write them more often shows up here.
+    """
     counts: Dict[str, int] = {}
     for case in case_results:
         defect = case.get("defect")
         if defect:
             counts[defect] = counts.get(defect, 0) + 1
+        if case.get("control_chars"):
+            counts[CONTROL_CHARS_DEFECT] = counts.get(CONTROL_CHARS_DEFECT, 0) + 1
     return counts
 
 
@@ -1450,6 +1462,9 @@ Find cities, landmarks, and author-related sites, then group them into practical
             # Deterministic (ai-private#75): sentences that give a judgement of
             # the writing as the cause of a real-world event (the Porto medal).
             "invented_reasons": summarize_invented_reasons(itinerary_data),
+            # Deterministic (ai-private#99): control characters in the composed
+            # payload as the model wrote it, before core.extraction strips them.
+            "control_chars": count_control_chars(itinerary_data),
             # Full payload + the preferences the judge saw, so results JSONs
             # are self-contained for human review and judge calibration
             # (previously only Langfuse traces carried the itinerary).

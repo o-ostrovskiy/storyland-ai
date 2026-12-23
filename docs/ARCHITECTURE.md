@@ -1975,6 +1975,29 @@ the eval of 2026-12-22 the claim check kept 44 of 46 titles; one of the two it d
 was completed for only 9 of 19 places, which the numbered lines and the repeated tries are for: not measured live yet.
 The check cannot catch a false line that the researcher itself wrote (*Gladiator* "was filmed in the Colosseum").
 
+## 59. Composed Text Never Carries a Control Character (2026-12-22, ai-private#99)
+
+**Decision:** `core.extraction`'s `_finalize` removes every C0 control character except tab and newline, and DEL,
+from each string of a composed itinerary and its suggestion chips (`common/control_chars.py`). It runs first in
+`_finalize`, so the guards after it read clean text, and once more at its end, because later steps add text the first
+pass never saw (book places backfilled from discovery, a screen work's `world_name` from research). It runs on every
+path: the envelope, the legacy itinerary, the text fallback and a cache replay. A removal logs `composer_control_chars_stripped` once per composition, with the count and
+the field paths (no reader text). The Langfuse plugin scores the trace `control_chars_in_output` when the run's raw
+answer held any, and the scheduled eval counts such a case as the `composer_control_chars` defect.
+
+**Why:** in one of three live v7 eval runs of *The Girl with the Dragon Tattoo* (2026-11-25, Langfuse trace 3d76dff3),
+the composer's raw JSON wrote the escape `\u0006` for ö and å 14 times ("S\u0006dermalm", "G\u0006tgatan",
+"Ryssg\u0006rden"); `json.loads` decoded it as written, so our parse did not create it. The composer's prompt gives it
+these names as ASCII escapes (`S\u00f6dermalm`), because `core.prompts.build_composition_prompt` builds the prompt with
+`json.dumps` and its default `ensure_ascii=True`. In that run the model answered in escapes too, and copied them
+wrongly; in the other runs it wrote the letters. The letter can't be recovered (ö and å both became U+0006), so nothing
+is guessed: the character goes and the name stays readable.
+
+**Cost:** none. `core.extraction` is outside both cache namespaces on purpose (decision 40), so cached journeys are
+cleaned when they are served and nothing is composed again. Sending the composer real letters (`ensure_ascii=False` in
+`core.prompts`) would remove the trigger, but `core.prompts` is part of both namespaces: that change re-runs every
+book's research and composition, so it waits for a spend decision.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
