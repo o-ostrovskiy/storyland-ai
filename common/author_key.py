@@ -1,7 +1,7 @@
 """One key for the spellings of one author's name (ADR #53).
 
-Used only to compare and to key: the name as typed still goes to the reader
-and into every researcher's instruction.
+Used only to compare and to key: the name in the request, cleaned by
+``common.label_text``, is what the reader and the researchers see.
 """
 
 from __future__ import annotations

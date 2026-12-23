@@ -1999,6 +1999,18 @@ cleaned when they are served and nothing is composed again. Sending the composer
 `core.prompts`) would remove the trigger, but `core.prompts` is part of both namespaces: that change re-runs every
 book's research and composition, so it waits for a spend decision.
 
+## 60. A Title and an Author Are Cleaned Once (2026-12-23, ai-private#178)
+
+**Context.** A place already has one clean form (ADR #57). A title and an author did not.
+
+**Decision.** `common/label_text.py` cleans the title and the author when the request is read, in the validators of `DiscoverRequest`, `LocalAtmosphereRequest` and `WorkRef`. Every later step uses that text.
+
+- **What goes:** characters that draw nothing, line breaks, curly braces, long piles of accents and long runs of punctuation. An author's name also loses symbols outside ASCII, like its key.
+- **What stays:** letters, digits, accents, symbols and punctuation of every script, so an ordinary title or name is unchanged and keeps its cache entry. No cache version changes.
+- **A title with nothing readable left** is a 422, like an empty one.
+
+---
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |

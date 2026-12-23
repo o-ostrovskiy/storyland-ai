@@ -391,6 +391,7 @@ storyland-ai/
 │
 ├── common/              # Shared utilities
 │   ├── author_key.py    # One key for the spellings of one author's name (ADR #53)
+│   ├── label_text.py    # A title or an author's name as one clean line (ADR #60)
 │   ├── place_text.py    # The place a reader typed, cleaned before it is quoted in a prompt (ADR #57)
 │   ├── config.py        # Configuration management
 │   ├── logging.py       # Structured logging (structlog)
@@ -481,7 +482,7 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 | Core workflow | `test_core.py`, `test_discovery_errors.py`, `test_empty_discovery_guard.py`, `test_book_identity.py`, `test_retry_backoff.py` |
 | Film & series | `test_work_kind.py`, `test_screen_prompts.py`, `test_screen_claims.py`, `test_screen_world.py`, `test_screen_no_biography.py`, `test_screen_eval.py` |
 | API layer | `test_api.py`, `test_gateway_auth.py`, `test_ratelimit.py`, `test_request_input_limits.py`, `test_dependencies.py` |
-| Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_side_flow_cache.py`, `test_title_key.py`, `test_research_store.py`, `test_shared_runs.py`, `test_cache_only.py` |
+| Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_side_flow_cache.py`, `test_title_key.py`, `test_label_text.py`, `test_research_store.py`, `test_shared_runs.py`, `test_cache_only.py` |
 | Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_text_is_data.py`, `test_place_to_book_eval.py`, `test_place_stories.py` |
 | Quality & guardrails | `test_llm_scorer.py`, `test_tone_guardrail.py`, `test_recommendation_floor.py`, `test_judge_calibration.py`, `test_spot_check.py` |
 | Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py`, `test_journey_rewrite_eval.py`, `test_eval_research_source.py`, `test_eval_cost.py` |
