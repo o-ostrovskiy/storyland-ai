@@ -1048,12 +1048,6 @@ def extract_itinerary_from_response(
         itinerary_dict, itinerary_hits = strip_control_chars(itinerary_dict, "itinerary")
         suggestions, suggestion_hits = strip_control_chars(suggestions, "suggestions")
         hits = itinerary_hits + suggestion_hits
-        if hits:
-            logger.warning(
-                "composer_control_chars_stripped",
-                count=sum(n for _path, n in hits),
-                fields=[path for path, _n in hits],
-            )
         # ai-private#108: put back the book's in_book/model places the composer
         # left out of a route city. Before the grounding guard, so a backfilled
         # stop is checked like any other; skipped for films and series (their
@@ -1199,6 +1193,19 @@ def extract_itinerary_from_response(
         itinerary_dict = apply_reading_highlights(
             itinerary_dict, names_from_state(state_accessor)
         )
+        # Codex on ai#390: the steps above also add text the first pass never
+        # saw (backfilled book places from discovery, the screen world's name
+        # from research), so the journey is cleaned once more on its way out.
+        # Both passes go into the one log line.
+        itinerary_dict, late_hits = strip_control_chars(itinerary_dict, "itinerary")
+        suggestions, late_suggestion_hits = strip_control_chars(suggestions, "suggestions")
+        hits += late_hits + late_suggestion_hits
+        if hits:
+            logger.warning(
+                "composer_control_chars_stripped",
+                count=sum(n for _path, n in hits),
+                fields=[path for path, _n in hits],
+            )
         return itinerary_dict, suggestions
 
     # Primary: composer_envelope from session state (set by output_key="composer_envelope")

@@ -120,6 +120,34 @@ class TestComposedJourney:
         assert not [e for e in logs if e["event"] == "composer_control_chars_stripped"]
 
 
+class TestTextAddedAfterTheFirstPass:
+    """Codex on ai#390: steps late in _finalize add text from discovery and research."""
+
+    def test_the_screen_world_name_from_research_is_cleaned(self):
+        accessor = _accessor(json.loads(json.dumps(CLEAN)))
+        accessor.work_kind = "series"
+        accessor.book_context = {"is_fictional_world": True, "world_name": "Wes\x06teros"}
+        with structlog.testing.capture_logs() as logs:
+            result = extract_itinerary_from_response(None, accessor)
+        assert result is not None
+        itinerary, _suggestions = result
+        assert itinerary["world_name"] == "Westeros"
+        warnings = [e for e in logs if e["event"] == "composer_control_chars_stripped"]
+        assert [w["fields"] for w in warnings] == [["itinerary.world_name"]]
+        assert "Westeros" not in json.dumps(warnings[0])
+
+    def test_dirty_composer_text_and_a_dirty_world_name_make_one_log_line(self):
+        accessor = _accessor(json.loads(json.dumps(DIRTY)))
+        accessor.work_kind = "series"
+        accessor.book_context = {"is_fictional_world": True, "world_name": "Wes\x06teros"}
+        with structlog.testing.capture_logs() as logs:
+            result = extract_itinerary_from_response(None, accessor)
+        assert result is not None and result[0]["world_name"] == "Westeros"
+        warnings = [e for e in logs if e["event"] == "composer_control_chars_stripped"]
+        assert len(warnings) == 1
+        assert "itinerary.world_name" in warnings[0]["fields"]
+
+
 class TestEvalDefect:
     def test_a_case_with_control_chars_counts_as_a_defect(self):
         cases = [{"control_chars": 3}, {"control_chars": 0}, {}, {"control_chars": 1, "defect": "other"}]
