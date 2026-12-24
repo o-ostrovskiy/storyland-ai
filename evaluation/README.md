@@ -558,14 +558,20 @@ injects its criteria into the judge deliberately (radius adherence rides on it).
 ### Gate status & caveats (post-calibration, 2026-07)
 
 Full evidence: `evaluation/calibration/agreement_report.md` and
-`evaluation/calibration/rebaseline_2026-07.md`. The short version every reader
-of eval numbers needs:
+`evaluation/calibration/rebaseline_split_2026-07.md` (which replaced
+`rebaseline_2026-07.md`). The short version every reader of eval numbers needs:
+
+- **Every number in this section was measured with the previous judge model**
+  (`gemini-2.5-flash-lite`). The judge has been `gemini-3.1-pro-preview` since
+  2026-08-09, and neither the agreement check nor the gates have been measured
+  again with it. Compare a change with a fresh baseline run on `main`, not with
+  these constants.
 
 - **Both dataset gates are catastrophe detectors, not quality floors.** The
-  conservative derivation (pooled − 2×historical maxΔ) puts storyland_eval at
-  ≥ 4.03 against a pooled 4.37 and books_v1 at ≥ 2.14 against 2.94 — far below
-  their means by construction. Passing a gate means "no catastrophe," nothing
-  more.
+  interim gates (pooled − 2×historical maxΔ) are storyland_eval ≥ 4.00 against
+  a pooled 4.34 and books_v1 ≥ 3.55 against 3.90, below their means by
+  construction. Passing a gate means "no catastrophe," nothing more. A person
+  applies these two gates: `run_scheduled_eval.py` does not check them.
 - **The storyland_eval judge is trustworthy** (±0.3 of a careful independent
   reading; stable across the MYS-586 prompt changes). Trusting the judge and
   trusting the gate are different claims — the gate is still loose.
@@ -632,15 +638,31 @@ Results JSONs also now carry the full `itinerary` payload, the `preferences`
 the judge saw, and the Langfuse `trace_id` per case, so review and calibration
 work from artifacts alone.
 
-### Automated Evaluations
+### Running Evaluations in GitHub Actions
 
-Evaluations run automatically via GitHub Actions:
+Evaluations run only when a person starts them. The workflow has no schedule,
+because each run spends live API quota.
 
-- **Schedule**: Every Monday at 9 AM UTC
-- **Workflow**: `.github/workflows/scheduled-eval.yml`
+- **Start a run**: Actions tab → Evaluation (manual dispatch) → Run workflow
+- **Workflow**: `.github/workflows/scheduled-eval.yml` (the file name is historical)
 - **Results**: Uploaded as workflow artifacts
 
-Manual trigger: Go to Actions tab → Evaluation (manual dispatch) → Run workflow
+### Online Judges (production traffic)
+
+Two LLM-as-a-judge evaluators score every itinerary the service composes, in
+production as well as in staging and local runs. They are set up in Langfuse
+(Evaluators), not in this repo, so a search of the code does not find them:
+
+| Evaluator | Answers | What it judges |
+|---|---|---|
+| `Itinerary feasibility` | `feasible` / `tight` / `infeasible` | logistics only |
+| `Itinerary interestingness` | `compelling` / `mixed` / `generic` | substance and specificity of the literary connection |
+
+Read their scores with care: they have not been validated against human labels,
+and they run on the same model that writes the itineraries, which the offline
+judge avoids on purpose (see the comment above `_DEFAULT_JUDGE_MODEL` in
+`evaluation/tools/llm_scorer.py`). Their scores are not comparable with the
+offline judge's 1-5 dimensions.
 
 ### Prompt Versioning
 
@@ -665,7 +687,7 @@ judge scores only when their judge versions match.
 
 | Judge | File | Used by | Human-label calibration |
 |---|---|---|---|
-| `itinerary_quality` (6 dimensions, 1-5) | `itinerary_quality_v1.json` | `run_scheduled_eval.py`, `run_local_atmosphere_eval.py` | yes: `judge_calibration.py` (see Judge Calibration) |
+| `itinerary_quality` (6 dimensions, 1-5) | `itinerary_quality_v1.json` | `run_scheduled_eval.py`, `run_local_atmosphere_eval.py` | partly: `judge_calibration.py` was run in July 2026 against model-written labels and the previous judge model (see Gate status & caveats) |
 | `criteria_coverage` (1-5) | `criteria_coverage_v1.json` | `run_scheduled_eval.py` | needs human labels |
 | `book_recommendation_reasons` (one verdict per reason) | `book_recommendation_reasons_v1.json` | `run_book_recommendation_eval.py` | needs human labels |
 | `place_recall_alias` (same physical place?) | `place_recall_alias_v1.json` | `run_place_recall_eval.py` | needs human labels |
