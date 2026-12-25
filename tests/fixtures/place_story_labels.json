@@ -3320,6 +3320,26 @@
 "claim": "set_here",
 "true": false,
 "kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Washington, D.C.",
+"kind": "film",
+"title": "An Officer and a Gentleman",
+"year": 1982,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "New York",
+"kind": "film",
+"title": "2 Days in Paris",
+"year": 2007,
+"claim": "set_here",
+"true": false,
+"kept": false
 }
 ],
 "pages": {
@@ -7872,6 +7892,40 @@
 [
 "Episodes > Series 2 (2008)",
 "The second series begins with the newlyweds arriving back from their honeymoon in Greece."
+]
+]
+},
+"film|An Officer and a Gentleman|1982": {
+"page": "An Officer and a Gentleman",
+"sections": [
+[
+"Plot",
+"After his mother committed suicide, adolescent Zachary \"Zack\" Mayo was sent to live with his father Byron, an alcoholic, womanizing US Navy petty officer stationed in the Philippines.\nHe reports to Fort Rainier, an Aviation Officer Candidate School (AOCS) located near Port Townsend, Washington."
+],
+[
+"Production > Filming locations",
+"Filming on location began on April 20, 1981, on the Olympic Peninsula of Washington, at Port Townsend and Fort Worden."
+]
+]
+},
+"film|2 Days in Paris|2007": {
+"page": "2 Days in Paris",
+"sections": [
+[
+"",
+"⟦2 Days in Paris⟧ is a 2007 romantic comedy-drama film written, co-produced, edited, scored and directed by Julie Delpy, and stars Delpy, Adam Goldberg, Daniel Brühl, Marie Pillet, Albert Delpy, Alexia Landeau, Adán Jodorowsky and Alex Nahon.\nThe film follows a couple, French-born Marion and American-born Jack, who try to rekindle their relationship by staying in Paris for two days before returning home to New York City.\nA sequel, ⟦2 Days in New York⟧, was released in 2012."
+],
+[
+"Plot",
+"Marion is a French photographer living in New York City with her neurotic, hypochondriac, chain-smoking, heavily tattooed American boyfriend of two years, Jack, an interior designer.\nAfter a markedly unromantic trip to Venice, which was planned to reignite the passion in their relationship, they take a night train to Paris to pick up Marion's cat from her parents and decide to stay in the city for two days before returning to New York."
+],
+[
+"Reception > Critical response",
+"Reviews were mostly positive.\nStephen Holden of ⟦The New York Times⟧ said the film \"is an inside-out version of the much-admired Richard Linklater films ⟦Before Sunrise⟧ and ⟦Before Sunset⟧, in which Ms."
+],
+[
+"Sequel",
+"In February 2010, it was announced a sequel titled ⟦2 Days in New York⟧ was in production.\nShe directed the sequel in Manhattan in October and reprised her role as Marion, a Frenchwoman who now finds herself in New York with her child and a new man, having broken up with her ⟦2 Days in Paris⟧ lover (and the father of her child) who was played by Goldberg."
 ]
 ]
 }

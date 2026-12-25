@@ -669,6 +669,7 @@ async def test_an_answer_saved_before_wikipedia_was_asked_is_never_read(monkeypa
     ("Filming", "It was filmed in Lake Placid and Lake George, New York.", "New York", set()),
     ("Filming", "It was filmed in Brooklyn, New York.", "New York", {"filmed_here"}),
     ("Filming", "It was filmed in Seattle, Washington.", "Washington", set()),
+    ("Filming", "It was filmed in Washington, D.C., and Utah.", "Washington, D.C.", {"filmed_here"}),
     # Set: the story is there, and not one passing mention.
     ("", "Set in the Northside of Dublin, the film tells the story of Jimmy.", "Dublin", {"set_here"}),
     ("", "It follows a public toilet cleaner in Tokyo.", "Tokyo", {"set_here"}),
@@ -753,6 +754,10 @@ def test_what_a_sentence_of_the_article_proves(heading, sentence, place, claims)
     ("Plot", "Nine years after meeting her in Vienna, he has written a novel.", "Vienna"),
     ("Plot", "In a flashback, Berlin convinces his son to help him.", "Berlin"),
     ("Plot", "In 1962, New York con man Chester is touring Greece.", "New York"),
+    ("Filming", "Filming on location began on the Olympic Peninsula of Washington, at Port Townsend.", "Washington, D.C."),
+    ("Filming", "It was filmed in Washington, D.C.", "Washington state"),
+    ("Plot", "Marion is a French photographer living in New York City with her boyfriend.", "New York"),
+    ("Filming", "Filming for the first film took place in Rome.", "Rome"),
     ("Plot", "She sings at the Café de Paris.", "Paris"),
     ("Plot", "He plays the same agent on ⟦NCIS: Los Angeles⟧.", "Los Angeles"),
     ("Plot", "They come back from their honeymoon in Greece.", "Greece"),
@@ -789,9 +794,9 @@ def test_one_sentence_that_denies_the_shoot_outweighs_the_rest():
     assert article_evidence(Article("X", [Section("Filming", text)]), "Friends", "New York") == {}
 
 
-# 332 labels checked by hand or written down before their article was read, with the sentences of the
-# articles that name the place. 110 are false: the ten of the eval of 2026-12-22, 68 written down as
-# traps, and 32 that the first version of these rules let through on 700 other articles.
+# 334 labels checked by hand or written down before their article was read, with the sentences of the
+# articles that name the place. 112 are false: the ten of the eval of 2026-12-22, 68 written down as
+# traps, and 34 that earlier versions of these rules let through on 1,200 other articles.
 LABELS = json.loads((Path(__file__).parents[1] / "fixtures" / "place_story_labels.json").read_text(encoding="utf-8"))
 
 
@@ -804,7 +809,7 @@ def _kept(label):
 def test_no_false_label_of_the_hand_checked_set_survives():
     false = [label for label in LABELS["labels"] if not label["true"]]
     sources = [label["from"] for label in false]
-    assert (sources.count("eval 2026-12-22"), sources.count("written before reading"), sources.count("review 2026-12-25")) == (10, 68, 32)
+    assert (sources.count("eval 2026-12-22"), sources.count("written before reading"), sources.count("review 2026-12-25")) == (10, 68, 34)
     assert [label for label in false if _kept(label)] == []
 
 

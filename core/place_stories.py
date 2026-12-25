@@ -494,8 +494,8 @@ def _place_in(read: List[_Word], name: List[str], region: List[str], start: int,
             and before.text not in _MONTHS
             and not (after and after[0].text == "d")  # Washington, D.C.
         )
-        # "The State of Washington".
-        state = state or (" ".join(name) in _ALSO_STATES and words[max(0, at - 2):at] == ["state", "of"])
+        # "The Olympic Peninsula of Washington": without "D.C." it may always be the state.
+        state = state or (name == ["washington"] and not (after and after[0].text == "d"))
         longer = (
             before is not None and read[at].joined
             # "The Café de Paris" is in London.
@@ -623,6 +623,8 @@ def _filmed_there(sentence: str, name: List[str], region: List[str]) -> Optional
             if not _is_shoot(read, i) or _of_another_work(before) or _UNDONE & set(before) or words[i - 1:i] in (["almost"], ["nearly"]) or _NOT_DONE.search(part):
                 continue
             for at in _place_in(read, name, region, i + 1, _shoot_ends(read, i + 1)):
+                if _of_another_work(words[i + 1:at]):
+                    continue  # "filming for the first film took place in Rome", in the article on the sequel
                 by = _governed_by(read, i + 1, at)
                 if by is not None and (_says_where(words, by) or words[by] in _LISTS) and _shoot_happened(words, i, at, at + len(name)):
                     said = True
@@ -694,6 +696,8 @@ def _happens_there(read: List[_Word], name: List[str], region: List[str], lead: 
         if _says_where(words, i):
             # "His ex-wife, who resides in Boston" is somebody else's home.
             near = words[max(0, i - 5):i]
+            if "living" in near and not lead:
+                return 0, False  # "a photographer living in New York" may spend the whole film elsewhere
             return (2 if i == 0 or (_LIVES & set(near) and "who" not in near) else 1), False
         if words[i] == "to" and _ARRIVALS & set(words[max(0, i - 9):i]) and (lead or "who" not in words[max(0, i - 4):i]):
             return 1, True
@@ -731,6 +735,8 @@ def article_evidence(article: Article, title: str, place: str) -> Dict[ScreenCla
     found: Dict[ScreenClaim, str] = {}
     if not name:
         return found
+    if re.search(r"washington state|state of washington", place, re.IGNORECASE):
+        return found  # its name alone never says that the state is meant
     # Its Manchester is Manchester-by-the-Sea, Massachusetts, whatever a single sentence says.
     if not region and " ".join(name) in _FAR_FROM_AMERICA:
         namesake = re.compile(rf"\b{re.escape(' '.join(name))}(?:[- ]by[- ]the[- ]sea|,\s+(?:{'|'.join(sorted(_US_AND_CANADA - _ALSO_STATES))}))\b", re.IGNORECASE)

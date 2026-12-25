@@ -2032,13 +2032,13 @@ filmed in New York). Olga's rule: films go on only when no false label is found.
    never `[]`, "no film here".
 5. The key moved to `place2story:v2`, so an answer saved without this check is never read.
 
-**Measured** without spend on 332 labels (`tests/fixtures/place_story_labels.json`): the 117 of the eval, 183 written down from general knowledge before
-their articles were read, and 32 false ones from the review below. All 110 false labels are dropped. 126 of the 222 true ones stay, 55 of 107 in the
+**Measured** without spend on 334 labels (`tests/fixtures/place_story_labels.json`): the 117 of the eval, 183 written down from general knowledge before
+their articles were read, and 34 false ones from the review below. All 112 false labels are dropped. 126 of the 222 true ones stay, 55 of 107 in the
 eval's part. Of its 87 titles, 47 keep at least one label.
 
 **The review of 2026-12-25.** The first version refused a list of wordings and passed 78 of 78 false labels of its own set. Run on 327 other articles
 against 82 places it still allowed about 20 false labels (*The Queen's Gambit* "filmed in Moscow"). The accepting rules were then read, sentence by
-sentence, on three more sets of new articles: 7 false of 397, 4 of 299, 2 of 290. Each class found was closed. These are labels that no model had to ask
+sentence, on four more sets of new articles: 7 false of 397, 4 of 299, 2 of 290, 2 of 198. Each class found was closed. These are labels that no model had to ask
 for, so the rate in use is lower, but it is not proven to be zero: the paid run (storyland-infrastructure#234) is checked by hand.
 
 **Trade-off.** Recall is given up for precision. A true label is lost when the article does not say it (*Sex and the City* filmed in New York), says it in words
