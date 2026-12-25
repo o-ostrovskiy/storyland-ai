@@ -15,7 +15,7 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 | `local_atmosphere_formatter` | The same. |
 | message `local_atmosphere` | No longer carries the location: only the two agents above need it. |
 
-Every other agent, block and message is v18's (`tests/unit/test_location_label_is_data.py`). The label is cleaned like a typed place (`common/place_text.py`, ADR #61).
+Every other agent, block and message is v18's (`tests/unit/test_location_label_is_data.py`). The label is cleaned like a typed place (`common/place_text.py`, ADR #62).
 
 **Cache impact:** the saved near-me outings refill, which this change needs. The discovery and compose caches refill once, and the place→book key moves to `place2book:v3:v19:…`, so saved place answers refill too, which this change does not need.
 
