@@ -54,7 +54,7 @@ def _client(handler):
 
 def test_only_the_running_text_is_read():
     assert read_sections(WIKITEXT) == [
-        ("", "Rome is a historical series."),
+        ("", "⟦Rome⟧ is a historical series."),
         ("Production > Filming", "It was filmed at the Cinecittà studios in Rome."),
     ]
 
@@ -116,6 +116,19 @@ async def test_an_answer_that_cannot_be_read_is_an_error_and_never_no_article(mo
 
     with pytest.raises(WikipediaError):
         await _client(handler).fetch_articles([ONCE])
+
+
+async def test_one_unread_page_among_read_ones_is_an_error_too():
+    """Without it, "Rome" would count as a title that has no article, and "no film here" would be saved."""
+    names = {"Rome (TV series)": {"description": "Television series"}, "Once (film)": {"description": "2007 film"}}
+    server = Server(names, {"Rome (TV series)": "", "Once (film)": "A busker.\n[[Category:2007 films]]"})
+    with pytest.raises(WikipediaError):
+        await _client(server).fetch_articles([ROME, ONCE])
+
+
+def test_italics_are_marked_and_bold_is_not():
+    text = "'''Bold''' and ''The Girl's Day'' and '''''Both'''''."
+    assert read_sections(text) == [("", "Bold and ⟦The Girl's Day⟧ and ⟦Both⟧.")]
 
 
 async def test_pages_without_text_are_an_error():

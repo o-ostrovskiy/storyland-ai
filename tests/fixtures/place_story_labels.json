@@ -1,5 +1,5 @@
 {
-"source": "English Wikipedia, read 2026-12-25, CC BY-SA 4.0. Only the first sentence of each section and the sentences that name the place.",
+"source": "English Wikipedia, read 2026-12-25, CC BY-SA 4.0. Only the first sentence of each section and the sentences that name the place. The labels marked \"review 2026-12-25\" are false ones that an earlier version of the rules let through.",
 "labels": [
 {
 "from": "eval 2026-12-22",
@@ -129,7 +129,7 @@
 "year": 1993,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -179,7 +179,7 @@
 "year": 1950,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -439,7 +439,7 @@
 "year": 2022,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -449,7 +449,7 @@
 "year": 2017,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -619,7 +619,7 @@
 "year": 2023,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -659,7 +659,7 @@
 "year": 2014,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -719,7 +719,7 @@
 "year": 1953,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -799,7 +799,7 @@
 "year": 1999,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -969,7 +969,7 @@
 "year": 2003,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -989,7 +989,7 @@
 "year": 2022,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -999,7 +999,7 @@
 "year": 1954,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -1029,7 +1029,7 @@
 "year": 2013,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -1109,7 +1109,7 @@
 "year": 1969,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -1139,7 +1139,7 @@
 "year": 1956,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -1419,7 +1419,7 @@
 "year": 2000,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -1479,7 +1479,7 @@
 "year": 1965,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -1549,7 +1549,7 @@
 "year": 2020,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -1789,7 +1789,7 @@
 "year": 1999,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -1919,7 +1919,7 @@
 "year": 2008,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2269,7 +2269,7 @@
 "year": 1997,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2289,7 +2289,7 @@
 "year": 2004,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2349,7 +2349,7 @@
 "year": 1987,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2389,7 +2389,7 @@
 "year": 2015,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2469,7 +2469,7 @@
 "year": 2008,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2919,7 +2919,7 @@
 "year": 2016,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2959,7 +2959,7 @@
 "year": 1963,
 "claim": "filmed_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2998,6 +2998,326 @@
 "title": "Skyfall",
 "year": 2012,
 "claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Paris",
+"kind": "series",
+"title": "The Queen's Gambit",
+"year": 2020,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Las Vegas",
+"kind": "series",
+"title": "The Queen's Gambit",
+"year": 2020,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Mexico City",
+"kind": "series",
+"title": "The Queen's Gambit",
+"year": 2020,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Moscow",
+"kind": "series",
+"title": "The Queen's Gambit",
+"year": 2020,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Stockholm",
+"kind": "film",
+"title": "Skyfall",
+"year": 2012,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "New York",
+"kind": "film",
+"title": "Ferris Bueller's Day Off",
+"year": 1986,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Detroit",
+"kind": "film",
+"title": "The Avengers",
+"year": 2012,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Las Vegas",
+"kind": "series",
+"title": "House of Cards",
+"year": 2013,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "London",
+"kind": "series",
+"title": "Gossip Girl",
+"year": 2007,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Berlin",
+"kind": "film",
+"title": "The Danish Girl",
+"year": 2015,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Cambridge",
+"kind": "series",
+"title": "The Handmaid's Tale",
+"year": 2017,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Washington, D.C.",
+"kind": "film",
+"title": "The Ring",
+"year": 2002,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Las Vegas",
+"kind": "series",
+"title": "Longmire",
+"year": 2012,
+"claim": "filmed_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Paris",
+"kind": "film",
+"title": "Before Midnight",
+"year": 2013,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Chicago",
+"kind": "film",
+"title": "Before Midnight",
+"year": 2013,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Vienna",
+"kind": "film",
+"title": "Before Sunset",
+"year": 2004,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Vancouver",
+"kind": "film",
+"title": "Fifty Shades of Grey",
+"year": 2015,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Venice",
+"kind": "film",
+"title": "Death on the Nile",
+"year": 2022,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Los Angeles",
+"kind": "series",
+"title": "NCIS",
+"year": 2003,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Boston",
+"kind": "series",
+"title": "Grey's Anatomy",
+"year": 2005,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Berlin",
+"kind": "series",
+"title": "Money Heist",
+"year": 2017,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "New York",
+"kind": "film",
+"title": "The Two Faces of January",
+"year": 2014,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "London",
+"kind": "film",
+"title": "Aftersun",
+"year": 2022,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Jordan",
+"kind": "film",
+"title": "The Wolf of Wall Street",
+"year": 2013,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Liverpool",
+"kind": "film",
+"title": "Candyman",
+"year": 1992,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "New York",
+"kind": "film",
+"title": "The Truman Show",
+"year": 1998,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "New York",
+"kind": "series",
+"title": "1899",
+"year": 2022,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Sydney",
+"kind": "series",
+"title": "Alias",
+"year": 2001,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Paris",
+"kind": "film",
+"title": "Last Night in Soho",
+"year": 2021,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Manchester",
+"kind": "film",
+"title": "Manchester by the Sea",
+"year": 2016,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Chicago",
+"kind": "film",
+"title": "Yi Yi",
+"year": 2000,
+"claim": "set_here",
+"true": false,
+"kept": false
+},
+{
+"from": "review 2026-12-25",
+"place": "Greece",
+"kind": "series",
+"title": "Gavin & Stacey",
+"year": 2007,
+"claim": "set_here",
 "true": false,
 "kept": false
 }
@@ -3877,7 +4197,7 @@
 "sections": [
 [
 "",
-"Skyfall is a 2012 spy film and the twenty-third in the James Bond series produced by Eon Productions.\nPrincipal photography began that November after the film's title was revealed and lasted until March 2012, with filming locations including London, Shanghai, Istanbul, and Scotland."
+"⟦Skyfall⟧ is a 2012 spy film and the twenty-third in the ⟦James Bond⟧ series produced by Eon Productions.\nPrincipal photography began that November after the film's title was revealed and lasted until March 2012, with filming locations including London, Shanghai, Istanbul, and Scotland."
 ],
 [
 "Plot",
@@ -3885,11 +4205,11 @@
 ],
 [
 "Production > Pre-production > Casting",
-"The main cast was announced at a press conference held at the Corinthia Hotel in London on 3 November 2011, fifty years after Sean Connery had been announced as James Bond in the film Dr.\nBérénice Marlohe was cast as Séverine, saved from the Macau sex trade by Silva and now working as his representative."
+"The main cast was announced at a press conference held at the Corinthia Hotel in London on 3 November 2011, fifty years after Sean Connery had been announced as James Bond in the film ⟦Dr.\nBérénice Marlohe was cast as Séverine, saved from the Macau sex trade by Silva and now working as his representative."
 ],
 [
 "Production > Filming",
-"Principal photography was scheduled to take up to 133 days, although actually took 128.\nMendes confirmed that China would feature in the film, with shooting scheduled for Shanghai and \"other parts\" of the country.\nScenes with the principal actors were not filmed on location in Shanghai, but in the UK.\nThe Virgin Active pool in London's Canary Wharf acted as Bond's hotel pool, Ascot Racecourse stood in for Shanghai Pudong International Airport, and London's Broadgate Tower was used as the entrance and lobby of the Shanghai office building.\nThe Golden Dragon casino in Macau was constructed on a sound stage at Pinewood Studios, with 300 floating lanterns and two 30-foot-high dragon heads lighting the set.\nThe production received permission to shoot second unit aerial footage of Shanghai from a helicopter loaned by the Chinese government.\nThe first official image from the film was released on 1 February 2012, showing Craig on set at Pinewood within a recreation of a Shanghai skyscraper.\nIn the film, the fictionalised island is located near Macau."
+"Principal photography was scheduled to take up to 133 days, although actually took 128.\nMendes confirmed that China would feature in the film, with shooting scheduled for Shanghai and \"other parts\" of the country.\nScenes with the principal actors were not filmed on location in Shanghai, but in the UK.\nThe Virgin Active pool in London's Canary Wharf acted as Bond's hotel pool, Ascot Racecourse stood in for Shanghai Pudong International Airport, and London's Broadgate Tower was used as the entrance and lobby of the Shanghai office building.\nThe Golden Dragon casino in Macau was constructed on a sound stage at Pinewood Studios, with 300 floating lanterns and two 30-foot-high dragon heads lighting the set.\nThe production received permission to shoot second unit aerial footage of Shanghai from a helicopter loaned by the Chinese government.\nThe first official image from the film was released on 1 February 2012, showing Craig on set at Pinewood within a recreation of a Shanghai skyscraper.\nIn the film, the fictionalised island is located near Macau.\nThe Hashima setting was included after Craig met with Swedish film-maker Thomas Nordanstad while shooting ⟦The Girl with the Dragon Tattoo⟧ in Stockholm."
 ]
 ]
 },
@@ -6521,39 +6841,43 @@
 "sections": [
 [
 "",
-"Grey's Anatomy is an American medical drama television series focusing on the personal and professional lives of surgical interns, residents, and attendings at the fictional Seattle Grace Hospital (later renamed Seattle Grace Mercy West Hospital, and currently Grey Sloan Memorial Hospital).\nSet in Seattle, Washington, the series is filmed primarily in Los Angeles, California."
+"⟦Grey's Anatomy⟧ is an American medical drama television series focusing on the personal and professional lives of surgical interns, residents, and attendings at the fictional Seattle Grace Hospital (later renamed Seattle Grace Mercy West Hospital, and currently Grey Sloan Memorial Hospital).\nSet in Seattle, Washington, the series is filmed primarily in Los Angeles, California."
 ],
 [
 "Plot",
-"The series follows the life of Meredith Grey (Ellen Pompeo), the daughter of world renowned general surgeon Ellis Grey (Kate Burton), starting from her acceptance into the surgical residency program at the fictional Seattle Grace Hospital (later named Seattle Grace Mercy West, and finally, Grey Sloan Memorial Hospital).\nIn addition to Webber, Burke, and Shepherd, the surgical wing is primarily supervised by Addison Montgomery (Kate Walsh), Shepherd's ex-wife and the head of OB/GYN, neonatal and fetal surgery who leaves for Los Angeles at the end of Season 3; Mark Sloan (Eric Dane), head of plastic surgery and also certified in ENT surgery; Callie Torres (Sara Ramirez), a resident who later becomes head of orthopedic surgery and leaves Seattle for New York at the end of Season 12; Erica Hahn (Brooke Smith), as head of cardiothoracic surgery and Burke's replacement, who leaves Seattle Grace in Season 5 after a disagreement with Torres; Owen Hunt (Kevin McKidd), as head of trauma surgery who later marries and divorces Yang; Arizona Robbins (Jessica Capshaw), as head of pediatric surgery, and later head of maternal/fetal surgery who marries Torres; Teddy Altman (Kim Raver), as head of cardiothoracic surgery who departs at the end of Season 8 but returns in Season 14, later marrying Hunt; and Amelia Shepherd (Caterina Scorsone), Derek's sister, who is hired to replace him as head of neurosurgery.\nLexie Grey (Chyler Leigh), Meredith's paternal half-sister, joins the residency program in season 4 until her death with her love interest Sloan in a plane crash at the end of Season 8, after which Seattle Grace is renamed Grey Sloan Memorial Hospital in their memory.\nFormer Mercy West residents April Kepner (Sarah Drew) and Jackson Avery (Jesse Williams) join Seattle Grace following a hospital merger in Season 6."
+"The series follows the life of Meredith Grey (Ellen Pompeo), the daughter of world renowned general surgeon Ellis Grey (Kate Burton), starting from her acceptance into the surgical residency program at the fictional Seattle Grace Hospital (later named Seattle Grace Mercy West, and finally, Grey Sloan Memorial Hospital).\nIn addition to Webber, Burke, and Shepherd, the surgical wing is primarily supervised by Addison Montgomery (Kate Walsh), Shepherd's ex-wife and the head of OB/GYN, neonatal and fetal surgery who leaves for Los Angeles at the end of Season 3; Mark Sloan (Eric Dane), head of plastic surgery and also certified in ENT surgery; Callie Torres (Sara Ramirez), a resident who later becomes head of orthopedic surgery and leaves Seattle for New York at the end of Season 12; Erica Hahn (Brooke Smith), as head of cardiothoracic surgery and Burke's replacement, who leaves Seattle Grace in Season 5 after a disagreement with Torres; Owen Hunt (Kevin McKidd), as head of trauma surgery who later marries and divorces Yang; Arizona Robbins (Jessica Capshaw), as head of pediatric surgery, and later head of maternal/fetal surgery who marries Torres; Teddy Altman (Kim Raver), as head of cardiothoracic surgery who departs at the end of Season 8 but returns in Season 14, later marrying Hunt; and Amelia Shepherd (Caterina Scorsone), Derek's sister, who is hired to replace him as head of neurosurgery.\nLexie Grey (Chyler Leigh), Meredith's paternal half-sister, joins the residency program in season 4 until her death with her love interest Sloan in a plane crash at the end of Season 8, after which Seattle Grace is renamed Grey Sloan Memorial Hospital in their memory.\nFormer Mercy West residents April Kepner (Sarah Drew) and Jackson Avery (Jesse Williams) join Seattle Grace following a hospital merger in Season 6.\nAvery and Koracick also depart in Season 17, with Avery moving to Boston to take over his family's charitable foundation and Koracick leaving to assist him.\nIn Season 19, new interns Simone Griffith (Alexis Floyd), Benson \"Blue\" Kwan (Harry Shum Jr.), Jules Millin (Adelaide Kane), Mika Yasuda (Midori Francis) and Lucas Adams (Niko Terho), Derek and Amelia's nephew, join the program; Meredith moves to Boston, reducing her role at Grey Sloan while she works on a cure for Alzheimer's disease, and Pierce departs to further her own career in Chicago.\nIn Season 20, Marsh resigns from his role as Residency Director and moves to Boston with Meredith, leaving Bailey to be the new Residency Director."
 ],
 [
 "Series synopsis",
-"Grey's Anatomy chronicles the lives of surgical interns, residents, and attendings at the fictional Grey Sloan Memorial Hospital (formerly Seattle Grace Hospital, Season 1–6; Seattle Grace Mercy West Hospital, Season 6–9; and then Grey Sloan Memorial Hospital, Season 9–present), as the interns progressively evolve into seasoned doctors under the guidance of their residents, attendings, and the chief of surgery."
+"⟦Grey's Anatomy⟧ chronicles the lives of surgical interns, residents, and attendings at the fictional Grey Sloan Memorial Hospital (formerly Seattle Grace Hospital, Season 1–6; Seattle Grace Mercy West Hospital, Season 6–9; and then Grey Sloan Memorial Hospital, Season 9–present), as the interns progressively evolve into seasoned doctors under the guidance of their residents, attendings, and the chief of surgery."
 ],
 [
 "Cast, characters, and appearance period > Main cast",
-"The five characters who are first introduced in the series premiere as surgical interns are Meredith Grey, Cristina Yang, Izzie Stevens, Alex Karev, and George O'Malley.\nMontgomery is Shepherd's estranged wife who arrives in Seattle seeking reconciliation with him, Sloan is Shepherd's former best friend, who aided the breakdown of his marriage by having an affair with Montgomery, while Torres is introduced as a love-interest, and eventual wife for O'Malley.\nThe penultimate episode of Season 3 introduces Lexie Grey, Meredith's half-sister who unexpectedly decides to pursue her internship at Seattle Grace Hospital after her mother's sudden death, and begins an on-again, off-again relationship with Sloan.\nO'Malley dies in the Season 6 premiere, due to injuries sustained from saving a woman from being hit by a bus, and Stevens later departs Seattle following a communication breakdown with her then-husband Karev following the Seattle Grace merger with Mercy West Hospital.\nNew characters are introduced as Seattle Grace Hospital merges with Mercy West Hospital.\nResidents April Kepner and Jackson Avery transfer to Seattle Grace Hospital from Mercy West Hospital, and Avery has a brief relationship with Lexie, until she reunites with Sloan.\nHowever, all plans are put on hold when several doctors from Seattle Grace Mercy West Hospital are engaged in a plane crash, which kills Lexie and endangers Meredith, Shepherd, Yang, Sloan and Robbins in the Season 8 finale.\nIn the Season 9 premiere, Sloan dies due to sustained injuries from the plane crash following a brief relapse of temporary health (\"the surge\") and the remaining characters work through their post traumatic stress and Robbins's loss of limb by way of suing Seattle Grace Mercy West, as the hospital was responsible for putting the surgeons on the plane.\nThey all club together and buy Seattle Grace Mercy West, with the help of the Harper Avery Foundation, and they become the Board of Directors, once being called the \"Grey-Sloan 7\".\nRiggs departed and Altman returned to Seattle toward the beginning of Season 14.\nMeredith Grey, one of the last remaining original characters of the series, as well as Pierce, both depart Seattle during the course of Season 19 and appear in recurring and guest capacities afterwards, respectively."
+"The five characters who are first introduced in the series premiere as surgical interns are Meredith Grey, Cristina Yang, Izzie Stevens, Alex Karev, and George O'Malley.\nMontgomery is Shepherd's estranged wife who arrives in Seattle seeking reconciliation with him, Sloan is Shepherd's former best friend, who aided the breakdown of his marriage by having an affair with Montgomery, while Torres is introduced as a love-interest, and eventual wife for O'Malley.\nThe penultimate episode of Season 3 introduces Lexie Grey, Meredith's half-sister who unexpectedly decides to pursue her internship at Seattle Grace Hospital after her mother's sudden death, and begins an on-again, off-again relationship with Sloan.\nO'Malley dies in the Season 6 premiere, due to injuries sustained from saving a woman from being hit by a bus, and Stevens later departs Seattle following a communication breakdown with her then-husband Karev following the Seattle Grace merger with Mercy West Hospital.\nNew characters are introduced as Seattle Grace Hospital merges with Mercy West Hospital.\nResidents April Kepner and Jackson Avery transfer to Seattle Grace Hospital from Mercy West Hospital, and Avery has a brief relationship with Lexie, until she reunites with Sloan.\nHowever, all plans are put on hold when several doctors from Seattle Grace Mercy West Hospital are engaged in a plane crash, which kills Lexie and endangers Meredith, Shepherd, Yang, Sloan and Robbins in the Season 8 finale.\nIn the Season 9 premiere, Sloan dies due to sustained injuries from the plane crash following a brief relapse of temporary health (\"the surge\") and the remaining characters work through their post traumatic stress and Robbins's loss of limb by way of suing Seattle Grace Mercy West, as the hospital was responsible for putting the surgeons on the plane.\nThey all club together and buy Seattle Grace Mercy West, with the help of the Harper Avery Foundation, and they become the Board of Directors, once being called the \"Grey-Sloan 7\".\nRiggs departed and Altman returned to Seattle toward the beginning of Season 14.\nThe seventeenth season also saw the departure of Andrew DeLuca, after he was stabbed and ultimately died after pursuing a sex trafficker, and was also the last season to feature both Jackson Avery, who moved to Boston in order to run a family foundation and Koracick, who also moved to Boston to assist Avery, as main characters.\nMeredith Grey, one of the last remaining original characters of the series, as well as Pierce, both depart Seattle during the course of Season 19 and appear in recurring and guest capacities afterwards, respectively."
+],
+[
+"Production and development > Conception",
+"Shonda Rhimes wanted to make a show that she would enjoy watching, and thought it would be interesting to create a show about \"smart women competing against one another\".\nIt was picked up as a mid-season replacement for ⟦Boston Legal⟧ in the 2005 television season.\nThe show was initially scheduled to run in the ⟦Boston Legal⟧ time slot for four weeks."
 ],
 [
 "Production and development > Filming locations and techniques",
-"Rhimes initially considered setting the medical drama in her hometown, Chicago, but ultimately decided on Seattle to distinguish Grey's Anatomy from the Chicago-based series ER.\nFisher Plaza, the former headquarters of Fisher Communications (now merged into Sinclair Broadcast Group) and home to Sinclair's ABC-affiliated KOMO radio and television stations in Seattle, is used for some exterior shots of Grey Sloan Memorial Hospital.\nNotably, air ambulances land on the KOMO-TV news copter's helipad, suggesting the hospital's proximity to the Space Needle (located across the street from Fisher Plaza), the Seattle Monorail, and other iconic landmarks.\nHowever, the hospital used for most exterior and some interior shots is not located in Seattle; these scenes are filmed at the VA Sepulveda Ambulatory Care Center in North Hills, Los Angeles, California, and shots from an interior walkway occasionally show dry California mountains in the background.\nMagnuson Park in Seattle.\nComstock St., in Queen Anne, Seattle, Washington."
+"Rhimes initially considered setting the medical drama in her hometown, Chicago, but ultimately decided on Seattle to distinguish ⟦Grey's Anatomy⟧ from the Chicago-based series ⟦ER⟧.\nFisher Plaza, the former headquarters of Fisher Communications (now merged into Sinclair Broadcast Group) and home to Sinclair's ABC-affiliated KOMO radio and television stations in Seattle, is used for some exterior shots of Grey Sloan Memorial Hospital.\nNotably, air ambulances land on the KOMO-TV news copter's helipad, suggesting the hospital's proximity to the Space Needle (located across the street from Fisher Plaza), the Seattle Monorail, and other iconic landmarks.\nHowever, the hospital used for most exterior and some interior shots is not located in Seattle; these scenes are filmed at the VA Sepulveda Ambulatory Care Center in North Hills, Los Angeles, California, and shots from an interior walkway occasionally show dry California mountains in the background.\nMagnuson Park in Seattle.\nComstock St., in Queen Anne, Seattle, Washington."
 ],
 [
 "Broadcast history",
-"Grey's Anatomy first season commenced airing as a mid-season replacement to Boston Legal on March 27, 2005, and concluded on May 22, 2005.\nDuring season 6, Grey's Anatomy aired a series of webisodes entitled Seattle Grace: On Call at ABC.com.\nThis was followed up with Seattle Grace: On Call, Seattle Grace: Message of Hope, aired during the beginning of season 7."
+"⟦Grey's Anatomy⟧ first season commenced airing as a mid-season replacement to ⟦Boston Legal⟧ on March 27, 2005, and concluded on May 22, 2005.\nDuring season 6, ⟦Grey's Anatomy⟧ aired a series of webisodes entitled ⟦Seattle Grace: On Call⟧ at ABC.com.\nThis was followed up with ⟦Seattle Grace: On Call⟧, ⟦Seattle Grace: Message of Hope⟧, aired during the beginning of season 7."
 ],
 [
 "Reception > Critical response",
-"Grey's Anatomy has been well received among critics.\nVictor Balta said \"they've demonstrated an easy chemistry that makes for some of the great comic relief around Seattle Grace Hospital.\nMatt Mitovich of TV Guide noted that Robbins \"quickly established herself as a fan favorite\", describing her as \"a breath of fresh air in the often-angsty halls of Seattle Grace."
+"⟦Grey's Anatomy⟧ has been well received among critics.\nVictor Balta said \"they've demonstrated an easy chemistry that makes for some of the great comic relief around Seattle Grace Hospital.\" Addison Montgomery was deemed \"sassy and bright and interesting.\" ⟦TV Guide⟧ said of Walsh's stint on ⟦Grey's Anatomy⟧ that she \"adds spice to an already hot show.\" Callie Torres, after having previously received mixed reviews, was praised for her bisexual storyline.\nMatt Roush of ⟦TV Guide⟧ commented: \"Hunt is the most encouraging thing to happen to ⟦Grey's Anatomy⟧ in quite a while.\" Matt Mitovich of ⟦TV Guide⟧ noted that Robbins \"quickly established herself as a fan favorite\", describing her as \"a breath of fresh air in the often-angsty halls of Seattle Grace."
 ],
 [
-"Spin-offs and adaptations > Private Practice",
-"On February 21, 2007, The Wall Street Journal reported that ABC was pursuing a spin-off medical drama television series for Grey's Anatomy featuring Walsh's character, Addison Montgomery.\nThe backdoor pilot that aired on May 3, 2007, sees Montgomery take a leave of absence from Seattle Grace Hospital, to visit her best-friend from Los Angeles, Naomi Bennett (Merrin Dungey, later Audra McDonald), a reproductive endocrinology and infertility specialist."
+"Spin-offs and adaptations > ⟦Private Practice⟧",
+"On February 21, 2007, ⟦The Wall Street Journal⟧ reported that ABC was pursuing a spin-off medical drama television series for ⟦Grey's Anatomy⟧ featuring Walsh's character, Addison Montgomery.\nThe backdoor pilot that aired on May 3, 2007, sees Montgomery take a leave of absence from Seattle Grace Hospital, to visit her best-friend from Los Angeles, Naomi Bennett (Merrin Dungey, later Audra McDonald), a reproductive endocrinology and infertility specialist."
 ],
 [
-"Spin-offs and adaptations > Station 19",
-"On May 16, 2017, Channing Dungey announced at the ABC Upfronts that the network ordered another Grey's Anatomy spin-off, this one focusing on firefighters in Seattle."
+"Spin-offs and adaptations > ⟦Station 19⟧",
+"On May 16, 2017, Channing Dungey announced at the ABC Upfronts that the network ordered another ⟦Grey's Anatomy⟧ spin-off, this one focusing on firefighters in Seattle."
 ]
 ]
 },
@@ -6879,11 +7203,11 @@
 ],
 [
 "Production",
-"Development of The Handmaid's Tale began with Ilene Chaiken at Showtime, but the network passed on the pilot, and Chaiken was hired as showrunner for Empire.\nFilming on the series took place in Toronto, Mississauga, Brantford, Hamilton, Burlington, Oakville, and Cambridge, Ontario, from September 2016 to February 2017.\nSeason 2 was filmed in Ontario, primarily in Toronto, but some scenes were shot in Hamilton and Cambridge.\nSeason 3 started production in Toronto in October 2018.\nSeason 5 started production in Toronto in February 2022 and continued through July 2022."
+"Development of ⟦The Handmaid's Tale⟧ began with Ilene Chaiken at Showtime, but the network passed on the pilot, and Chaiken was hired as showrunner for ⟦Empire⟧.\nFilming on the series took place in Toronto, Mississauga, Brantford, Hamilton, Burlington, Oakville, and Cambridge, Ontario, from September 2016 to February 2017.\nIf you hit a home run, you want energy to go around the bases, you want enough story to keep going, if you can hook the audience to care about these people enough that they're actually crying at the finale.\" Season 2 was filmed in Ontario, primarily in Toronto, but some scenes were shot in Hamilton and Cambridge.\nSeason 3 started production in Toronto in October 2018.\nScenes for season 3 were also filmed in Cambridge and Hamilton, Ontario as well as in Washington, D.C.\nCambridge, Ontario was nominated by the Location Managers Guild International for \"Outstanding Film Office\" for their work on this season.\nSeason 5 started production in Toronto in February 2022 and continued through July 2022."
 ],
 [
 "Reception > Critical response > Season 4",
-"On Rotten Tomatoes, the fourth season earned positive reviews from 69% of 45 critics.\nMatthew Gilbert of The Boston Globe wrote, \"the dystopian drama has exceeded the natural lifespan of its story, as it plows forward with nothing new to say, tinkling cymbals and sounding brass."
+"On Rotten Tomatoes, the fourth season earned positive reviews from 69% of 45 critics.\nKristen Baldwin of ⟦Entertainment Weekly⟧ gave it a \"C+\" grade and wrote that the series \"delivers on some long-delayed promises, but ultimately it's too little, too late.\" Matthew Gilbert of ⟦The Boston Globe⟧ wrote, \"the dystopian drama has exceeded the natural lifespan of its story, as it plows forward with nothing new to say, tinkling cymbals and sounding brass.\" In a more positive review from Jen Chaney of ⟦Vulture⟧, she wrote, \"Thankfully, season four finally regains some momentum and forward motion."
 ]
 ]
 },
@@ -7115,6 +7439,439 @@
 [
 "Release and reception > Contemporary reviews",
 "In comparing the film to its predecessor, Dr.\nFor this mad melodramatization of a desperate adventure of Bond with sinister characters in Istanbul and on the Orient Express is fictional exaggeration on a grand scale and in a dashing style, thoroughly illogical and improbable, but with tongue blithely wedged in cheek.\nThe cast perform with an amusing combo of tongue-in-cheek and seriousness and the Istanbul location is an added bonus.\""
+]
+]
+},
+"series|The Queen's Gambit|2020": {
+"page": "The Queen's Gambit (miniseries)",
+"sections": [
+[
+"Overview",
+"⟦The Queen's Gambit⟧ follows the life of an orphan chess prodigy, Elizabeth Harmon, during her quest to become an elite chess player while struggling with emotional problems, drugs and alcohol dependency.\nWith help from her oldest friend Jolene, with whom she grew up in the orphanage, she prepares for a major international chess tournament against the world's best players in Moscow."
+],
+[
+"Production > Production design and filming",
+"Production designer Uli Hanisch developed the series' sets to evoke the aesthetic of the 1950s and 1960s.\nMuch of the series was filmed in Berlin because interiors found there could stand in for a large number of the show's locations, including Las Vegas, Cincinnati, Mexico City, Moscow, and Paris.\nLocations used in and near Berlin included the Kino International (for a restaurant, actually the Panorama Bar), the Berlin Zoo (for the zoo scene in Mexico City), the  vintage clothes store Humana (for Ben Snyder's Department in Louisville, Kentucky), Schloss Schulzendorf (for the Methuen Home orphanage), the Rathaus Spandau (for a hotel lobby in Cincinnati), the Meistersaal in Kreuzberg (for the Cincinnati tournament), Palais am Funkturm (for the Hotel Mariposa in Las Vegas), the Protestant University of Applied Sciences in Zehlendorf (for the US Championship games location), Haus Cumberland and its Café Grosz (for the Paris tournament), the Bode Museum (for scenes that take place in Paris), Karl-Marx-Allee (exterior of a hotel in Moscow); the final scene of Beth walking in Moscow was filmed at Rosengarten Square, also on Karl-Marx-Allee.\nThe Bärensaal (aka Bear hall) in the Altes Stadthaus was used for scenes set at the Moscow Tournament."
+]
+]
+},
+"film|Ferris Bueller's Day Off|1986": {
+"page": "Ferris Bueller's Day Off",
+"sections": [
+[
+"Production > Casting",
+"Hughes said that he had Matthew Broderick in mind when he wrote the screenplay, saying Broderick was the only actor he could think of who could pull off the role, calling him clever and charming.\n\"Richard Nixon introduced me to a man named Bill Safire, who's a ⟦New York Times⟧ columnist."
+],
+[
+"Production > Filming",
+"\"Chicago is what I am,\" said Hughes.\nIt's funny—nobody ever says anything to Woody Allen about always filming in New York.\nAmerica has this great reverence for New York."
+],
+[
+"Reception > Critical response",
+"The film largely received positive reviews from critics.\nEssayist Steve Almond called ⟦Ferris⟧ \"the most sophisticated teen movie [he] had ever seen,\" adding that while Hughes had made a lot of good movies, ⟦Ferris⟧ was the \"one film [he] would consider true art, [the] only one that reaches toward the ecstatic power of teendom and, at the same time, exposes the true, piercing woe of that age.\" Almond also applauded Ruck's performance, going so far as saying he deserved the Academy Award for Best Supporting Actor of 1986: \"His performance is what elevates the film, allows it to assume the power of a modern parable.\"  ⟦The New York Times⟧ reviewer Nina Darnton criticized Mia Sara's portrayal of Sloane for lacking \"the specific detail that characterized the adolescent characters in Hughes's other films,\" asserting she \"created a basically stable but forgettable character.\" Conversely, Darnton praised Ruck and Grey's performances: \nDavid Denby of ⟦New York Magazine⟧, called the film \"a nauseating distillation of the slack, greedy side of Reaganism.\" Author Christina Lee agreed, adding it was a \"splendidly ridiculous exercise in unadulterated indulgence,\" and the film \"encapsulated the Reagan era's near solipsist worldview and insatiable appetite for immediate gratification—of living in and for the moment...\" Gene Siskel panned the film from a Chicago-centric perspective, saying: \"Ferris Bueller doesn't do anything much fun ... [t]hey don't even sit in the bleachers where all the kids like to sit when they go to Cubs games.\" Siskel did enjoy the chemistry between Jennifer Grey and Charlie Sheen."
+]
+]
+},
+"film|The Avengers|2012": {
+"page": "The Avengers (2012 film)",
+"sections": [
+[
+"Production > Pre-production",
+"By April 2010, Joss Whedon was nearing the completion of a deal to direct the film and to revise Penn's script, and was officially announced in July 2010.\nParts of the film were also slated to be shot in Michigan, but plans to film in Detroit were scrapped after Governor Rick Snyder proposed a budget that would eliminate a film tax incentive."
+],
+[
+"Production > Filming",
+"Principal photography began on April 25, 2011, at Albuquerque Studios in Albuquerque, New Mexico, with the working title ⟦Group Hug⟧.\nAdditional scenes were shot at Public Square and the Detroit–Superior Bridge, with Public Square's southwest quadrant transformed into Stuttgart, Germany for filming."
+]
+]
+},
+"series|House of Cards|2013": {
+"page": "House of Cards (American TV series)",
+"sections": [
+[
+"Production > Filming > Locations",
+"Principal photography for the first season began in January 2012 in Harford County, Maryland, on the Eastern seaboard of the United States.\nIn December 2014, the show filmed in Española, Santa Fe, and Las Vegas, New Mexico."
+]
+]
+},
+"series|Gossip Girl|2007": {
+"page": "Gossip Girl",
+"sections": [
+[
+"Production > Filming locations",
+"Primarily filming in New York, ⟦Gossip Girl⟧ has been declared by ⟦New York Magazine⟧ as the \"Most Restauranty Show Since ⟦Sex and the City⟧\", citing the pilot episode filming locales such as the Japanese restaurant Geisha, the Campbell Apartment where Nate and Serena were filmed having sex, and the New York Palace Hotel bar Gilt.\n⟦Victor/Victrola⟧ filmed the fictional infamous Chuck Bass burlesque club, Victrola, at The Box Manhattan, a sister club to The Box Soho in London."
+]
+]
+},
+"film|The Danish Girl|2015": {
+"page": "The Danish Girl (film)",
+"sections": [
+[
+"Production > Filming",
+"Filming was projected to start in Spring 2010 in Berlin."
+]
+]
+},
+"film|The Ring|2002": {
+"page": "The Ring (2002 film)",
+"sections": [
+[
+"",
+"⟦The Ring⟧ is a 2002 American supernatural horror film directed by Gore Verbinski and written by Ehren Kruger.\nPrincipal photography took place from November 2001 to April 2002, primarily in the State of Washington, with cinematographer Bojan Bazelli."
+],
+[
+"Production > Filming",
+"⟦The Ring⟧ was filmed in 2001, primarily in the State of Washington in numerous locations, including Seattle, Port Townsend, Whidbey Island, Bellingham, Monroe and Stanwood."
+]
+]
+},
+"series|Longmire|2012": {
+"page": "Longmire (TV series)",
+"sections": [
+[
+"Development and production",
+"⟦Longmire⟧ received a pilot order on December 14, 2010.\nThe story is set in northern Wyoming, but the series was filmed in several locations in New Mexico, including Santa Fe, Eagle Nest, Espanola,  Red River, Las Vegas, Lamy, Pecos and the Valles Caldera.\nIt took place primarily in Las Vegas, New Mexico, and the town is shown in the series.\nBy June, the interior scenes had been filmed at Garson Studios; location photography was underway in various New Mexico locations including Santa Fe, Las Vegas, Valles Caldera, Pecos, and other sites in the northern part of the state."
+]
+]
+},
+"film|Before Midnight|2013": {
+"page": "Before Midnight",
+"sections": [
+[
+"Plot",
+"Nine years after reuniting in Paris, Jesse and Céline are now in a relationship and have twin daughters.\nAfter vacationing with the couple and the girls on the Greek Peloponnese peninsula, Hank flies home to Chicago where he lives with his mother, Jesse's ex-wife.\nJesse wants them to consider moving to Chicago so he can be closer to Hank, which Céline is opposed to unless they can share custody, and thinks will cost her any chance of a career outside her family."
+]
+]
+},
+"film|Before Sunset|2004": {
+"page": "Before Sunset",
+"sections": [
+[
+"Plot",
+"Nine years after meeting Céline in Vienna, Jesse has written a bestselling novel; ⟦This Time⟧, based on their time together.\nTheir conversation soon becomes deeply personal, and they passionately discuss work, politics and lament their failure to meet again in Vienna or exchange contact details.\nThrough both of their relationship stories, it becomes apparent that neither of them had a connection with anyone else before or after their Vienna encounter.\nJesse insists on walking Céline to her door, then persuades her to play a waltz on her guitar, which she wrote about their encounter in Vienna."
+]
+]
+},
+"film|Fifty Shades of Grey|2015": {
+"page": "Fifty Shades of Grey (film)",
+"sections": [
+[
+"",
+"⟦Fifty Shades of Grey⟧ is a 2015 erotic romantic drama film directed by Sam Taylor-Johnson from a screenplay by Kelly Marcel.\nReshoots involving scenes between Dornan and Johnson took place in Vancouver during the week of October 2014."
+],
+[
+"Plot",
+"Twenty-one year old Anastasia \"Ana\" Steele is an English literature major at Washington State University Vancouver."
+],
+[
+"Production > Filming",
+"In September, filming was scheduled to start on November 5, 2013, in Vancouver, British Columbia.\nScenes were filmed in the Gastown district of Vancouver.\nThe University of British Columbia serves as Washington State University Vancouver, from which Ana graduates.\nThe Fairmont Hotel Vancouver was used as the Heathman Hotel.\nReshoots involving scenes between Dornan and Johnson took place in Vancouver during the week of October 13, 2014."
+]
+]
+},
+"film|Death on the Nile|2022": {
+"page": "Death on the Nile (2022 film)",
+"sections": [
+[
+"",
+"⟦Death on the Nile⟧ is a 2022 mystery film directed by Kenneth Branagh from a screenplay by Michael Green, based on the 1937 novel of the same name by Agatha Christie, and the second big screen adaptation of Christie's novel, following the 1978 film.\nA sequel, ⟦A Haunting in Venice⟧, followed in 2023."
+],
+[
+"Sequel",
+"In a December 2017 interview with the Associated Press, Branagh discussed developing the adaptation of ⟦Death on the Nile⟧ with the possibility of more films to follow, potentially creating a new \"cinematic universe\" of Christie films:\nProduction for ⟦A Haunting in Venice⟧ began November 2022, and the film was released September 15, 2023."
+]
+]
+},
+"series|NCIS|2003": {
+"page": "NCIS (TV series)",
+"sections": [
+[
+"",
+"⟦NCIS⟧ is an American military police procedural television series and the first installment within the ⟦NCIS⟧ media franchise.\nIn season six, a two-part episode led to a spin-off series, ⟦NCIS: Los Angeles⟧."
+],
+[
+"Episodes > Backdoor pilots > ⟦NCIS: Los Angeles⟧",
+"The two-part ⟦NCIS⟧ season-six episode \"Legend\" serves as the backdoor pilot of ⟦NCIS: Los Angeles⟧.\nRocky Carroll recurs on ⟦NCIS: Los Angeles⟧ as his ⟦NCIS⟧ character Director Leon Vance, while Pauley Perrette has appeared twice as Abby, and Michael Weatherly has appeared once as Anthony DiNozzo.\n⟦NCIS⟧ guest stars reprising roles between series include David Dayan Fisher as CIA Officer Trent Kort, in the season finale of ⟦NCIS: Los Angeles⟧, and Kelly Hu as Lee Wuan Kai in ⟦NCIS: Los Angeles⟧ and later in an episode of ⟦NCIS⟧.\nJackson has appeared on ⟦NCIS: Los Angeles⟧ as his ⟦JAG⟧ character Admiral A."
+],
+[
+"Production > Crew changes",
+"It was reported in May 2007 that Donald P.\nIn fall 2009, Gary Glasberg joined the crew and became the new \"day-to-day\" runner of ⟦NCIS⟧ because Shane Brennan had to focus on his new show, the spin-off ⟦NCIS: Los Angeles⟧."
+],
+[
+"Franchise",
+"⟦NCIS⟧ has produced seven spin-offs: ⟦NCIS: Los Angeles⟧ (2009–2023), ⟦NCIS: New Orleans⟧ (2014–2021), ⟦NCIS: Hawaiʻi⟧ (2021–2024), ⟦NCIS: Sydney⟧ (2023–), ⟦NCIS: Origins⟧ (2024–), ⟦NCIS: Tony & Ziva⟧ (2025) and ⟦NCIS: New York⟧ (2026–)."
+],
+[
+"Franchise > ⟦NCIS: Los Angeles⟧",
+"In November 2008, it was reported that a first spin-off series set in Los Angeles would be introduced with a two-part backdoor pilot during the sixth season of ⟦NCIS⟧.\nIn May 2009, CBS picked up an ⟦NCIS⟧ spin-off series with the title ⟦NCIS: Los Angeles⟧.\n⟦NCIS: Los Angeles⟧ was created by Shane Brennan.\nIn April 2011, ⟦NCIS⟧ creator Donald Bellisario sued CBS over ⟦NCIS: Los Angeles⟧ because of his contract which gave him \"first opportunity\" to develop a spin-off or sequel; the lawsuit was dismissed by a judge in June 2012."
+],
+[
+"Franchise > ⟦NCIS: Sydney⟧",
+"On February 16, 2022, it was reported that a spin-off set in Sydney, Australia, was in the works.\n⟦NCIS: Los Angeles⟧ producer Shane Brennan would be attached to the project."
+]
+]
+},
+"series|Money Heist|2017": {
+"page": "Money Heist",
+"sections": [
+[
+"",
+"⟦Money Heist⟧ (, , ) is a Spanish heist crime drama television series created by Álex Pina.\nSimilar to ⟦Money Heist: The Phenomenon⟧, a two-part documentary involving the producers and cast premiered on Netflix the same day, titled ⟦Money Heist: From Tokyo to Berlin⟧.\nA South Korean remake set in an alternate universe, ⟦Money Heist: Korea – Joint Economic Area⟧, was released in two parts on 24 June and 9 December 2022 respectively, while a direct spin-off, ⟦Berlin⟧, with Pedro Alonso, Itziar Ituño, and Najwa Nimri reprising their roles, was released on 29 December 2023, forming a shared universe."
+],
+[
+"Cast and characters > Recurring",
+"*Roberto García Ruiz as Dimitri Mostovói / Radko Dragić (Oslo; parts 1–2; featured parts 3–4): a veteran Serbian soldier and Helsinki's cousin\n* Clara Alvarado as Ariadna Cascales (parts 1–2): one of the hostages who works in the Mint and seduces Berlin\n* Diana Gómez as Tatiana (featured parts 3–5): the fifth ex-wife of Berlin who is a professional pianist and thief\n* Patrick Criado as Rafael (featured part 5): Berlin's son and Professor's nephew"
+],
+[
+"Production > Casting",
+"Casting took place late in February 2016, spanning more than two months.\nPedro Alonso was cast to play Berlin, whom ⟦La Voz de Galicia⟧ would later characterize as a \"cold, hypnotic, sophisticated and disturbing character, an inveterate macho with serious empathy problems, a white-collar thief who despises his colleagues and considers them inferior.\" The actor's portrayal of the character was inspired by a chance encounter Alonso had the day before receiving his audition script, with \"an intelligent person\" who was \"provocative or even manipulative\" to him.\nAlonso saw high observation skills and an unusual understanding of his surroundings in Berlin, resulting in unconventional and unpredictable character behaviour.\nSimilarities between Berlin and Najwa Nimri's character Zulema in Pina's TV series ⟦Locked Up⟧ were unintentional.\nThe family connection between the Professor and Berlin was not in the original script, but was built into the characters' backstory at the end of part 1 after Morte and Alonso had repeatedly proposed to do so."
+],
+[
+"Production > Music",
+"The series' theme song, \"My Life Is Going On\", was composed by Manel Santisteban, who also served as composer on ⟦Locked Up⟧.\nThe Italian anti-fascist song \"Bella ciao\" plays multiple times throughout the series and accompanies two emblematic key scenes: at the end of the first part the Professor and Berlin sing it in preparation for the heist, embracing themselves as resistance against the establishment, and in the second part it plays during the thieves' escape from the Mint, as a metaphor for freedom."
+],
+[
+"Episodes > Season 1: Parts 1 and 2 (2017)",
+"Part 1 begins with the aftermath of a failed bank robbery by a woman using the alias \"Tokyo\" as a man called the \"Professor\" saves her from being caught by the police.\nThe eight robbers are code-named for cities: Tokyo, Moscow, Berlin, Nairobi, Rio, Denver, Helsinki, and Oslo.\nAt the end of part 2, after 128 hours, the robbers escape from the Mint with €984 million, but Oslo, Moscow and Berlin are killed."
+],
+[
+"Episodes > Season 2: Parts 3 and 4 (2019–2020)",
+"Part 3 begins three years after the heist on the Royal Mint of Spain, and restarts the story showing the robbers enjoying their lives paired-up in diverse locations.\nHowever, when Europol captures Rio with an intercepted phone, the Professor picks up Berlin's old plans to assault the Bank of Spain to force Europol to hand over Rio to prevent his torture.\nFlashbacks to the Professor and Berlin outline the planned new heist and their different approaches to love."
+],
+[
+"Episodes > Season 3: Part 5 Volumes 1 and 2 (2021)",
+"Part 5 Volume 1 begins with Sierra finding the Professor and knocking him out, then tying him up and interrogating him.\nIn a flashback, Berlin convinces his son Rafael to help him steal 12 kilograms of gold with Tatiana, Bogota, and Marseille.\nIt is revealed that the gold is stolen by Rafael and Tatiana because she broke up with Berlin in the past to be with Rafael."
+],
+[
+"Themes and analysis",
+"The series was noted for its subversions of the heist genre.\nExamples include Berlin, who shifts from a robber mistreating hostages, to one of the series' most beloved characters."
+],
+[
+"Broadcast and release > Renewal",
+"In October 2017, Álex Pina said that part 2 had remote but intentional spin-off possibilities, and that his team was open to continue the robbers' story in the form of movies or a Netflix renewal.\nAccording to Pedro Alonso (Berlin), the focus of part 4 would be on saving Nairobi's life and standing by each other to survive.\nSimilar to ⟦Money Heist: The Phenomenon⟧, a two-part documentary involving the producers and cast premiered on Netflix the same day, titled ⟦Money Heist: From Tokyo to Berlin⟧."
+],
+[
+"Reception > Public response",
+"After the move to Netflix, the series remained the most-followed series on Netflix for six consecutive weeks and became one of the most popular series on IMDb.\nWriter Javier Gómez Santander and actor Pedro Alonso (Berlin) rather argued that the Latin world used to feel at the periphery of global importance, but a new sentiment was coming that Spain could compete with the global players in terms of media production levels and give the rest of the world a voice."
+],
+[
+"Adaptation and spin-off > Spin-off series",
+"In November 2021, Netflix announced that the character of Berlin would receive his own self-titled spin-off series, which was released on 29 December 2023.\nThe series is created by Álex Pina and Esther Martínez Lobato, who \"loved the idea of introducing a new gang around Berlin in a completely different emotional state\".\n⟦Berlin⟧ premiered in December 2023."
+]
+]
+},
+"film|The Two Faces of January|2014": {
+"page": "The Two Faces of January (film)",
+"sections": [
+[
+"Plot",
+"In 1962, New York con man Chester MacFarland and his wife Colette are touring Greece."
+],
+[
+"Reception",
+"⟦The Two Faces of January⟧ received mostly positive reviews; it holds an 80% rating based on 127 reviews on review aggregator website Rotten Tomatoes, with an average score of 6.75/10.\nManohla Dargis of ⟦The New York Times⟧ wrote, \"Mr."
+]
+]
+},
+"film|Aftersun|2022": {
+"page": "Aftersun",
+"sections": [
+[
+"Plot",
+"In 1999, Scottish 11-year-old Sophie Patterson travels to a Turkish holiday resort with her 30-year-old father, Calum, who moved to London after separating amicably from her mother."
+],
+[
+"Release and reception",
+"The film premiered as part of Critics' Week during the 2022 Cannes Film Festival, where it won a jury prize.\nIt screened at the Edinburgh International Film Festival, the Melbourne International Film Festival, the Telluride Film Festival, the Toronto International Film Festival, the BFI London Film Festival, the New York Film Festival, the New Hampshire Film Festival, the Adelaide Film Festival, and the Athens International Film Festival."
+]
+]
+},
+"film|The Wolf of Wall Street|2013": {
+"page": "The Wolf of Wall Street (2013 film)",
+"sections": [
+[
+"",
+"⟦The Wolf of Wall Street⟧ is a 2013 American biographical film co-produced and directed by Martin Scorsese, written by Terence Winter, and based on Jordan Belfort's 2007 memoir."
+],
+[
+"Plot",
+"In 1987, twenty-two-year-old Jordan Belfort becomes a Wall Street stockbroker for L.F.\nJordan loses his job following Black Monday, the largest one-day stock market drop since the crash of 1929, and joins Investor's Center, a boiler room brokerage on Long Island, specializing in pink sheet penny stocks.\nBefriending neighbor Donnie Azoff, Jordan and Donnie start their own boiler room brokerage in an auto repair shop.\nJordan's childhood friends Robbie Feinberg, Alden Kupferburg, Nicky Koskoff, Chester Ming, and Toby Welch are recruited as well as drug pusher Brad Bodnick.\nJordan trains them on \"hard sell\" strategies and tactics.\nJordan's methods and salesmanship make his pump and dump scheme successful.\nTo cloak this, Jordan gives the firm the respectable-sounding name of Stratton Oakmont in 1989.\nAn exposé in ⟦Forbes⟧ which dubs Jordan \"The Wolf of Wall Street\" – \"a sort of twisted Robin Hood who takes from the rich and gives to himself and his merry band of brokers\"— initially enrages Belfort until it causes hundreds of ambitious young financiers to flock to the company, thus causing them to expand and move into even bigger offices.\nJordan becomes immensely wealthy, and slides into a decadent lifestyle of prostitutes and drugs, with Stratton Oakmont following suit.\nHe has an affair with lingerie designer Naomi Lapaglia after encountering her at a party; when his wife Teresa finds out and confronts him, Jordan divorces her and marries Naomi in 1991, with them having two kids.\nJordan also hires new security personnel Manny Riskin, and his father “Mad” Max as Stratton Oakmont’s enforcer.\nIn 1993, Jordan illegally makes $22 million in three hours after securing the IPO of Steve Madden, Ltd., founded by Donnie's childhood friend and women's shoes designer Steve Madden, bringing him and his firm further FBI attention.\nJordan tries to bribe agent Denham on his yacht but fails to his chagrin, followed by his subsequent outburst of rage, prompting him to seek a safe place for the money.\nDonnie informs Jordan that he has come upon some \"Lemmon 714\" quaaludes, which the latter refers to as \"the holy grail\" of drugs.\nJordan's private investigator Bo Dietl calls him and tells him he needs to talk to him on a payphone.\nJordan drives to a local country club and calls Bo, who informs him that the FBI is wiretapping his phones.\nWhile talking with Bo, the quaaludes kick in, and Jordan becomes extremely inebriated, struggling to get home in his Lamborghini Countach.\nDonnie chokes on some meat; Jordan ingests cocaine to counteract the quaaludes and saves him using the Heimlich maneuver.\nThe next day, the police arrive and inform Jordan that his car has been trashed.\nJordan's father Max advises him to leave Stratton Oakmont and lie low while Jordan's lawyer negotiates a deal to keep him out of prison.\nIn the midst of his farewell speech, Jordan cannot bear to quit and talks himself into staying, to the relief of his friends and employees, and the dismay of his father.\nIn 1996, Jordan, Donnie, and their wives are on a yacht trip to Italy, when they learn that Emma has died.\nFearing for the money he left under her name in a Swiss account, Jordan announces that they will chart a course to Switzerland to forge her name on a document and save the account before going to London for the funeral.\nAfter their rescue, the plane sent to take them to Geneva is destroyed when a seagull flies into the engine; Jordan takes this as a sign from God to address his worsening drug addiction and attempts to sober up.\nIn 1998, Saurel and Koskoff are arrested due to Saurel laundering drug money through offshore boat racing and the owner of Benihana, Rocky Aoki, the former informing the FBI about Jordan as part of a plea bargain.\nSince the evidence against him is overwhelming, Jordan agrees to gather evidence from the rest of his colleagues in exchange for leniency.\nNow fully disgusted with Jordan's lifestyle, Naomi tells him that she is divorcing him, and is taking full custody of their children, causing Jordan to angrily punch her, relapse on cocaine, and tries to drive away with their daughter, but crashes his car in the driveway.\nLater, Jordan wears a wire to work but slips a note to Donnie, warning him.\nThe note is found by the FBI, who arrest Jordan, then raid and shut down Stratton Oakmont.\nDespite breaching his deal, Jordan receives a reduced sentence of 36 months in a minimum security prison for his testimony, and is released in 2000 after serving 22 months.\nAfter his release, Jordan makes a living hosting seminars on sales techniques, using the same test he used with his founding partners at his firm."
+],
+[
+"Cast",
+"In addition, cameos and smaller roles include Bo Dietl as himself, the real Jordan Belfort as the Auckland Straight Line host at the end of the film, Stephanie Kurtzuba as Kimmie Belzer, Thomas Middleditch as a Stratton broker whose goldfish is eaten by Donnie for slacking off, Jake Hoffman as Steve Madden, Fran Lebowitz as The Honorary  Samantha Stogel, Edward Herrmann as the voiceover in the Stratton Oakmont commercial at the beginning of the film, Steve Buscemi appears through archive footage in an episode of ⟦The Equalizer⟧, and an uncredited Spike Jonze as Dwayne, the head of the Long Island brokerage firm who introduces Belfort to the world of penny stocks."
+]
+]
+},
+"film|Candyman|1992": {
+"page": "Candyman (1992 film)",
+"sections": [
+[
+"",
+"⟦Candyman⟧ is a 1992 American   urban gothic supernatural horror film written and directed by Bernard Rose and starring Virginia Madsen, Tony Todd, Xander Berkeley, Kasi Lemmons, and Vanessa E.\nWhere Barker's story revolved around the themes of the British class system in contemporary Liverpool, Rose chose to refit the story to Cabrini-Green's public housing development in Chicago and instead focus on the themes of race and social class in the inner-city United States."
+],
+[
+"Production",
+"Barker's short story, set in his native Liverpool, was about segregation and the culture of the poor urban areas.\nFor ⟦Candyman⟧, Rose was so shocked by Chicago's \"dynamic\" architecture and large amount of prejudice that he decided to change the Liverpool location to Chicago."
+]
+]
+},
+"film|The Truman Show|1998": {
+"page": "The Truman Show",
+"sections": [
+[
+"",
+"⟦The Truman Show⟧ is a 1998 American comedy-drama film directed by Peter Weir, and written and co-produced by Andrew Niccol.\nNiccol's original spec script was more of a science-fiction thriller, with the story set in New York City."
+],
+[
+"Production > Development",
+"Andrew Niccol completed a one-page film treatment titled ⟦The Malcolm Show⟧ in May 1991.\nThe original draft was more in tone of a science fiction thriller, with the story set in New York City."
+],
+[
+"Legacy > ⟦The Truman Show⟧ delusion",
+"Joel Gold, a psychiatrist at the Bellevue Hospital Center, revealed that by 2008, he had met five patients with schizophrenia (and had heard of another twelve) who believed their lives were reality television shows.\nOne traveled to New York to check whether the World Trade Center had actually fallen, believing the 9/11 attacks to be an elaborate plot twist in his personal storyline."
+]
+]
+},
+"series|1899|2022": {
+"page": "1899 (TV series)",
+"sections": [
+[
+"Premise",
+"Set in 1899, the series follows the diverse and secretive passengers of the steamship ⟦Kerberos⟧ travelling from Southampton in the UK to start new lives in New York City, when they encounter the mysteriously empty ship ⟦Prometheus⟧ which had been lost at sea four months prior."
+],
+[
+"Cast and characters > Main",
+"* Emily Beecham as Maura Henriette Franklin/Singleton, a neurologist and one of the first female doctors in Britain, travelling alone to America\n* Maciej Musiał as Olek, a Polish stoker on his way to New York\n* Clara Rosager as Tove, a young pregnant Danish woman traveling to New York City with her family\n* Alexandre Willaume as Anker, a religious Dane going to New York with his wife Iben, his son Krester, and his daughters Tove and Ada"
+]
+]
+},
+"series|Alias|2001": {
+"page": "Alias (TV series)",
+"sections": [
+[
+"",
+"⟦Alias⟧ is an American spy action thriller television series created by J.\nIt stars Jennifer Garner as Sydney Bristow, a double agent for the Central Intelligence Agency posing as an operative for SD-6, a worldwide criminal and espionage organization.\nThe first two seasons of ⟦Alias⟧ mainly explore Sydney's obligation to hide her true career from her friends and family as she assumes multiple aliases to carry out missions as well as her efforts to take down SD-6 with the help of the CIA."
+],
+[
+"Plot > Season 1 (2001–02)",
+"Seven years before the first episode, Sydney Bristow was an undergraduate student.\nSydney decides to offer her services to the ⟦real⟧ CIA as a double agent.\nMajor plotlines from season 1 include Sydney hiding her triple identity from her friends, both in her personal life and in her SD-6 job, Will Tippin's investigation into Danny's death, the race to find Milo Rambaldi (a 15th century philosopher with an uncanny understanding of the future) artifacts, and the past activities of Sydney's mother.\nSub-plots include Sydney's friendship with Francie, Francie's romantic relationship with Charlie, and Sydney's developing relationship with her CIA handler Michael Vaughn, of whom she is skeptical at first but grows to trust as her life becomes increasingly stressful.\nSeason One focuses on the development of Sydney's character and allows the audience to become familiar with her."
+],
+[
+"Plot > Season 2 (2002–03)",
+"The second season begins with the introduction of Irina Derevko, Sydney's mother, who soon becomes a key character in the series.\nMidway through the second season, the series underwent a \"reboot\" of sorts with Sydney successfully destroying SD-6 and becoming a regular agent for the CIA, still in pursuit of former SD-6 leader Arvin Sloane, his associate Julian Sark, and the Rambaldi artifacts.\nSydney's friends at SD-6, Marcus Dixon and Marshall Flinkman, are finally made aware of her dual identity and recruited into the CIA.\nSydney also begins a romantic relationship with Vaughn, now that their relationship will not endanger them.\nIn the second half of the season, it is revealed that Francie Calfo, Sydney's best friend, was murdered and replaced by Allison Doren, a woman who was transfigured to look exactly like her.\nAllison was then in a position to spy on Sydney and Will.\nThe end of the season saw Will possibly murdered and Sydney killing Allison and then falling unconscious.\nSydney awakens two years later in Hong Kong, unable to remember the two years that have passed."
+],
+[
+"Plot > Season 3 (2003–04)",
+"The third season takes place two years after the events of season 2, with Sydney having been missing and presumed dead.\nThe truth, however, is that Sydney was kidnapped by a terrorist organization called The Covenant, who tried to brainwash her into believing she was an assassin named Julia Thorne.\nEventually Sydney voluntarily had her memories of the two years erased in an attempt to forget some of the deeds she was forced to undertake as Julia and to ensure that one of Rambaldi's most dangerous artifacts would never be found.\nAs Sydney recovers, she begins investigating her absence while reintegrating into the CIA.\nSydney later discovers that her mother and Arvin Sloane had a child together, the result of an affair between the two years before Sydney's birth.\nAt the end of the season, Sydney goes on a mission and encounters Lauren.\nAfter they battle, Lauren begins to taunt Sydney by saying she has information about her past.\nWhen Vaughn shows up, Sydney goes to him, leaving Lauren a chance to attack again.\nVaughn shoots Lauren, and she dies, but before she does, she gives Sydney the number of a security deposit box where she can find information about her past."
+],
+[
+"Plot > Season 4 (2005)",
+"Season 4 begins where season three ended: with Sydney uncovering a shocking, classified document called \"S.A.B.\n47 Project.\" It is explained that the document authorizes Jack Bristow to execute Sydney's mother, who mysteriously placed a contract on Sydney's life (this was apparently something of a retcon to cover for actress Lena Olin presumably not returning to the series).\nThe first page refers to Sydney as the \"active\" subject of a \"project\" that began on April 17, 1975, a possible reference to Project Christmas, and also setting up Jack as either the real head of (or somehow involved with) the Covenant and/or being a descendant of Rambaldi or Rambaldi himself.\nSydney joins a black ops division of the CIA, patterned after SD-6 and run by her one-time nemesis Arvin Sloane.\nMembers of APO (all hand-picked by Sloane) include almost all of the recurring characters from previous seasons, including Jack, Vaughn, Sydney's former partner (and third-season CIA director) Marcus Dixon, the computer and technical genius, Marshall Flinkman, and Vaughn's best friend Eric Weiss (brought in after having to be rescued by Sydney and Vaughn, who he previously believed to have left the CIA).\nSloane's daughter and Sydney's half-sister Nadia Santos also eventually returns to join APO.\nSydney, Jack, Irina, Nadia, and Vaughn parachute in, destroy the device and kill Elena.\nShe battles Sydney until Sloane is forced to shoot his own daughter.\nThe season concludes with Sydney and Vaughn becoming engaged."
+],
+[
+"Plot > Season 5 (2005–06)",
+"As season five begins, Vaughn is abducted.\nSydney learns that Vaughn is under suspicion of being a double agent and that the crash may have been a cover for his extraction.\nVaughn later escapes and explains to Sydney that his real name is André Michaux.\nDuring a mission in recovering a Prophet Five book, Sydney receives a phone call from her doctor with some untimely news – she's pregnant. (This development was created to deal with the actress' real-life pregnancy.) Vaughn is later shot, and apparently killed, on orders of Prophet Five operative Gordon Dean.\nFour months later, as Sydney continues to investigate Vaughn's murder, she works with an assassin and associate of his, Renée Rienne, in order to unearth the inner workings of Prophet Five, while at the same time trailing Dean and his criminal organization \"The Shed\", disguised as a black ops CIA division, very much like SD-6.\nThomas Grace is a brash young agent with unorthodox methods who often butts heads with Sydney.\nRachel Gibson is a computer specialist who, like Sydney, was deceived into thinking she was working for the real CIA and briefly works as a mole within The Shed, as did Sydney within SD-6, before The Shed's destruction by Dean.\nSydney's mom and dad help her deliver her baby girl while under attack in a high-rise in Vancouver, Canada, on a mission in season 5, episode 11: \"Maternal Instinct.\" Shortly afterwards, it's finally revealed that Vaughn is alive—living and hiding in Nepal.\nHowever, he is trapped in Rambaldi's tomb by a critically wounded Jack, who sacrifices himself via a bomb to avenge all the pain Sloane caused Sydney over the years.\nSydney tracks Sark and the Horizon to Hong Kong, finding Irina.\nSydney and Vaughn are semi-retired and married, with a second child named Jack in honor of Sydney's father.\nDaughter Isabelle exhibits the same ability to complete the CIA test that marked Sydney's inborn skills to be an ideal agent at that age.\nAfter Isabelle completes the puzzle, Sydney calls to her from outside, asking what she is doing."
+],
+[
+"Cast > Main characters",
+"⟦Alias⟧ featured an ensemble cast portraying the various people in Sydney's life.\n* Sydney Bristow (Jennifer Garner), the daughter of Jack Bristow and Irina Derevko, is a graduate student in English in Los Angeles.\nSydney has 41 confirmed kills through the series.\n* Michael Vaughn (Michael Vartan) was Sydney's CIA handler and later partner.\nHe and Sydney share a mutual attraction, which eventually leads to a relationship.\nAt the end of Season 4, it is revealed that it was not a coincidence that he met Sydney.\n* Will Tippin (Bradley Cooper) was a reporter for a local newspaper, and he is one of Sydney's two best friends.\nAfter the death of Sydney's fiancé, Will begins to investigate, and eventually learns of the existence of SD-6.\n* Francie Calfo (Merrin Dungey) is Sydney's other best friend.\nWhen Season 1 begins, she is Sydney's roommate and fellow graduate student.\n* Marcus Dixon (Carl Lumbly) is Sydney's partner and friend at SD-6.\nHe is the first one to notice signs of Sydney's betrayal, but dismisses his thoughts as foolish.\n* Jack Bristow (Victor Garber) is Sydney's father, and also works for SD-6, but he is actually a double agent for the CIA.\nIn Season 1, his relationship with Sydney is strained.\nHe was devastated by her mother's \"death,\" and kept Sydney at arm's length for the rest of her childhood.\nHe later forges a relationship with Sydney's sister, Nadia.\n* Julian Sark (David Anders) is originally introduced as an operative working for Sydney's mother, but he later proves to be an antagonist on his own.\n* Irina Derevko (Lena Olin) was a former Russian spy, and she is also the mother of Sydney Bristow.\nShe is later revealed to be a mole sent by The Covenant to watch over Vaughn should Sydney contact him during her involvement with them and also to steal crucial information from the CIA.\n* Nadia Santos (Mía Maestro) is Sydney's half-sister, and the daughter of Irina Derevko and Arvin Sloane.\nAfter the truth is revealed to her, she joins the CIA in order to take down the organization that had lied to her, much like Sydney did years before.\n* Renée Rienne (Élodie Bouchez) is an international terrorist known as \"The Raven,\" who worked for years with Vaughn to investigate a group of people known as \"The Prophet Five.\" After Vaughn's assassination by the Prophet Five, she allies with Sydney to take down the group."
+],
+[
+"Themes",
+"* Family: Describing the family aspects of the show, Garner stated that ⟦Alias⟧ is about \"this woman and her father and trying to figure out what is always a complicated relationship in the context of life and death at work.\"\nMost obvious is the betrayal of Sydney by SD-6 which starts the show.\nHowever, the show includes numerous other examples of betrayal including Irina's betrayal of Jack, Sloane's betrayal of the Alliance, Sydney's betrayal of SD-6 and Sydney's lying to her friends.\nThe first season can be viewed as a story of Sydney learning to trust her father and the second season can be viewed as Sydney struggling with trust issues relating to her mother.\n* Clandestine operations: The government agencies that Sydney works for are conducting secret operations in various countries regularly."
+],
+[
+"Reception > Cultural influence",
+"In August 2003, the actual CIA enlisted Jennifer Garner to appear in a recruitment video, which would be shown at fairs and college campuses.\nA CIA officer said: \"Jennifer and the character of Sydney Bristow both reflect a lot of the qualities we look for in new career field officers.\""
+],
+[
+"Reception > Cultural influence > Parodies",
+"The ⟦Alias⟧ production team has participated in at least two spoofs based upon the series and featuring cast members.\n* The first was produced in 2002 for a segment of ABC's ⟦Monday Night Football⟧ in which Sydney (Jennifer Garner) is ordered by Sloane (Ron Rifkin) to infiltrate the locker room of the Washington Redskins NFL team in order to steal the coach's playbook.\nFeaturing most of the regular cast of the series, the skit began with Jack Bristow preparing Sydney and Vaughn for a mission, and informing them that they will have a new partner – Detective Columbo (Peter Falk).\nColumbo, in his usual eccentric behavior, proceeds to wreak havoc at CIA headquarters, accidentally shooting Vaughn with an anesthetic dart and volunteering to wear a skimpy bikini intended for Sydney during the mission.\n* In episode 23 of ⟦Robot Chicken⟧, the series is re-imagined with the part of Sydney being played by a killer whale (⟦\"Whalias\"⟧), complete with red hair and lipstick.\nThe sketch features Sydney undercover in a glamorous party at SeaWorld, pretending to be a prize-winning cellist."
+],
+[
+"Merchandise > Video game",
+"The video game ⟦Alias⟧, based on the series, is a third-person stealth action title developed and released by Acclaim Entertainment for the PC, PlayStation 2 and Xbox.\nThe game allows the player to be Sydney (and briefly on one mission Vaughn), and sends her on various missions to many different locations.\nIt includes many spy skills that Sydney uses in the show."
+],
+[
+"Merchandise > Original novels",
+"A number of original novels based upon the series have been published, primarily for a teenage reading audience.\nDue to the intricate and story arc-based nature of the series, most novels published to date have been prequels to the series, some focusing on Sydney in her early missions for SD-6, and others focusing on Vaughn's missions before meeting her.\nAlthough aimed at young readers, the books tackle serious subject matter, such as one volume which details the first time Sydney kills someone."
+]
+]
+},
+"film|Last Night in Soho|2021": {
+"page": "Last Night in Soho",
+"sections": [
+[
+"Plot",
+"Eloise \"Ellie\" Turner, a sweet and naive teenager with troubled mental health, loves the music and fashion of the Swinging Sixties and dreams of becoming a fashion designer.\nAt the Café de Paris, she observes a confident young blonde woman, Sandie, inquire about becoming a singer at the club."
+]
+]
+},
+"film|Manchester by the Sea|2016": {
+"page": "Manchester by the Sea (film)",
+"sections": [
+[
+"",
+"⟦Manchester by the Sea⟧ is a 2016 American psychological drama film written and directed by Kenneth Lonergan that stars Casey Affleck, Michelle Williams, Kyle Chandler, and Lucas Hedges.\n⟦Manchester by the Sea⟧ was filmed during March and April 2015 in the eponymous Massachusetts town and other towns in the state, such as Beverly, Essex, Gloucester, Swampscott, Lynn, Middleton, Tewksbury, and Salem.\nAt the 89th Academy Awards, ⟦Manchester by the Sea⟧ won Academy Awards for Best Actor for Affleck and Best Original Screenplay, and additional nominations for Best Picture, Best Director, Best Supporting Actor (Hedges), and Best Supporting Actress (Williams)."
+],
+[
+"Plot",
+"Lee Chandler is a depressed and asocial janitor, who lives alone in a basement apartment in Quincy, Massachusetts.\nOne day, he receives a phone call informing him that his brother, Joe, a fisherman who lives in Manchester-by-the-Sea, has suffered cardiac arrest; Joe dies before Lee can reach the hospital.\nLee makes plans to remain in Manchester, living in Joe's house until the delayed burial.\nFlashbacks reveal that Lee once lived in Manchester with his then-wife, Randi, and their three children.\nHe is reluctant to commit to the guardianship, as it would require him to move back to Manchester.\nPlans have begun for Patrick to move to Boston with Lee, but Patrick has strong ties to the Manchester community, and stubbornly objects.\nIn response to this strain in their relationship, Lee takes steps to possibly extend his stay in Manchester and seeks to spend more time with Patrick.\nHowever, staying in Manchester is still painful for Lee, as he is surrounded by reminders of his past.\nMultiple scenes suggest that some residents of Manchester believe that the fire was not accidental.\nLee arranges for George and his wife to adopt Patrick, so that he can remain in Manchester, while Lee takes a job in Boston.\nWhen Patrick asks Lee why he can not remain in Manchester, Lee says that he, \"can't beat it.\""
+],
+[
+"Cast",
+"* Casey Affleck as Lee Chandler, a grief-stricken loner\n* Kenneth Lonergan in a cameo as a Manchester pedestrian"
+],
+[
+"Themes",
+"⟦Manchester by the Sea⟧ is a treatment of profound grief from which it is difficult or impossible to recover.\nAs Lonergan researched the areas surrounding Manchester-by-the-Sea, he sought to include details specific to the area, such as its distance from Quincy, the delayed burial because of the frozen ground in a historical cemetery, and the realities of fishing life."
+],
+[
+"Production > Filming",
+"Principal photography began on March 23, 2015, with scenes filmed in the town Manchester-by-the-Sea, Massachusetts, and the North Shore at locations in Beverly, Essex, Gloucester, Swampscott, Lynn, Middleton, Tewksbury, and Salem."
+],
+[
+"Release",
+"⟦Manchester by the Sea⟧ had its world premiere on January 23, 2016, at the Sundance Film Festival.\nThe 2016 New York Film Festival, which ran from September 30 to October 16, included ⟦Manchester by the Sea⟧ in its \"main slate\" and invited Lonergan to participate in audience question-and-answer sessions after the October 2 and 11 screenings of the film."
+],
+[
+"Release > Home media",
+"⟦Manchester by the Sea⟧ was made available to stream on Amazon and for digital download in the U.S."
+],
+[
+"Reception > Box office",
+"⟦Manchester by the Sea⟧ grossed $47.7million in the United States and Canada, and $31.3million in other territories, grossing $79million worldwide against a production budget of $9million."
+],
+[
+"Reception > Critical response",
+"⟦Manchester by the Sea⟧ received critical acclaim and praise for Lonergan's screenplay and direction, and the performances of Affleck, Hedges, and Williams.\nAccording to the website's critical consensus, \"⟦Manchester by the Sea⟧ delivers affecting drama populated by full-bodied characters, marking another strong step forward for writer-director Kenneth Lonergan.\" On Metacritic, the film has a weighted average score of 96 out of 100 based on 53 critics—the third highest of the year—indicating \"universal acclaim\".\n⟦Entertainment Weekly⟧s Leah Greenblatt said \"the exquisitely crafted, emotionally ragged ⟦Manchester⟧ doesn't just ask for time and effort; it earns it.\" In a mixed review, Lanre Bakare of ⟦The Guardian⟧ gave the film three stars out of five, saying the \"impact of this impressive drama is suffocated by the silence and suffering of its central character.\" The film was included on many end-of-year lists, including those of the American Film Institute, ⟦Rolling Stone⟧, BBC, ⟦The New York Times⟧, ⟦Los Angeles Times⟧, and ⟦The Washington Post⟧."
+],
+[
+"Reception > Accolades",
+"⟦Manchester by the Sea⟧ received six nominations at the 89th Academy Awards: Best Picture, Best Director, Best Actor (Affleck), Best Supporting Actor (Hedges), Best Supporting Actress (Williams) and Best Original Screenplay, winning two for Best Original Screenplay for Lonergan and Best Actor for Affleck.\nThe National Board of Review listed ⟦Manchester by the Sea⟧ as its top film of 2016.\nThe February 2020 issue of ⟦New York Magazine⟧ lists ⟦Manchester by the Sea⟧ as among \"The Best Movies That Lost Best Picture at the Oscars.\" In 2021, members of Writers Guild of America West (WGAW) and Writers Guild of America, East (WGAE) voted its screenplay 65th in WGA's 101 Greatest Screenplays of the 21st Century (So Far)."
+]
+]
+},
+"film|Yi Yi|2000": {
+"page": "Yi Yi",
+"sections": [
+[
+"Plot",
+"The Jians—father NJ, mother Min-Min, daughter Ting-Ting, and son Yang-Yang—are a middle-class family that stay in an apartment in Taipei.\nSherry is married to a Chinese-American and lives in Chicago."
+],
+[
+"Reception > Accolades",
+"After debuting at the 2000 Cannes Film Festival, ⟦Yi Yi⟧ collected a host of awards from international festivals.\nIt was named one of the best movies of 2001 by many prominent publications and critics, including ⟦The New York Times⟧, ⟦Newsweek⟧, ⟦USA Today⟧, the ⟦Village Voice⟧, ⟦Film Comment⟧, the ⟦Chicago Reader⟧, and the author Susan Sontag, among others.\nThe film also won 2nd place for Best Director, Best Film and Best Foreign Language Film in the 2000 Boston Society of Film Critics Awards, and was also nominated for: a Best Foreign Language Film award from the Awards Circuit Community Awards, a Best Non-American Film award from the 2003 Bodil Awards, a Best Foreign Language Film award from the 2001 Chicago Film Critics Association Awards, the Best Cast, a Best Foreign Film award from the 2001 Cesar Awards, a Screen International Award from the 2000 European Film Awards, a Best Asian Film award from the 2002 Hong Kong Film Awards, a Best Foreign Language Film award from the Online Film & Television Association, a Best Foreign Language Film award from the 2001 Online Film Critics Society Awards, and a Golden Spike award from the 2000 Valladolid International Film Festival."
+]
+]
+},
+"series|Gavin & Stacey|2007": {
+"page": "Gavin & Stacey",
+"sections": [
+[
+"Episodes > Series 2 (2008)",
+"The second series begins with the newlyweds arriving back from their honeymoon in Greece."
 ]
 ]
 }

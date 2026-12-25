@@ -13,6 +13,8 @@ number (Wikipedia throttles a client that reads page by page: seen on 2026-12-25
 A page counts as the title's article only when its own categories give the same kind and year
 ("1967 films", "2005 American television series debuts"), so a namesake proves nothing.
 
+Italics stay marked (``⟦Skyfall⟧``), because a title in a sentence says which work it speaks of.
+
 A title without an article is missing from the answer. When Wikipedia itself cannot be read (an
 error, a timeout, an empty or malformed body), ``WikipediaError`` is raised: that is "couldn't
 check", never "no article".
@@ -85,6 +87,8 @@ def _plain(wikitext: str) -> str:
     text = re.sub(r"\[\[(?:File|Image|Category):(?:[^\[\]]|\[\[[^\[\]]*\]\])*\]\]", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\[\[(?:[^\[\]|]*\|)?([^\[\]]*)\]\]", r"\1", text)
     text = re.sub(r"\[https?://\S+\s*([^\]]*)\]", r"\1", text)
+    # Italics are titles: "⟦The Girl with the Dragon Tattoo⟧". The reader of the sentence needs to know.
+    text = re.sub(r"(?<!')(?:'{5}|'{2})(?!')([^'\n]+(?:'[^'\n]+)*)(?:'{5}|'{2})(?!')", r"⟦\1⟧", text)
     text = re.sub(r"'{2,}|<[^<>]+>", "", text).replace("&nbsp;", " ").replace("&ndash;", "–")
     return _FILE_LINE.sub("", text)
 
@@ -227,12 +231,13 @@ class WikipediaClient:
             return {}
         texts: Dict[str, str] = {}
         for start in range(0, len(needed), _MAX_TITLES):
-            pages, _ = _pages(await self._query(
-                needed[start:start + _MAX_TITLES], prop="revisions", rvprop="content", rvslots="main"
-            ))
+            batch = needed[start:start + _MAX_TITLES]
+            pages, _ = _pages(await self._query(batch, prop="revisions", rvprop="content", rvslots="main"))
             texts.update({name: text for name, page in pages.items() if (text := _text(page))})
-        if not texts:
-            raise WikipediaError("the answer's pages have no text")
+            # A page that exists and came back without its text is unread, not a title without an article.
+            unread = [name for name in batch if name not in texts]
+            if unread:
+                raise WikipediaError(f"no text for {len(unread)} of {len(batch)} pages")
         found: Dict[ScreenTitle, Article] = {}
         for wanted, group in chosen.items():
             page = next((p for p in group if p in texts and _is_about(texts[p], wanted)), None)

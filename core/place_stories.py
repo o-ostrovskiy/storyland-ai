@@ -370,47 +370,111 @@ def clean_stories(drafts: List[dict], research: str, place: str) -> List[PlaceSt
 
 
 # --- the claim in the title's Wikipedia article ----------------------------------------------
+#
+# These rules name what is accepted, and everything else is no evidence. A list of what to refuse was
+# tried first: on 327 articles that it had not been written for it let about 20 false labels through
+# (*The Queen's Gambit* "filmed in Moscow", for which Berlin stood in).
 
-_STORY_SECTION = re.compile(r"plot|premise|synopsis|\bstory|summary|\bsetting|overview|episodes|series elements", re.IGNORECASE)
+_STORY_SECTION = re.compile(r"plot|premise|synopsis|\bstory(?!board)|summary|\bsetting|overview|episodes|series elements", re.IGNORECASE)
 _FILMING_SECTION = re.compile(r"production|filming|photography|locations?\b|shooting|development|making", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"(?<=[.!?])[\"”’']?\s+(?=[\"“‘*]?\w)|\n+")
+_SENTENCE_END = re.compile(r"(?<=[.!?])[\"”’']?\s+(?=[\"“‘*⟦]?\w)|\n+")
+# "Production > Setting" and "Themes" weigh drafts, source novels and real events.
+_NOT_THE_STORY = re.compile(
+    r"production|development|conception|writing|background|release|reception|legacy|themes|analysis|accuracy|inaccurac|histor|adaptation"
+    r"|differences|spin-?off|sequel|remake|cast|characters|crossover|soundtrack|music|other media|franchise", re.IGNORECASE)
 # An article's first section tells of the story, the shoot and the release in turn. A sentence there
 # is about the story when it says so and speaks of neither of the others.
 _TELLS_STORY = re.compile(
     r"\b(?:follow|focus|cent(?:er|r)|revolv|tell|star(?:s|ring)\b|chronicl|depict|portray|concern|deals?\b)\w*"
-    r"|\b(?:about|story|plot)\b", re.IGNORECASE)
+    r"|\b(?:about|story|plot)\b|^in the (?:film|movie|series|show)\b", re.IGNORECASE)
 _TELLS_MAKING = re.compile(
     r"\bfilm(?:ed|ing)\b|\bshot\b|\bshoot|photograph|premier|festival|releas|screened|screening|theat(?:er|re)|broadcast"
     r"|\bair(?:ed|s)\b|box office|studio|adapted|production", re.IGNORECASE)
+# The same for a part about the story, where people do get shot and go to the theater.
+_ABOUT_THE_SHOOT = re.compile(r"\bfilming\b|\bfilmed\b|photography|reshoots|\bproduction\b|premiered|episodes? (?:was|were)\b", re.IGNORECASE)
 # What was planned or weighed is not what was done.
-_NOT_DONE = re.compile(r"\b(?:plan(?:s|ned)?|intend\w*|consider\w*|hoped|wanted|scouted|would have|proposed|instead|scheduled|slated|initially|originally)\b", re.IGNORECASE)
-_LOCATED = _WHERE - {"during", "against"}
-_PREPOSITIONS = _WHERE | frozenset("to of from into for with by about toward towards through via including include includes included".split())
+_NOT_DONE = re.compile(
+    r"\b(?:plan(?:s|ned|ning)?|intend\w*|consider\w*|hope[ds]?|hoping|want(?:s|ed)?|scouted|would have|propos\w+|instead|scheduled|slated"
+    r"|initially|originally|projected|expected|supposed|due to (?:begin|start|be)|rumou?red|reportedly|allegedly|will|could|might|cancel\w*)\b",
+    re.IGNORECASE)
+_LOCATED = _WHERE - {"during", "against", "between", "along"}
+_LISTS = frozenset("including include includes included".split())
+_PREPOSITIONS = _WHERE | _LISTS | frozenset("to of from into for with by about toward towards through via near outside".split())
 _AREAS = frozenset(
     "streets alleys city town outskirts heart center centre suburbs suburb district districts neighborhood neighbourhood "
-    "northside southside capital part parts port area areas region island islands coast".split())
-_STORY_WORDS = frozenset("story plot film movie series show action events narrative it episode episodes season scenes".split())
+    "northside southside side end hometown capital part parts port area areas region island islands coast".split())
+_STORY_WORDS = frozenset(
+    "story stories plot film movie series show action events narrative it episode episodes season drama comedy thriller sitcom "
+    "romance musical miniseries programme program script".split())
 _ALSO_STATES = frozenset({"new york", "washington"})
 _NEW_YORK_BOROUGHS = frozenset("manhattan brooklyn queens bronx harlem island".split())
-_LIVES = frozenset("live lives living lived".split())
+_LIVES = frozenset("live lives living lived resides residing".split())
 _ARRIVALS = frozenset(
     "travel travels traveling travelling traveled travelled move moves moving moved go goes going went come comes came arrive "
     "arrives arrived return returns returning returned relocate relocates relocated fly flies flew flown head heads journey "
-    "journeys sent flee flees fled ride".split())
+    "journeys sent flee flees fled ride migrates".split())
+# Before a place in the story: it lies in the past, in a wish or in another work.
+_NOT_NOW = frozenset(
+    "after since before following until had having born plan plans planned planning want wants wanted dream dreams dreaming will "
+    "dreamed hope hopes hoping hoped refuse refuses refused invited offered prepares preparing decides considers considering "
+    "inspired based would could might if like death died originally initially supposed about".split())
+_PARTICLES = frozenset("de di da do du del della des".split())
 # Small words inside a list of names or one long name.
 _IN_NAMES = frozenset("and the of de do da das dos del della di la le les".split())
-# "On Moscow sets" is a studio.
-_BUILT = frozenset("set sets backlot backlots scenes sequences interiors exteriors".split())
-_PART_OF_SERIES = frozenset("season seasons series episode episodes pilot".split())
-_GOES_ON = frozenset(
-    "began begin begins started starts commenced took takes taking occurred happened continued resumed moved shifted "
-    "wrapped concluded ended finished lasted was were".split())
+# "In post-war Rome", "in a dystopian future Los Angeles": the words between "in" and the place that change nothing.
+_DESCRIBES = _AREAS | frozenset(
+    "a an s post pre war modern day present contemporary future dystopian fictional fictionalized alternative alternate real occupied "
+    "downtown central inner north south east west northern southern eastern western greater nearby suburban rural late early mid "
+    "medieval ancient victorian colonial wartime communist deprived poor working class neighboring neighbouring studios studio cities towns".split())
+# "Where Barker's story revolved around Liverpool, Rose chose …", "Niccol's original spec script was set in …".
+_ANOTHER_STORY = re.compile(r"^\W*(?:where|whereas|while|unlike)\b[^,]*\b(?:story|novel|book|original)\b|\boriginal (?:\w+ )?(?:script|screenplay|story|draft|idea|concept)|\bdrafts?\b", re.IGNORECASE)
+# Another work, or a thing that is not the film itself. "otherwork" is a title in italics (_other_works).
+_OTHER_WORK = frozenset(
+    "otherwork sequel sequels prequel prequels remake remakes spin spinoff spinoffs spins crossover video videos trailer trailers teaser "
+    "novel novels novella book books memoir comic comics play original previous previously earlier documentary featurette commercial "
+    "soundtrack score album concert game parody another".split())
+_ORDINALS = frozenset("first second third fourth fifth next new last later".split())
+_WHOLE_WORKS = frozenset("film films movie movies".split())
+# Before the words of the shoot: nobody shot there, or nobody was let to.
+_UNDONE = _NEGATIONS | frozenset(
+    "nothing without rather than avoid avoids avoided avoiding ban banned prevented refused refuse denied deny permission permissions "
+    "permit permits unable impossible if whether would could might discouraged stopped lieu".split())
 _WHAT_IS_SHOT = frozenset(
-    "film films movie series season seasons show pilot episode episodes scene scenes sequence sequences exteriors "
-    "interiors production it parts most".split())
-_MAKING = frozenset("filming photography shooting production".split())
-_BE = frozenset("is are was were be been being".split())
-_ARTICLE_CLAIM_ENDS = _CLAIM_ENDS | frozenset("which who whose than because that if set followed post".split())
+    "film films movie series season seasons show pilot episode episodes scene scenes sequence sequences exteriors exterior "
+    "interiors interior production crew photography filming it parts portions segments shots reshoots footage".split())
+_BE = frozenset("is are was were been being".split())
+_BEGINS = frozenset("began begin begins started starts commenced took takes occurred occurs continued continues resumed wrapped concluded ended finished lasted".split())
+_GOES_ON = _BEGINS | frozenset("taking taken place moved happened was were being conducted completed done carried".split())
+_MONTHS = frozenset("january february march april may june july august september october november december spring summer autumn fall winter".split())
+# The only other words that may stand between the shoot and the place. "To look like", "standing in for",
+# "as", "with a cast from" and any verb that is not here end the claim.
+_BETWEEN = _GOES_ON | _WHERE | _LISTS | _IN_NAMES | _MONTHS | _AREAS | frozenset(
+    "a an s out also both either then again once back primarily mainly mostly largely partly partially principally entirely exclusively "
+    "extensively completely chiefly predominantly almost solely simultaneously later first location locations various several "
+    "different many numerous other places sites studio studios soundstage soundstages stage stages lot mid early late end "
+    "beginning middle following year years month months week weeks day days nine ten two three four five six seven eight from to until "
+    "till by over such well surrounding greater nearby downtown central northern southern eastern western north south east west "
+    "historic former actual real suburban residential black white university hotel church street".split())
+# The same before the first "in" or "at": "filming for the first season began in".
+_BEFORE_WHERE = frozenset(
+    "for this it its season seasons series pilot episode episodes film scene scenes sequence sequences second third fourth fifth sixth seventh eighth ninth "
+    "live action segments majority most some".split())
+# What may follow a place name. "New York con man" and "the Tokyo office" are no places.
+_AFTER_PLACE = _PREPOSITIONS | _IN_NAMES | _BE | _BEGINS | _MONTHS | frozenset(
+    "or but where when while who whose whom as that which has have had s until till before after between under over he she they his her "
+    "their its a an then also without because so if since using starting beginning along against upon only next this both during not "
+    "despite although though whereas just once again alone together starring".split())
+_US_AND_CANADA = frozenset(
+    "alabama alaska arizona arkansas california colorado connecticut delaware florida georgia idaho illinois indiana iowa kansas kentucky "
+    "louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon "
+    "pennsylvania tennessee texas utah vermont virginia wisconsin wyoming ontario".split()) | frozenset(
+    {"new york", "new mexico", "new hampshire", "new jersey", "north carolina", "south carolina", "west virginia", "north dakota", "south dakota"})
+_HAS_NAMESAKES = frozenset("ontario texas georgia ohio kentucky tennessee alabama massachusetts hampshire mississippi idaho maine".split())
+# World cities with a namesake in America: typed alone, they are never the namesake.
+_FAR_FROM_AMERICA = frozenset(
+    "paris london rome athens berlin vienna dublin moscow naples venice florence milan madrid lisbon cairo manchester birmingham oxford "
+    "cambridge bath edinburgh glasgow belfast amsterdam warsaw prague odessa geneva cordoba toledo seville valencia lima delhi melbourne "
+    "sydney hamburg dresden frankfurt stockholm oslo copenhagen budapest bristol york liverpool plymouth alexandria".split())
 
 
 def _place_in(read: List[_Word], name: List[str], region: List[str], start: int, end: int) -> List[int]:
@@ -427,75 +491,48 @@ def _place_in(read: List[_Word], name: List[str], region: List[str], start: int,
         state = (
             " ".join(name) in _ALSO_STATES and not city
             and before is not None and before.name and not read[at].joined and before.text not in _NEW_YORK_BOROUGHS
+            and before.text not in _MONTHS
             and not (after and after[0].text == "d")  # Washington, D.C.
         )
+        # "The State of Washington".
+        state = state or (" ".join(name) in _ALSO_STATES and words[max(0, at - 2):at] == ["state", "of"])
         longer = (
             before is not None and read[at].joined
-            and (before.text in ("a", "an") or (
+            # "The Café de Paris" is in London.
+            and (before.text in ("a", "an") or (before.text in _PARTICLES and at > 1 and read[at - 2].name) or (
                 # "post-World War II Rome" is Rome.
                 before.name and before.text not in _PREPOSITIONS | {"the", "and"} and not re.fullmatch("[ivx]+", before.text)
             ))
-        ) or (bool(after) and after[0].joined and (after[0].name or after[0].text in ("state", "province")))
-        if not longer and not state and not _other_region(region, after):
+        ) or (bool(after) and after[0].joined and (after[0].name or not (after[0].text in _AFTER_PLACE or after[0].text.isdigit())))
+        # "Las Vegas, New Mexico" and "Paris, Texas".
+        said = next((s for n in (2, 1) if (s := " ".join(w.text for w in after[:n])) in _US_AND_CANADA), None)
+        own = " ".join(name)
+        namesake = not region and said is not None and not after[0].joined and (
+            own in _FAR_FROM_AMERICA or (own == "las vegas" and said != "nevada"))
+        # "In Ontario, primarily in Toronto, but also in Hamilton and Cambridge".
+        namesake = namesake or (own == "las vegas" and not region and _find(["new", "mexico"], words) >= 0) or (not region and own in _FAR_FROM_AMERICA and any(w.text in _HAS_NAMESAKES and w.name for w in read))
+        if not longer and not state and not namesake and not _other_region(region, after):
             out.append(at)
         at = _find(name, words[:end], at + 1)
     return out
 
 
-def _filmed_there(sentence: str, name: List[str], region: List[str]) -> Optional[bool]:
-    """True when the sentence says that scenes were shot in the place, False when it says that none
-    were, None when it says neither."""
-    read = _read(sentence)
-    words = [w.text for w in read]
-    said: Optional[bool] = None
-    for i, word in enumerate(words):
-        if word == "shot":
-            # "The film was shot in", not "the shot of", "helicopters were shot down" or "a man is shot in".
-            if i and not (_BE & set(words[max(0, i - 4):i]) and _WHAT_IS_SHOT & set(words[max(0, i - 8):i])):
-                continue
-            if words[i + 1:i + 2] in (["down"], ["dead"]):
-                continue
-        elif not (
-            word in ("filmed", "filming", "shooting", "shoots") or words[i:i + 2] == ["principal", "photography"]
-            or (word == "locations" and words[i + 1:i + 2] in (["include"], ["included"], ["including"]))
-        ):
-            continue
-        end = next((k for k in range(i + 1, len(words)) if words[k] in _ARTICLE_CLAIM_ENDS and not (
-            # "Filming for the fifth season began in …" goes on.
-            words[k] == "for" and _PART_OF_SERIES & set(words[k + 1:k + 5]))), len(words))
-        of_what = {"of", "for"} & set(words[i + 1:i + 2])
-        for at in _place_in(read, name, region, i + 1, end):
-            if of_what and not _GOES_ON & set(words[i + 2:at]):
-                continue  # "the filming of other pictures in London"
-            if not _filmed_in_list(read, i, at) or _BUILT & set(words[at + len(name):][:1]):
-                continue
-            if _NEGATIONS & set(words[max(0, i - 3):i]):
-                return False
-            if not _NOT_DONE.search(sentence):
-                said = True
-    # "Lisbon was used for the reunion": the place, or a list with the place in it, comes first.
-    used = next((i for i in range(len(words) - 2) if words[i] in ("was", "were") and words[i + 1] == "used"
-                 and words[i + 2] in ("for", "as", "to")), 0)
-    if said is None and used and not _NOT_DONE.search(sentence):
-        first = used
-        while first and (read[first - 1].name or words[first - 1] in _IN_NAMES) and words[first - 1] not in _ARTICLE_CLAIM_ENDS:
-            first -= 1
-        said = bool(_place_in(read, name, region, first, used)) or None
-    return said
-
-
-def _filmed_in_list(read: List[_Word], start: int, at: int) -> bool:
-    """True when only other names stand between "in" and the place: "in Kyoto, Himeji and Rome" and "at the
-    Castle of Monsanto, Portugal", but not "on 28 December; the entire Moscow set"."""
-    for k in range(at - 1, start, -1):
+def _governed_by(read: List[_Word], start: int, at: int) -> Optional[int]:
+    """The preposition that the name at ``at`` hangs on, when only names stand between them: "in Kyoto, Himeji and
+    Rome" and "at the Castle of Monsanto, Portugal". None for "in a flashback, Berlin"."""
+    for k in range(at - 1, start - 1, -1):
         word = read[k]
-        if word.text in _LOCATED or word.text in ("including", "include", "includes", "included"):
-            return True
-        if word.text == "of" and read[k - 1].text in _AREAS:
-            return True
-        if not (word.name or word.text in _IN_NAMES):
-            return False
-    return False
+        if word.text == "of" and k and not read[k - 1].name and read[k - 1].text not in _AREAS:
+            return k  # "a map of London"
+        if word.text == "of" and k and read[k - 1].text in _AREAS:
+            return k
+        if word.text in _PREPOSITIONS and word.text != "of" and not (word.name and k):
+            return k
+        if not (word.name or word.text in _IN_NAMES or word.text in _DESCRIBES or re.fullmatch(r"\d+(?:s|th|st|nd|rd)?", word.text)):
+            return None  # "in Forbes, which dubs Jordan …"
+        if not word.name and not read[k + 1].joined and word.text not in _IN_NAMES and word.text != "s":
+            return None  # "in a flashback, Berlin …", "in 1996, Jordan …"
+    return None
 
 
 def _says_where(words: List[str], i: int) -> bool:
@@ -503,37 +540,180 @@ def _says_where(words: List[str], i: int) -> bool:
     return words[i] in _LOCATED or (words[i] == "of" and i > 0 and words[i - 1] in _AREAS)
 
 
-def _set_there(sentence: str, name: List[str], region: List[str]) -> bool:
+def _of_another_work(words: List[str]) -> bool:
+    return bool(_OTHER_WORK & set(words)) or any(a in _ORDINALS and b in _WHOLE_WORKS for a, b in zip(words, words[1:]))
+
+
+def _shoot_ends(read: List[_Word], start: int) -> int:
+    """Where a statement about the shoot, whose location starts after ``start``, stops being one."""
+    located = False
+    for k in range(start, len(read)):
+        word = read[k]
+        if word.text in _LOCATED or word.text in _LISTS:
+            located = True
+        elif word.text == "as":
+            around = (read[k - 1].text, read[k + 1].text if k + 1 < len(read) else "")
+            if around[0] not in ("such", "well") and around[1] != "well":
+                return k
+        elif word.name and word.text not in _MONTHS and word.text != "it":
+            if not located:
+                return k  # "while shooting The Girl with the Dragon Tattoo in Stockholm"
+        elif not (word.text in _BETWEEN or re.fullmatch(r"\d+(?:st|nd|rd|th|s)?", word.text) or (not located and word.text in _BEFORE_WHERE)):
+            return k
+    return len(read)
+
+
+def _is_shoot(read: List[_Word], i: int) -> bool:
+    """True when the word at ``i`` speaks of the shoot of this very work."""
+    words = [w.text for w in read]
+    word = words[i]
+    if word in ("filmed", "shot"):
+        j = i - 1
+        while j >= 0 and ((words[j].endswith("ly") and words[j] not in ("nearly", "only")) or words[j] in ("also", "both", "then", "all", "almost", "mostly", "often")):
+            j -= 1
+        if j >= 1 and words[j] == "and" and words[j - 1] in ("set", "filmed", "shot", "produced", "written"):
+            j -= 2
+        if j < 0:
+            return True  # "Filmed in Rome, …", "Set and filmed in Rome, …"
+        if words[j] in _BE:
+            return bool(_WHAT_IS_SHOT & set(words[max(0, j - 12):j]))
+        return words[j] in _WHAT_IS_SHOT or (not read[j + 1].joined and bool(_WHAT_IS_SHOT & set(words[max(0, j - 8):j + 1])))
+    if word in ("filming", "photography", "shooting"):
+        return True
+    return word == "locations" and bool({"filming", "shooting", "photography"} & set(words[max(0, i - 14):i]))
+
+
+def _shoot_happened(words: List[str], i: int, at: int, after: int) -> bool:
+    """"Filming in Rome" alone may be a wish: it takes "began", "took place" or "with filming in"."""
+    if words[i] in ("filmed", "shot"):
+        return True
+    if words[i] == "locations":
+        return bool((_LISTS | {"were", "are"}) & set(words[i + 1:i + 2]))
+    return bool(_GOES_ON & set(words[i + 1:at]) or _LISTS & set(words[i + 1:at]) or "with" in words[max(0, i - 3):i] or _BEGINS & set(words[after:after + 1]))
+
+
+# A semicolon begins a new statement, or goes on with a list: "in McLean, Virginia; and Istanbul".
+_PARTS = re.compile(r";\s+(?!(?:(?:and|in|at)\s+)*[A-Z])")
+
+
+def _filmed_there(sentence: str, name: List[str], region: List[str]) -> Optional[bool]:
+    """True when the sentence says that scenes were shot in the place, False when it says that none
+    were, None when it says neither."""
+    said: Optional[bool] = None
+    for part in _PARTS.split(sentence):
+        read = _read(part)
+        words = [w.text for w in read]
+        # "Seville was used to represent Cairo": the place, or a list with the place in it, comes first.
+        used = next((i for i in range(1, len(words) - 2) if words[i] in ("was", "were") and words[i + 1] == "used" and _used_to_shoot(words[i + 2:i + 9])), 0)
+        if used and not _NOT_DONE.search(part) and not (_OTHER_WORK | _UNDONE | _NOT_THE_PLACE) & set(words[:used]):
+            first = used
+            while first and (read[first - 1].name or words[first - 1] in _IN_NAMES or words[first - 1] in _LOCATED):
+                first -= 1
+            if _place_in(read, name, region, first, used):
+                said = True
+        for i in range(len(words)):
+            if words[i] not in ("filmed", "shot", "filming", "photography", "shooting", "locations"):
+                continue
+            before = words[max(0, i - 12):i]
+            denied = _NEGATIONS & set(words[max(0, i - 7):i]) and "only" not in words[max(0, i - 7):i]
+            if denied and _place_in(read, name, region, i + 1, len(words)):
+                return False
+            if words[i + 1:i + 2] == ["did"] and "not" in words[i + 2:i + 3] and _place_in(read, name, region, i + 1, len(words)):
+                return False
+            if not _is_shoot(read, i) or _of_another_work(before) or _UNDONE & set(before) or words[i - 1:i] in (["almost"], ["nearly"]) or _NOT_DONE.search(part):
+                continue
+            for at in _place_in(read, name, region, i + 1, _shoot_ends(read, i + 1)):
+                by = _governed_by(read, i + 1, at)
+                if by is not None and (_says_where(words, by) or words[by] in _LISTS) and _shoot_happened(words, i, at, at + len(name)):
+                    said = True
+    return said
+
+
+# "Footage of London was used": the place itself was not.
+_NOT_THE_PLACE = frozenset("footage model models miniature miniatures photograph photographs picture pictures name music map maps image images set sets replica".split())
+_SHOT_PARTS = frozenset("scene scenes exterior exteriors interior interiors shot shots sequence sequences filming location".split())
+
+
+def _used_to_shoot(words: List[str]) -> bool:
+    """"used to represent Cairo", "used for a key scene", "used as a stand-in": not "used as the setting" or "for inspiration"."""
+    if words[:1] == ["to"]:
+        return words[1:2] in (["represent"], ["depict"], ["portray"], ["film"], ["shoot"])
+    return words[:1] in (["for"], ["as"]) and bool(_SHOT_PARTS & set(words) or words[1:3] in (["a", "stand"], ["a", "double"]))
+
+
+def _set_there(read: List[_Word], name: List[str], region: List[str], lead: bool) -> bool:
     """True when the sentence says that the story is set, or takes place, in the place."""
-    read = _read(sentence)
     words = [w.text for w in read]
     for i in range(len(words)):
         claim, start = _claim_at(words, i)
-        before = set(words[max(0, i - 4):i])
-        if claim != "set_here" or before & (_NEGATIONS | _MAKING):
+        window = words[max(0, i - 8):i]
+        if claim != "set_here" or _of_another_work(window) or set(window) & (_NEGATIONS | {"filming", "photography", "shooting", "production", "originally", "initially", "would", "reshoots"}):
             continue
-        if words[i] != "set" and not _STORY_WORDS & set(words[max(0, i - 6):i]):
-            continue  # "recording sessions took place in London"
-        end = next((k for k in range(start, len(words)) if words[k] in _ARTICLE_CLAIM_ENDS or _claim_at(words, k)[0]), len(words))
-        if _place_in(read, name, region, start, end):
-            return True
+        j = i - 1
+        while j >= 0 and (words[j].endswith("ly") or words[j] == "also"):
+            j -= 1
+        told = j < 0 or words[j] in _STORY_WORDS or (words[j] in _BE and _STORY_WORDS & set(words[max(0, j - 10):j]))
+        # "Portlandia is a sketch comedy series starring …, set in and around Portland"
+        if not told and not (words[i] == "set" and lead and not read[i].joined) and not (words[i] != "set" and _STORY_WORDS & set(window)):
+            continue
+        end = next((k for k in range(start, len(words)) if (
+            words[k] in _CLAIM_ENDS or _claim_at(words, k)[0]
+            # A comma ends it, unless a list of names goes on: "Set in Ohio, the film follows a man from Rome".
+            or (k > start and not read[k].joined and not read[k].name and words[k] not in _LOCATED | {"and", "the"} | _MONTHS and not words[k].isdigit() and "s" != words[k])
+            or (k > start and not read[k].joined and words[k] == "the" and not (k + 1 < len(read) and read[k + 1].name))
+            or (words[k] == "and" and k + 1 < len(read) and not read[k + 1].name and words[k + 1] not in _LOCATED | {"the", "around"})
+        )), len(words))
+        for at in _place_in(read, name, region, start, end):
+            by = _governed_by(read, start - 1, at)
+            if by is not None and _says_where(words, by) or by == start - 1:
+                return True
     return False
 
 
-def _happens_there(sentence: str, name: List[str], region: List[str]) -> int:
+def _happens_there(read: List[_Word], name: List[str], region: List[str], lead: bool) -> Tuple[int, bool]:
     """How surely the sentence puts the story in the place: 2 when it opens there ("In Rome, …") or somebody
-    lives there, 1 when somebody is or arrives there, 0 when it does neither."""
-    read = _read(sentence)
+    lives there, 1 when somebody is or arrives there, 0 when it does neither. And whether it is an arrival."""
     words = [w.text for w in read]
     for at in _place_in(read, name, region, 0, len(words)):
-        i = next((k for k in range(at - 1, max(-1, at - 9), -1) if words[k] in _PREPOSITIONS), None)
-        if i is None or _NEGATIONS & set(words[max(0, i - 3):i]):
+        i = _governed_by(read, 0, at)
+        if i is None:
             continue
-        if sum(not w.name for w in read[i + 1:at]) > 3:
-            continue  # the preposition belongs to something else
-        if _says_where(words, i) or (words[i] == "to" and _ARRIVALS & set(words[max(0, i - 6):i])):
-            return 2 if i == 0 or _LIVES & set(words[max(0, i - 5):i]) else 1
-    return 0
+        # "A smuggler based in Lisbon" is there now.
+        window = set(words[max(0, i - 8):i - (words[i - 1:i] == ["based"])])
+        if "stars" in window and "who" in window and "as" not in window:
+            continue  # an actor's own life: "It stars Anna Smith, who lives in London"
+        if window & (_NEGATIONS | _NOT_NOW | _OTHER_WORK) - ({"about"} if "is" in window or "story" in window else set()):
+            continue
+        possessive = words[at + len(name):at + len(name) + 1] == ["s"]
+        if words[i] == "on" and at == i + 1 and not possessive:
+            continue  # "to spy on Sydney", but "on Manhattan's Upper West Side"
+        if next((w for w in reversed(words[max(0, i - 8):i]) if w in _PREPOSITIONS and w != "of"), "") == "from":
+            continue  # "back from their honeymoon in Greece"
+        if words[i - 1:i] in (["life"], ["lives"]) and "new" in window:
+            continue  # "on their way to start new lives in New York"
+        if _says_where(words, i):
+            # "His ex-wife, who resides in Boston" is somebody else's home.
+            near = words[max(0, i - 5):i]
+            return (2 if i == 0 or (_LIVES & set(near) and "who" not in near) else 1), False
+        if words[i] == "to" and _ARRIVALS & set(words[max(0, i - 9):i]) and (lead or "who" not in words[max(0, i - 4):i]):
+            return 1, True
+    return 0, False
+
+
+# The marks that core.wikipedia leaves around italics: a title, of this work or of another one.
+_ITALIC = re.compile(r"⟦([^⟦⟧]*)(?:⟧|$)|^[^⟦⟧]*⟧")
+
+
+def _without_titles(sentence: str, own: re.Pattern, same_as_place: bool) -> str:
+    """The sentence with this work's title as "It" and every other title in italics as "otherwork": a
+    place in a title says nothing ("Night Train to Lisbon premiered in Berlin", "on NCIS: Los Angeles")."""
+    def named(match: re.Match) -> str:
+        return "It" if match[1] and own.fullmatch(match[1].strip(" .!?…\"“”")) else "otherwork"
+
+    sentence = re.sub(r"\b(post|pre|mid|early|late|modern)[-–](?=\w)|(?<=\w)[-–](?=(?:occupied|day|era|class|held)\b)", r"\1 ", sentence, flags=re.IGNORECASE)
+    # Two words run together by a dash are one name: "Detroit–Superior Bridge", "London-based".
+    text = re.sub(r"\b([A-Z]\w*)[-–](?=[A-Z]|based\b|born\b|style\b|set\b)", r"\1x", _ITALIC.sub(named, sentence))
+    return text if same_as_place else own.sub("It", text)
 
 
 def article_evidence(article: Article, title: str, place: str) -> Dict[ScreenClaim, str]:
@@ -545,12 +725,17 @@ def article_evidence(article: Article, title: str, place: str) -> Dict[ScreenCla
 
     One passing mention in a plot is no setting (somebody "moved to London" once). It takes a sentence that
     says "set in", one of the opening section, the first of the plot, one that opens or lives
-    there (``_happens_there``), or two.
+    there (``_happens_there``), or two that put somebody in it.
     """
     name, region = _place_name(place)
     found: Dict[ScreenClaim, str] = {}
     if not name:
         return found
+    # Its Manchester is Manchester-by-the-Sea, Massachusetts, whatever a single sentence says.
+    if not region and " ".join(name) in _FAR_FROM_AMERICA:
+        namesake = re.compile(rf"\b{re.escape(' '.join(name))}(?:[- ]by[- ]the[- ]sea|,\s+(?:{'|'.join(sorted(_US_AND_CANADA - _ALSO_STATES))}))\b", re.IGNORECASE)
+        if any(namesake.search(section.text) for section in article.sections):
+            return found
     never_filmed = False
     mentioned = ""
     own_title = _words(title)
@@ -560,29 +745,35 @@ def article_evidence(article: Article, title: str, place: str) -> Dict[ScreenCla
     own = re.compile(rf"\b(?-i:{whole[0]}){whole[1:]}\b" if whole else r"(?!)", re.IGNORECASE)
     for section in article.sections:
         lead = not section.heading
-        story = lead or bool(_STORY_SECTION.search(section.heading))
+        story = lead or bool(_STORY_SECTION.search(section.heading) and not _NOT_THE_STORY.search(section.heading))
         making = lead or bool(_FILMING_SECTION.search(section.heading))
         if not story and not making:
             continue
         if _find(name, _words(section.text)) < 0:
             continue  # most sections never name the place
         for position, sentence in enumerate(_SENTENCE_END.split(section.text)):
-            # The place in the title says nothing: "Night Train to Lisbon premiered in Berlin".
-            text = sentence if own_title == name else own.sub("It", sentence)
+            text = _without_titles(sentence, own, own_title == name)
             if _find(name, _words(text)) < 0:
                 continue
+            shown = re.sub(r"[⟦⟧]", "", sentence).strip()
             if making:
                 filmed = _filmed_there(text, name, region)
                 never_filmed = never_filmed or filmed is False
                 if filmed:
-                    found.setdefault("filmed_here", sentence.strip())
+                    found.setdefault("filmed_here", shown)
             if story and "set_here" not in found:
-                about_story = not lead or (_TELLS_STORY.search(text) and not _TELLS_MAKING.search(text))
-                sure = _happens_there(text, name, region) if about_story else 0
-                if _set_there(text, name, region) or sure == 2 or (sure and (lead or position == 0 or mentioned)):
-                    found["set_here"] = " / ".join(filter(None, [mentioned, sentence.strip()]))
-                elif sure:
-                    mentioned = sentence.strip()
+                read = _read(text)
+                if _ANOTHER_STORY.search(text):
+                    continue
+                about_story = _TELLS_STORY.search(text) and not _TELLS_MAKING.search(text) if lead else not _ABOUT_THE_SHOOT.search(text)
+                sure, arrives = _happens_there(read, name, region, lead) if about_story else (0, False)
+                opening = lead or position == 0
+                if sure == 2 and _LIVES & {w.text for w in read} and position > 0:
+                    sure = 1  # far into the plot it may be anybody's home: "Sherry is married and lives in Chicago"
+                if _set_there(read, name, region, lead) or sure == 2 or (sure and (opening or (mentioned and not arrives))):
+                    found["set_here"] = " / ".join(filter(None, [mentioned, shown]))
+                elif sure and not arrives:
+                    mentioned = shown
     if never_filmed:
         found.pop("filmed_here", None)
     return found

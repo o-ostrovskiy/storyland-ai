@@ -674,16 +674,105 @@ async def test_an_answer_saved_before_wikipedia_was_asked_is_never_read(monkeypa
     ("", "It follows a public toilet cleaner in Tokyo.", "Tokyo", {"set_here"}),
     ("Plot", "Two hitmen talk.\nIn Rome, the team finds a poet.", "Rome", {"set_here"}),
     ("Plot", "Two people meet.\nHe later moves to London.", "London", set()),
-    ("Plot", "Two people meet.\nHe later moves to London.\nShe looks for him in London.", "London", {"set_here"}),
+    ("Plot", "Two people meet.\nShe finds him in London.\nThey stay in London.", "London", {"set_here"}),
+    ("Plot", "Two people meet.\nHe later moves to London.\nShe looks for him in London.", "London", set()),
+    ("Plot", "The story is set in a village outside Rome.", "Rome", set()),
     ("Plot", "He roots for the New York Yankees.", "New York", set()),
     ("", "The film premiered in Rome and is about a man.", "Rome", set()),
     ("Music", "The story of the soundtrack begins in London.", "London", set()),
     # Evidence for one label never supports the other.
     ("Production > Filming", "The story is set in Rome.", "Rome", set()),
-    ("Plot", "The scene was filmed in Rome by a tourist.", "Rome", {"set_here"}),
+    ("Plot", "The scene was filmed in Rome by a tourist.", "Rome", set()),
 ])
 def test_what_a_sentence_of_the_article_proves(heading, sentence, place, claims):
     assert set(article_evidence(Article("X", [Section(heading, sentence)]), "Some Title", place)) == claims
+
+
+@pytest.mark.parametrize("heading,sentence,place", [
+    ("Production", "Filming took place in Vancouver, and the story takes place in Seattle.", "Seattle"),
+    ("Production", "The film was shot in Prague, with the actors living in London.", "London"),
+    ("Production", "Filming wrapped in June, and the cast celebrated in Dublin.", "Dublin"),
+    ("Production", "Filming ended in Prague and the premiere took place in London.", "London"),
+    ("Production", "The series was filmed in Atlanta, and its writers' room is located in Los Angeles.", "Los Angeles"),
+    ("Production", "None of the series was filmed in New York.", "New York"),
+    ("Production", "None of the episodes were actually filmed in New York.", "New York"),
+    ("Production", "Not a single scene was filmed in New York.", "New York"),
+    ("Production", "Rather than filming in New York, the crew built sets.", "New York"),
+    ("Production", "They avoided shooting in New York because of the cost.", "New York"),
+    ("Production", "The crew was banned from filming in Tehran.", "Tehran"),
+    ("Production", "Permission for filming in Rome was denied.", "Rome"),
+    ("Production", "The actor joined late because he was filming Dune in Budapest.", "Budapest"),
+    ("Production", "He took the role after filming Harry Potter in London.", "London"),
+    ("", "A sequel, filmed in Paris, was released in 2010.", "Paris"),
+    ("", "The film was followed by a sequel that was shot in Rome.", "Rome"),
+    ("Production", "The music video was shot in London.", "London"),
+    ("Production", "The film was shot in Toronto because filming in New York was too expensive.", "New York"),
+    ("Production", "The film was shot in Toronto but looks like New York.", "New York"),
+    ("Production", "It was filmed in Budapest to resemble Paris.", "Paris"),
+    ("Production", "It was filmed in Budapest made to look like Paris.", "Paris"),
+    ("Production", "It was filmed in Montreal, dressed to look like the streets of Paris.", "Paris"),
+    ("Production", "It was filmed in Budapest as Paris.", "Paris"),
+    ("Production", "It was filmed at a studio on a replica of a street in Paris.", "Paris"),
+    ("Production", "It was filmed in Cinecittà, where a street in Paris was recreated.", "Paris"),
+    ("Production", "The scenes set in Paris were filmed in Budapest.", "Paris"),
+    ("Production", "The film was shot in Bulgaria, although scenes in London were created with computer graphics.", "London"),
+    ("Production", "The film was shot in Bulgaria, and the scenes in London were created with computer graphics.", "London"),
+    ("Production", "Filming in New York proved impossible.", "New York"),
+    ("Production", "The director could not get permits for shooting in Istanbul.", "Istanbul"),
+    ("Production", "The film was shot entirely in Croatia; a second film was shot in Rome.", "Rome"),
+    ("Production", "The original film was shot in Rome.", "Rome"),
+    ("Production", "The film was set to be filmed in Rome.", "Rome"),
+    ("Production", "Filming was due to begin in Rome in March 2020.", "Rome"),
+    ("Production", "Filming was expected to take place in Rome.", "Rome"),
+    ("Production", "Filming will take place in Rome.", "Rome"),
+    ("Production", "Filming was supposed to start in Rome.", "Rome"),
+    ("Production", "The film could have been filmed in Rome.", "Rome"),
+    ("Production", "The film was rumored to be shot in Rome.", "Rome"),
+    ("Production", "The film was almost shot in Rome.", "Rome"),
+    ("", "The story follows Frank and April, a couple who plan to move to Paris.", "Paris"),
+    ("", "It is about a woman who dreams of living in Paris.", "Paris"),
+    ("", "It is based on a novel set in Paris.", "Paris"),
+    ("", "The franchise includes two spin-offs set in Miami and New York.", "New York"),
+    ("", "A sequel set in Tokyo followed.", "Tokyo"),
+    ("", "It stars Anna Smith, who lives in London.", "London"),
+    ("", "The story was inspired by a murder in Milan.", "Milan"),
+    ("Plot", "Anna, who was born in Rome, works on a farm in Iowa.", "Rome"),
+    ("Plot", "She refuses to go to London.\nHe asks her again to go to London.", "London"),
+    ("Synopsis", "The original series was set in Baltimore.", "Baltimore"),
+    ("Plot", "She dreams of living in Paris.", "Paris"),
+    ("Plot", "Two people meet.\nHe wants to live in Paris.", "Paris"),
+    ("Story development", "The novel is set in London.", "London"),
+    ("Filming", "The scenes were shot in Berlin because it could stand in for Paris and Moscow.", "Moscow"),
+    ("Filming", "They met while he was shooting ⟦The Girl with the Dragon Tattoo⟧ in Stockholm.", "Stockholm"),
+    ("Filming", "Scenes were shot at the Detroit–Superior Bridge.", "Detroit"),
+    ("Filming", "It was filmed in Santa Fe and Las Vegas, New Mexico.", "Las Vegas"),
+    ("Filming", "It was filmed in Paris, Texas.", "Paris"),
+    ("Filming", "Principal photography took place in the State of Washington.", "Washington, D.C."),
+    ("Filming", "Footage of London was used for several scenes.", "London"),
+    ("Filming", "Paris was used as the setting.", "Paris"),
+    ("Plot", "Nine years after meeting her in Vienna, he has written a novel.", "Vienna"),
+    ("Plot", "In a flashback, Berlin convinces his son to help him.", "Berlin"),
+    ("Plot", "In 1962, New York con man Chester is touring Greece.", "New York"),
+    ("Plot", "She sings at the Café de Paris.", "Paris"),
+    ("Plot", "He plays the same agent on ⟦NCIS: Los Angeles⟧.", "Los Angeles"),
+    ("Plot", "They come back from their honeymoon in Greece.", "Greece"),
+    ("Themes > Story", "The story is set in London.", "London"),
+])
+def test_a_sentence_that_names_the_place_and_proves_nothing(heading, sentence, place):
+    """Each passes a loose reading. The first 53 were written to break the rules; the others are how real articles did."""
+    assert article_evidence(Article("X", [Section(heading, sentence)]), "Some Title", place) == {}
+
+
+def test_an_article_about_another_town_of_that_name_proves_nothing():
+    sections = [Section("", "It is set in Manchester-by-the-Sea, Massachusetts."), Section("Plot", "In Manchester, Lee fixes a boat.")]
+    assert article_evidence(Article("X", sections), "Some Title", "Manchester") == {}
+    assert set(article_evidence(Article("X", sections[1:]), "Some Title", "Manchester")) == {"set_here"}
+
+
+def test_the_title_in_italics_is_this_work_and_any_other_is_not():
+    article = Article("X", [Section("Filming", "⟦Some Title⟧ was shot in Rome.\n⟦Other Title⟧ was shot in Paris.")])
+    assert article_evidence(article, "Some Title", "Rome") == {"filmed_here": "Some Title was shot in Rome."}
+    assert article_evidence(article, "Some Title", "Paris") == {}
 
 
 @pytest.mark.parametrize("title,lead,place,claims", [
@@ -700,8 +789,9 @@ def test_one_sentence_that_denies_the_shoot_outweighs_the_rest():
     assert article_evidence(Article("X", [Section("Filming", text)]), "Friends", "New York") == {}
 
 
-# 300 labels checked by hand or written down before their article was read, with the sentences of the
-# articles that name the place. 78 of them are false, the ten of the eval of 2026-12-22 included.
+# 332 labels checked by hand or written down before their article was read, with the sentences of the
+# articles that name the place. 110 are false: the ten of the eval of 2026-12-22, 68 written down as
+# traps, and 32 that the first version of these rules let through on 700 other articles.
 LABELS = json.loads((Path(__file__).parents[1] / "fixtures" / "place_story_labels.json").read_text(encoding="utf-8"))
 
 
@@ -713,12 +803,13 @@ def _kept(label):
 
 def test_no_false_label_of_the_hand_checked_set_survives():
     false = [label for label in LABELS["labels"] if not label["true"]]
-    assert len(false) == 78 and sum(label["from"] == "eval 2026-12-22" for label in false) == 10
+    sources = [label["from"] for label in false]
+    assert (sources.count("eval 2026-12-22"), sources.count("written before reading"), sources.count("review 2026-12-25")) == (10, 68, 32)
     assert [label for label in false if _kept(label)] == []
 
 
 def test_the_true_labels_that_wikipedia_confirms_are_kept():
-    """152 of 222. The articles of the others do not say it in words this check trusts."""
+    """126 of 222. The articles of the others do not say it in words this check trusts."""
     expected = [label for label in LABELS["labels"] if label["kept"]]
-    assert len(expected) == 152 and all(label["true"] for label in expected)
+    assert len(expected) == 126 and all(label["true"] for label in expected)
     assert [label for label in expected if not _kept(label)] == []
