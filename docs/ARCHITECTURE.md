@@ -1297,6 +1297,7 @@ Place→book results sat in an in-process `TTLCache`, so every deploy or restart
 
 - An in-place edit to a prompt's JSON doesn't change the key (storyland-ai-private#40); the stale window is bounded by the 30-day TTL, so bump the prompt version or the key prefix after such an edit.
 - The gateway can't tell a "couldn't check" from a real `found: false`, so it still remembers that answer for its own 1h. The envelope is unchanged here on purpose.
+- **Update (2026-12-25, storyland-services#522):** the envelope now says so. Every not-found the resolver does not write (a "couldn't check", two runs that never searched for a book with nobody calling the place invented, and a `cache_only` miss) carries `inconclusive: true`; a written not-found, a found answer and every saved entry carry `false`. The gateway keeps an inconclusive answer only briefly instead of for its 1h. A gateway that does not know the field ignores it, and entries saved before it read as `false`.
 
 ### Addendum (2026-11-10, ai-private#71): v4 place→book prompts and a one-entry-per-book guard
 

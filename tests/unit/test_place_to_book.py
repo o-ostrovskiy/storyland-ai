@@ -446,6 +446,7 @@ class TestPersistentCache:
         await resolver.resolve("Lisbon")
 
         assert result.found is False
+        assert result.inconclusive is True, "the gateway must not keep it as 'no books here' (services#522)"
         assert cache.writes == []
         assert len(runs) == 2  # the next ask checks again
 
@@ -1155,6 +1156,7 @@ class TestNoBookSearchGuard:
         await resolver.resolve("Wakanda")
 
         assert result.found is False
+        assert result.inconclusive is False, "a verdict: the gateway keeps it for an hour too"
         assert len(runs) == 2  # one re-run, not a loop; the second ask is a cache hit
         assert [ttl for _, ttl in cache.writes] == [p2b._NOT_FOUND_TTL_SECONDS]
 
@@ -1167,7 +1169,7 @@ class TestNoBookSearchGuard:
             cache=cache, queries_per_run=[self.REALITY_CHECK],
         )
         result = await resolver.resolve("Luga")
-        assert (result.found, result.names_invented_place) == (False, False)
+        assert (result.found, result.names_invented_place, result.inconclusive) == (False, False, True)
         assert cache.writes == [], "not remembered as 'no books here'"
         await resolver.resolve("Luga")
         assert len(runs) == 4, "the next request looks again"
@@ -1212,6 +1214,7 @@ class TestNoBookSearchGuard:
         result = await resolver.resolve("Luga")
 
         assert result.found is False
+        assert result.inconclusive is True
         assert len(runs) == 2
         assert cache.writes == []
 
@@ -1229,6 +1232,7 @@ class TestNoBookSearchGuard:
         result = await resolver.resolve("Wakanda")
 
         assert result.found is False
+        assert result.inconclusive is False
         assert len(runs) == 1
         assert [ttl for _, ttl in cache.writes] == [p2b._NOT_FOUND_TTL_SECONDS]
 
@@ -1244,6 +1248,7 @@ class TestNoBookSearchGuard:
         result = await resolver.resolve("Zxq")
 
         assert result.found is False
+        assert result.inconclusive is False
         assert len(runs) == 2
         assert [ttl for _, ttl in cache.writes] == [p2b._NOT_FOUND_TTL_SECONDS]
 
