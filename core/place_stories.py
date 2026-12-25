@@ -395,7 +395,8 @@ _ABOUT_THE_SHOOT = re.compile(r"\bfilming\b|\bfilmed\b|photography|reshoots|\bpr
 # What was planned or weighed is not what was done.
 _NOT_DONE = re.compile(
     r"\b(?:plan(?:s|ned|ning)?|intend\w*|consider\w*|hope[ds]?|hoping|want(?:s|ed)?|scouted|would have|propos\w+|instead|scheduled|slated"
-    r"|initially|originally|projected|expected|supposed|due to (?:begin|start|be)|rumou?red|reportedly|allegedly|will|could|might|cancel\w*)\b",
+    r"|initially|originally|projected|expected|supposed|due to (?:begin|start|be)|rumou?red|reportedly|allegedly|will|could|might|cancel\w*"
+    r"|believ\w*|think|thought|myth|assum\w*|contrary|mistaken\w*|claim\w*|cut from|deleted|not used|unused|scrapped|abandoned)\b",
     re.IGNORECASE)
 _LOCATED = _WHERE - {"during", "against", "between", "along"}
 _LISTS = frozenset("including include includes included".split())
@@ -417,7 +418,7 @@ _ARRIVALS = frozenset(
 _NOT_NOW = frozenset(
     "after since before following until had having born plan plans planned planning want wants wanted dream dreams dreaming will "
     "dreamed hope hopes hoping hoped refuse refuses refused invited offered prepares preparing decides considers considering "
-    "inspired based would could might if like death died originally initially supposed about".split())
+    "inspired based would could might if like death died originally initially supposed about veteran instead rather than without avoid".split())
 _MADE = frozenset(
     "taken made painted written bought stolen built printed published produced invented recorded filmed shot found sold manufactured "
     "composed discovered buried hidden".split())
@@ -433,7 +434,7 @@ _DESCRIBES = _AREAS | frozenset(
 _ANOTHER_STORY = re.compile(r"^\W*(?:where|whereas|while|unlike)\b[^,]*\b(?:story|novel|book|original)\b|\boriginal (?:\w+ )?(?:script|screenplay|story|draft|idea|concept)|\bdrafts?\b", re.IGNORECASE)
 # Another work, or a thing that is not the film itself. "otherwork" is a title in italics (_other_works).
 _OTHER_WORK = frozenset(
-    "otherwork sequel sequels prequel prequels remake remakes spin spinoff spinoffs spins crossover video videos trailer trailers teaser "
+    "otherwork successor sequel sequels prequel prequels remake remakes spin spinoff spinoffs spins crossover video videos trailer trailers teaser "
     "novel novels novella book books memoir comic comics play original previous previously earlier documentary featurette commercial "
     "soundtrack score album concert game parody another".split())
 _ORDINALS = frozenset("first second third fourth fifth next new last later".split())
@@ -544,7 +545,14 @@ def _says_where(words: List[str], i: int) -> bool:
 
 
 def _of_another_work(words: List[str]) -> bool:
-    return bool(_OTHER_WORK & set(words)) or any(a in _ORDINALS and b in _WHOLE_WORKS for a, b in zip(words, words[1:]))
+    return bool(_OTHER_WORK & set(words)) or any(
+        (a in _ORDINALS and b in _WHOLE_WORKS) or (a, b) == ("stage", "production") for a, b in zip(words, words[1:]))
+
+
+def _rest_of_clause(read: List[_Word], start: int) -> List[str]:
+    """The words from ``start`` to the next comma: "in Rome for the sequel", but not "in Dublin, and the score …"."""
+    end = next((k for k in range(start, len(read)) if not read[k].joined and read[k].text != "s"), len(read))
+    return [w.text for w in read[start:end]]
 
 
 def _some_film(words: List[str]) -> bool:
@@ -594,6 +602,8 @@ def _is_shoot(read: List[_Word], i: int) -> bool:
             return True  # "Filmed in Rome, …", "Set and filmed in Rome, …"
         if words[j] in _BE:
             return bool(_WHAT_IS_SHOT & set(words[max(0, j - 12):j]))
+        if words[max(0, j - 2):j] == ["with", "a"]:
+            return False  # "back to back with a film shot in Rome"
         return words[j] in _WHAT_IS_SHOT or (not read[j + 1].joined and bool(_WHAT_IS_SHOT & set(words[max(0, j - 8):j + 1])))
     if word in ("filming", "photography", "shooting"):
         return True
@@ -626,7 +636,7 @@ def _filmed_there(sentence: str, name: List[str], region: List[str], lead: bool)
             first = used
             while first and (read[first - 1].name or words[first - 1] in _IN_NAMES or words[first - 1] in _LOCATED):
                 first -= 1
-            if _place_in(read, name, region, first, used):
+            if _place_in(read, name, region, first, used) and not _of_another_work(_rest_of_clause(read, used)):
                 said = True
         for i in range(len(words)):
             if words[i] not in ("filmed", "shot", "filming", "photography", "shooting", "locations"):
@@ -642,8 +652,8 @@ def _filmed_there(sentence: str, name: List[str], region: List[str], lead: bool)
             if words[i] in ("filmed", "shot") and not lead and _some_film(before):
                 continue
             for at in _place_in(read, name, region, i + 1, _shoot_ends(read, i + 1)):
-                if _of_another_work(words[i + 1:at]):
-                    continue  # "filming for the first film took place in Rome", in the article on the sequel
+                if _of_another_work(words[i + 1:at] + _rest_of_clause(read, at + len(name))):
+                    continue  # "filming for the first film took place in Rome", "was filmed in Rome for the sequel"
                 by = _governed_by(read, i + 1, at)
                 if by is not None and (_says_where(words, by) or words[by] in _LISTS) and _shoot_happened(words, i, at, at + len(name)):
                     said = True
@@ -688,6 +698,8 @@ def _set_there(read: List[_Word], name: List[str], region: List[str], lead: bool
         )), len(words))
         for at in _place_in(read, name, region, start, end):
             by = _governed_by(read, start - 1, at)
+            if _of_another_work(_rest_of_clause(read, at + len(name))):
+                continue
             if by is not None and _says_where(words, by) or by == start - 1:
                 return True
     return False
@@ -703,8 +715,10 @@ def _happens_there(read: List[_Word], name: List[str], region: List[str], lead: 
             continue
         # "A smuggler based in Lisbon" is there now.
         window = set(words[max(0, i - 8):i - (words[i - 1:i] == ["based"])])
-        if "stars" in window and "who" in window and "as" not in window:
+        if "stars" in words[:i] and read[words.index("stars") + 1].name and not {"as", "play", "playing", "portray"} & set(words[:i]):
             continue  # an actor's own life: "It stars Anna Smith, who lives in London"
+        if {"dream", "dreams", "imagination"} & set(_rest_of_clause(read, at + len(name))):
+            continue
         if window & (_NEGATIONS | _NOT_NOW | _OTHER_WORK) - ({"about"} if "is" in window or "story" in window else set()):
             continue
         possessive = words[at + len(name):at + len(name) + 1] == ["s"]
@@ -723,7 +737,9 @@ def _happens_there(read: List[_Word], name: List[str], region: List[str], lead: 
             near = words[max(0, i - 5):i]
             if "living" in near and not lead:
                 return 0, False  # "a photographer living in New York" may spend the whole film elsewhere
-            return (2 if i == 0 or (_LIVES & set(near) and "who" not in near) else 1), False
+            tail = read[at + len(name):at + len(name) + 2]
+            opens = i == 0 and not (possessive and len(tail) > 1 and not tail[1].name)  # not "In Rome's history"
+            return (2 if opens or (_LIVES & set(near) and "who" not in near) else 1), False
         if words[i] == "to" and _ARRIVALS & set(words[max(0, i - 9):i]) and (lead or "who" not in words[max(0, i - 4):i]):
             return 1, True
     return 0, False
@@ -738,7 +754,9 @@ def _present_in(read: List[_Word], name: List[str], region: List[str]) -> bool:
     """True for "Rick owns a nightclub in Casablanca" and "she travels to Venice": the verb stands close before the place."""
     words = [w.text for w in read]
     return any(
-        (by := _governed_by(read, 0, at)) is not None and _PRESENCE & set(words[max(0, by - 8):by]) and words[by - 1] not in _MADE
+        (by := _governed_by(read, 0, at)) is not None and _PRESENCE & set(words[max(0, by - 8):by])
+        # "He works for a firm with an office in Rome"
+        and "with" not in words[max(0, by - 4):by] and words[by - 1] not in _MADE and not (_NOT_NOW & set(words[max(0, by - 8):by]))
         for at in _place_in(read, name, region, 0, len(words)))
 
 
