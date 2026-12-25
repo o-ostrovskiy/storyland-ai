@@ -544,6 +544,20 @@ def _of_another_work(words: List[str]) -> bool:
     return bool(_OTHER_WORK & set(words)) or any(a in _ORDINALS and b in _WHOLE_WORKS for a, b in zip(words, words[1:]))
 
 
+def _some_film(words: List[str]) -> bool:
+    """True when the last work these words name is "a film": one that a character watches or a director once saw,
+    not "the film", "it" or "the second season". In the opening section "is a 2003 film set in" is the work itself."""
+    at = next((k for k in range(len(words) - 1, -1, -1) if words[k] in _WORK_NOUNS), None)
+    if at is None or words[at] == "it":
+        return False
+    before = next((w for w in reversed(words[max(0, at - 4):at]) if w in _DETERMINERS), None)
+    return before in ("a", "an", "some", "any", "his", "her", "their") or (before is None and words[at] in _WHOLE_WORKS)
+
+
+_WORK_NOUNS = frozenset("it film films movie movies series show shows drama comedy thriller sitcom musical miniseries programme program episode story stories script".split())
+_DETERMINERS = frozenset("a an some any his her their the this its each".split())
+
+
 def _shoot_ends(read: List[_Word], start: int) -> int:
     """Where a statement about the shoot, whose location starts after ``start``, stops being one."""
     located = False
@@ -596,7 +610,7 @@ def _shoot_happened(words: List[str], i: int, at: int, after: int) -> bool:
 _PARTS = re.compile(r";\s+(?!(?:(?:and|in|at)\s+)*[A-Z])")
 
 
-def _filmed_there(sentence: str, name: List[str], region: List[str]) -> Optional[bool]:
+def _filmed_there(sentence: str, name: List[str], region: List[str], lead: bool) -> Optional[bool]:
     """True when the sentence says that scenes were shot in the place, False when it says that none
     were, None when it says neither."""
     said: Optional[bool] = None
@@ -621,6 +635,8 @@ def _filmed_there(sentence: str, name: List[str], region: List[str]) -> Optional
             if words[i + 1:i + 2] == ["did"] and "not" in words[i + 2:i + 3] and _place_in(read, name, region, i + 1, len(words)):
                 return False
             if not _is_shoot(read, i) or _of_another_work(before) or _UNDONE & set(before) or words[i - 1:i] in (["almost"], ["nearly"]) or _NOT_DONE.search(part):
+                continue
+            if words[i] in ("filmed", "shot") and not lead and _some_film(before):
                 continue
             for at in _place_in(read, name, region, i + 1, _shoot_ends(read, i + 1)):
                 if _of_another_work(words[i + 1:at]):
@@ -654,6 +670,8 @@ def _set_there(read: List[_Word], name: List[str], region: List[str], lead: bool
         j = i - 1
         while j >= 0 and (words[j].endswith("ly") or words[j] == "also"):
             j -= 1
+        if j >= 0 and not lead and _some_film(words[max(0, j - 10):j + 1]):
+            continue  # "She watches a film set in Rome"
         told = j < 0 or words[j] in _STORY_WORDS or (words[j] in _BE and _STORY_WORDS & set(words[max(0, j - 10):j]))
         # "Portlandia is a sketch comedy series starring …, set in and around Portland"
         if not told and not (words[i] == "set" and lead and not read[i].joined) and not (words[i] != "set" and _STORY_WORDS & set(window)):
@@ -691,6 +709,8 @@ def _happens_there(read: List[_Word], name: List[str], region: List[str], lead: 
             continue  # "to spy on Sydney", but "on Manhattan's Upper West Side"
         if next((w for w in reversed(words[max(0, i - 8):i]) if w in _PREPOSITIONS and w != "of"), "") == "from":
             continue  # "back from their honeymoon in Greece"
+        if {"set", "place", "unfold", "unfolds"} & set(words[max(0, i - 3):i]):
+            continue  # something "set in Rome" is for _set_there to judge
         if words[i - 1:i] in (["life"], ["lives"]) and "new" in window:
             continue  # "on their way to start new lives in New York"
         if _says_where(words, i):
@@ -763,7 +783,7 @@ def article_evidence(article: Article, title: str, place: str) -> Dict[ScreenCla
                 continue
             shown = re.sub(r"[⟦⟧]", "", sentence).strip()
             if making:
-                filmed = _filmed_there(text, name, region)
+                filmed = _filmed_there(text, name, region, lead)
                 never_filmed = never_filmed or filmed is False
                 if filmed:
                     found.setdefault("filmed_here", shown)
