@@ -8,7 +8,9 @@ filter and label invariants. Results are cached under the key
 app (see ``build_place_to_book_cache``), so they survive a restart.
 
 What gets cached (engineering-standards §2): a ``found`` answer for 30 days, a
-``not_found`` answer for 1h, and never a "couldn't check". A model error raises
+``not_found`` answer for 1h, and never a "couldn't check". A "couldn't check" is
+answered with ``inconclusive: true``, so the gateway does not keep it as "no
+books here" either (storyland-services#522). A model error raises
 before any write; an empty or malformed pipeline answer returns the not-found
 envelope unwritten, because it says nothing about the place. So does an empty
 answer from a researcher that never searched for a book (Luga, 2026-11-21: it
@@ -769,7 +771,7 @@ class PlaceToBookResolver:
             return cached
         if cache_only:
             logger.info("place_to_book_not_cached", place=normalized)
-            return self._not_found(place, normalized)
+            return self._not_found(place, normalized, inconclusive=True)
 
         raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
         evidence = self._evidence(researcher_text, lookup, place)
@@ -791,7 +793,7 @@ class PlaceToBookResolver:
             raw_candidates is None or not evidence.strip() or self.variant == "wikidata"
         ):
             logger.warning("place_to_book_couldnt_check", place=normalized)
-            return self._not_found(place, normalized)
+            return self._not_found(place, normalized, inconclusive=True)
 
         # The book-search retry is about the researcher; with no researcher
         # (variant "wikidata") there is nothing to retry.
@@ -806,7 +808,7 @@ class PlaceToBookResolver:
             cleaned = self._clean(raw_candidates, evidence)
             if not cleaned and (raw_candidates is None or not evidence.strip()):
                 logger.warning("place_to_book_couldnt_check", place=normalized)
-                return self._not_found(place, normalized)
+                return self._not_found(place, normalized, inconclusive=True)
             if not cleaned and not searched_for_books(queries):
                 # Two runs in a row stopped before any book search. Alone that is
                 # inconclusive: a real place can end here too.
@@ -816,7 +818,7 @@ class PlaceToBookResolver:
                 if not says_place_is_invented(researcher_text, place):
                     # Not "no books here", so it is not remembered as that.
                     logger.warning("place_to_book_couldnt_check", place=normalized)
-                    return self._not_found(place, normalized)
+                    return self._not_found(place, normalized, inconclusive=True)
 
         if cleaned and len(cleaned) < TOP_UP_BELOW and self.variant == "search":
             cleaned, guide = await self._top_up(place, cleaned, guide)
@@ -915,13 +917,17 @@ class PlaceToBookResolver:
         except Exception as exc:  # noqa: BLE001 - the reader still gets this answer
             logger.warning("place_to_book_cache_write_failed", place=result.query, error=str(exc))
 
-    def _not_found(self, place: str, normalized: str) -> PlaceToBookResult:
+    def _not_found(self, place: str, normalized: str, *, inconclusive: bool = False) -> PlaceToBookResult:
+        """The not-found envelope. ``inconclusive`` marks the ones that are never cached:
+        they say nothing about the place, so the gateway must not keep them as "no books
+        here" either (storyland-services#522)."""
         return PlaceToBookResult(
             place=place,
             query=normalized,
             found=False,
             message=f"We haven't mapped {place} yet.",
             candidates=[],
+            inconclusive=inconclusive,
         )
 
     async def _run_pipeline(

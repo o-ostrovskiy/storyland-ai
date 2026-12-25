@@ -298,7 +298,7 @@ async def test_place_says_whether_it_was_cached():
 async def test_place_cache_only_miss_runs_nothing_and_remembers_nothing():
     places = Places()
     miss = await places.resolve("Lisbon", cache_only=True)
-    assert (miss.found, miss.cached, miss.candidates) == (False, False, [])
+    assert (miss.found, miss.cached, miss.candidates, miss.inconclusive) == (False, False, [], True)
     assert places.runs == 0 and len(places._cache) == 0
     assert (await places.resolve("Lisbon")).found, "the miss is not remembered as 'no books here'"
 
@@ -307,7 +307,7 @@ async def test_a_cached_no_books_here_is_a_hit():
     places = Places(books=0)
     await places.resolve("Nowhereton")
     only = await places.resolve("Nowhereton", cache_only=True)
-    assert (only.found, only.cached) == (False, True)
+    assert (only.found, only.cached, only.inconclusive) == (False, True, False)
 
 
 async def test_place_expired_unreadable_and_failed_are_misses(monkeypatch):
@@ -339,14 +339,25 @@ async def test_the_store_never_holds_the_flag():
     assert "cached" not in await places._cache.get(cache_key("Lisbon"))
 
 
+async def test_an_entry_saved_before_the_inconclusive_field_reads_as_settled():
+    """services#522: entries in the store predate the field; a saved answer is never inconclusive."""
+    places = Places(books=0)
+    await places.resolve("Nowhereton")
+    entry = await places._cache.get(cache_key("Nowhereton"))
+    assert entry.pop("inconclusive") is False
+    await places._cache.set(cache_key("Nowhereton"), entry)
+    only = await places.resolve("Nowhereton", cache_only=True)
+    assert (only.cached, only.found, only.inconclusive) == (True, False, False)
+
+
 async def test_the_place_endpoint_passes_cache_only_on(api, monkeypatch):
     import api.dependencies as deps
 
     places = Places()
     monkeypatch.setattr(deps, "_place_to_book_resolver", places)
     miss = (await api("place-to-book", place="Lisbon", cache_only=True)).json()
-    assert (miss["cached"], miss["found"], places.runs) == (False, False, 0)
+    assert (miss["cached"], miss["found"], miss["inconclusive"], places.runs) == (False, False, True, 0)
     fresh = (await api("place-to-book", place="Lisbon")).json()
-    assert (fresh["cached"], fresh["found"], places.runs) == (False, True, 1)
+    assert (fresh["cached"], fresh["found"], fresh["inconclusive"], places.runs) == (False, True, False, 1)
     hit = (await api("place-to-book", place="Lisbon", cache_only=True)).json()
     assert (hit["cached"], hit["found"], places.runs) == (True, True, 1)
