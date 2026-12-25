@@ -130,8 +130,10 @@ def build_local_atmosphere_prompt(
 
     The detailed instructions live on the agent (see
     ``local_atmosphere_researcher`` / ``local_atmosphere_formatter`` in
-    ``agents/prompts/v2.json``); this prompt just frames the task and pins
-    the user's location and radius into the conversation history.
+    ``agents/prompts/v2.json``); this prompt just frames the task. Up to v18
+    it also pinned the user's location into the conversation history; from
+    v19 the location is only in the two agents' instructions, quoted as data
+    (ai-private#174), and the v19 message has no ``{location_label}``.
 
     ``preferences`` is parked (Olga, 2026-12-08): accepted, never put in the
     prompt. See ``build_composition_prompt``.

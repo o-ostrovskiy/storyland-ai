@@ -10,6 +10,7 @@ from google.adk.agents import LlmAgent
 
 from models.itinerary import ComposerEnvelope
 from agents.prompts import AgentPrompts, load_prompts, preferences_block
+from common.place_text import place_for_prompt
 
 
 def create_local_atmosphere_agents(
@@ -38,6 +39,9 @@ def create_local_atmosphere_agents(
     """
     if prompts is None:
         prompts = load_prompts()
+    # ai-private#174: quoted as data from v19; cleaned so it can't close the
+    # <location> block or name an ADK state variable ({...}).
+    location_label = place_for_prompt(location_label)
 
     # Graph-scoped context (ADR #24): the initial user prompt reaches only
     # the first node (book_context_researcher) — these two agents sit 3-4

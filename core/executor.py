@@ -65,6 +65,7 @@ from agents.orchestrator import (
 )
 from google.adk.tools import google_search
 from common.author_key import author_key
+from common.place_text import place_for_prompt
 from common.config import COMPOSER_MAX_OUTPUT_TOKENS
 from common.logging import get_logger
 from common.title_key import title_key
@@ -1958,6 +1959,9 @@ class WorkflowExecutor:
             user_id: User identifier for session isolation.
         """
         job_id = str(uuid.uuid4())
+        # ai-private#174: the label is data in the prompts (v19), cleaned like a typed place.
+        # The API has cleaned it already; this covers callers that skip the API.
+        location_label = place_for_prompt(location_label)
 
         initial_state = {
             SessionStateKeys.BOOK_TITLE: book_title,
@@ -2022,13 +2026,16 @@ class WorkflowExecutor:
                 detail=f"within ~{radius_km} km of {location_label}",
             )
 
-            # lat and lng reach no prompt, so they are not in the key.
+            # lat and lng reach no prompt, so they are not in the key. From v19 the
+            # label is in the agents' instructions, not in the message, so it is a
+            # key input of its own (ai-private#174).
             cache_key = self._side_flow_key(
                 "local_atmosphere",
                 build_local_atmosphere_prompt(
                     title_key(book_title), author_key(author), location_label, radius_km,
                     preferences=preferences,
                 ),
+                location_label,
                 preferences_block(preferences),
             )
             langfuse_plugin = None

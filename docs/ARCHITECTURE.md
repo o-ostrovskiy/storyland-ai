@@ -2045,6 +2045,20 @@ for, so the rate in use is lower, but it is not proven to be zero: the paid run 
 that the check does not trust, or cannot be found under a usual name (*Kin*). The gateway's hand-checked titles do not pass through here.
 Wikidata's filming locations (P915) could bring some back, but they carry the same kind of error, so they were left out.
 
+---
+
+## 62. The Reader's Location Is Data in the Near-Me Prompts (2026-12-25, ai-private#174)
+
+**Context.** `POST /itinerary/local-atmosphere` put the reader's location label into both near-me agents' instructions (three times) and into the user message, uncleaned. Text after a place name could read as part of the rules, and a `{...}` in it would name an ADK state variable. ADR #57 fixed the same weakness for the typed place of place→book (ai-private#8); this flow was left out.
+
+**Decision.** The label is treated like a typed place.
+
+- **Cleaned once.** `UserLocation.label` goes through `place_for_prompt` (`common/place_text.py`): one line, at most 120 characters, no braces, quotes, tags or hidden characters, with real names in any script unchanged. A label with no name left is a 422. The executor and `create_local_atmosphere_agents` clean it again for callers that skip the API; cleaning twice changes nothing.
+- **Quoted as data (prompt v19).** Each of the two `local_atmosphere` agents names the location once, inside a `<location>` block declared as data, and the rest of its text says LOCATION. The `local_atmosphere` user message no longer carries the label. v19 is v18 with only those three texts changed.
+- **The saved outing keeps its key.** The label was a key input through the user message; from v19 the executor passes it to `_side_flow_key` directly, so an outing for Boston is never served one saved for New York.
+
+**Tested** (`tests/unit/test_location_label_is_data.py`) with ai-private#8's attack strings on the real executor, graph and runner: outside the block, every byte each agent is sent is the one it is sent for New York.
+
 ## Summary: Key Architectural Patterns
 
 | Pattern | Benefit | Trade-off |
