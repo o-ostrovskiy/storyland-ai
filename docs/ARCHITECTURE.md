@@ -2026,15 +2026,15 @@ filmed in New York). Olga's rule: films go on only when no false label is found.
    place names, dates and a short list of words may stand, so "in Berlin because it could stand in for Moscow" proves Berlin alone. A plan, a denial, another
    work (italics, "a sequel", "the music video"), another town of that name ("Las Vegas, New Mexico") or a longer name ("New York Yankees") is no evidence.
    One "was never shot in" outweighs every other sentence.
-3. One passing mention in a plot is not a setting. "Set here" needs a sentence that says so, one of the opening section, the first of the plot, one
-   that opens there ("In Rome, …"), or two that put somebody in the place.
+3. A mention in a plot is not a setting ("a photograph taken in Rome"). "Set here" needs a sentence that says so, one of the opening section, one that
+   opens there ("In Rome, …"), a first sentence of the plot in which somebody lives, works or arrives there, or two that put somebody in the place.
 4. When Wikipedia cannot be read (an error, a timeout, an empty or malformed body), `stories` is `null`, "couldn't check", saved for 10 minutes. It is
    never `[]`, "no film here".
 5. The key moved to `place2story:v2`, so an answer saved without this check is never read.
 
 **Measured** without spend on 334 labels (`tests/fixtures/place_story_labels.json`): the 117 of the eval, 183 written down from general knowledge before
-their articles were read, and 34 false ones from the review below. All 112 false labels are dropped. 126 of the 222 true ones stay, 55 of 107 in the
-eval's part. Of its 87 titles, 47 keep at least one label.
+their articles were read, and 34 false ones from the review below. All 112 false labels are dropped. 117 of the 222 true ones stay, 54 of 107 in the
+eval's part. Of its 87 titles, 46 keep at least one label.
 
 **The review of 2026-12-25.** The first version refused a list of wordings and passed 78 of 78 false labels of its own set. Run on 327 other articles
 against 82 places it still allowed about 20 false labels (*The Queen's Gambit* "filmed in Moscow"). The accepting rules were then read, sentence by

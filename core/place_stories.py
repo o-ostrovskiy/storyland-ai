@@ -418,6 +418,9 @@ _NOT_NOW = frozenset(
     "after since before following until had having born plan plans planned planning want wants wanted dream dreams dreaming will "
     "dreamed hope hopes hoping hoped refuse refuses refused invited offered prepares preparing decides considers considering "
     "inspired based would could might if like death died originally initially supposed about".split())
+_MADE = frozenset(
+    "taken made painted written bought stolen built printed published produced invented recorded filmed shot found sold manufactured "
+    "composed discovered buried hidden".split())
 _PARTICLES = frozenset("de di da do du del della des".split())
 # Small words inside a list of names or one long name.
 _IN_NAMES = frozenset("and the of de do da das dos del della di la le les".split())
@@ -709,6 +712,8 @@ def _happens_there(read: List[_Word], name: List[str], region: List[str], lead: 
             continue  # "to spy on Sydney", but "on Manhattan's Upper West Side"
         if next((w for w in reversed(words[max(0, i - 8):i]) if w in _PREPOSITIONS and w != "of"), "") == "from":
             continue  # "back from their honeymoon in Greece"
+        if i and words[i - 1] in _MADE:
+            continue  # "a photograph taken in Rome"
         if {"set", "place", "unfold", "unfolds"} & set(words[max(0, i - 3):i]):
             continue  # something "set in Rome" is for _set_there to judge
         if words[i - 1:i] in (["life"], ["lives"]) and "new" in window:
@@ -722,6 +727,19 @@ def _happens_there(read: List[_Word], name: List[str], region: List[str], lead: 
         if words[i] == "to" and _ARRIVALS & set(words[max(0, i - 9):i]) and (lead or "who" not in words[max(0, i - 4):i]):
             return 1, True
     return 0, False
+
+
+# What somebody does who is in the place himself.
+_PRESENCE = frozenset(
+    "arrives arrive arriving travels travel moves move goes migrates returns works work owns runs stays stay studies teaches joins performs serves".split())
+
+
+def _present_in(read: List[_Word], name: List[str], region: List[str]) -> bool:
+    """True for "Rick owns a nightclub in Casablanca" and "she travels to Venice": the verb stands close before the place."""
+    words = [w.text for w in read]
+    return any(
+        (by := _governed_by(read, 0, at)) is not None and _PRESENCE & set(words[max(0, by - 8):by]) and words[by - 1] not in _MADE
+        for at in _place_in(read, name, region, 0, len(words)))
 
 
 # The marks that core.wikipedia leaves around italics: a title, of this work or of another one.
@@ -747,9 +765,9 @@ def article_evidence(article: Article, title: str, place: str) -> Dict[ScreenCla
     story; the opening section has both. Evidence for one never counts for the other. A
     sentence that names another town or only the country is no evidence for a city.
 
-    One passing mention in a plot is no setting (somebody "moved to London" once). It takes a sentence that
-    says "set in", one of the opening section, the first of the plot, one that opens or lives
-    there (``_happens_there``), or two that put somebody in it.
+    A mention in a plot is no setting: somebody "moved to London", or looks at a photograph of Rome. A part about the
+    story needs a sentence that says "set in" or opens there ("In Rome, …"), a first sentence in which somebody lives, works or
+    arrives there, or two sentences that put somebody there. The opening section tells the whole story in a line or two, so one is enough.
     """
     name, region = _place_name(place)
     found: Dict[ScreenClaim, str] = {}
@@ -793,12 +811,12 @@ def article_evidence(article: Article, title: str, place: str) -> Dict[ScreenCla
                     continue
                 about_story = _TELLS_STORY.search(text) and not _TELLS_MAKING.search(text) if lead else not _ABOUT_THE_SHOOT.search(text)
                 sure, arrives = _happens_there(read, name, region, lead) if about_story else (0, False)
-                opening = lead or position == 0
                 if sure == 2 and _LIVES & {w.text for w in read} and position > 0:
                     sure = 1  # far into the plot it may be anybody's home: "Sherry is married and lives in Chicago"
-                if _set_there(read, name, region, lead) or sure == 2 or (sure and (opening or (mentioned and not arrives))):
+                if _set_there(read, name, region, lead) or sure == 2 or (sure and (lead or (mentioned and not arrives) or (
+                    position == 0 and _present_in(read, name, region)))):
                     found["set_here"] = " / ".join(filter(None, [mentioned, shown]))
-                elif sure and not arrives:
+                elif sure and (position == 0 or not arrives):
                     mentioned = shown
     if never_filmed:
         found.pop("filmed_here", None)

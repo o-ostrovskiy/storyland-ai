@@ -763,6 +763,9 @@ def test_what_a_sentence_of_the_article_proves(heading, sentence, place, claims)
     ("Plot", "He writes a script that is set in Rome.", "Rome"),
     ("Plot", "She stars in his film, set in Rome.", "Rome"),
     ("Plot", "They watch films set in Rome.", "Rome"),
+    ("Plot", "She looks at a photograph taken in Rome.", "Rome"),
+    ("Plot", "She owns a photograph taken in Rome.", "Rome"),
+    ("Plot", "The police find a letter in Rome.", "Rome"),
     ("Plot", "She sings at the Café de Paris.", "Paris"),
     ("Plot", "He plays the same agent on ⟦NCIS: Los Angeles⟧.", "Los Angeles"),
     ("Plot", "They come back from their honeymoon in Greece.", "Greece"),
@@ -819,7 +822,7 @@ def test_no_false_label_of_the_hand_checked_set_survives():
 
 
 def test_the_true_labels_that_wikipedia_confirms_are_kept():
-    """126 of 222. The articles of the others do not say it in words this check trusts."""
+    """117 of 222. The articles of the others do not say it in words this check trusts."""
     expected = [label for label in LABELS["labels"] if label["kept"]]
-    assert len(expected) == 126 and all(label["true"] for label in expected)
+    assert len(expected) == 117 and all(label["true"] for label in expected)
     assert [label for label in expected if not _kept(label)] == []

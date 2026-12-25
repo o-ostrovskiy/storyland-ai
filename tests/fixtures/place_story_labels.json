@@ -379,7 +379,7 @@
 "year": 2008,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "eval 2026-12-22",
@@ -1769,7 +1769,7 @@
 "year": 1996,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -1799,7 +1799,7 @@
 "year": 2012,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -1889,7 +1889,7 @@
 "year": 2012,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -1929,7 +1929,7 @@
 "year": 2008,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2059,7 +2059,7 @@
 "year": 1993,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2229,7 +2229,7 @@
 "year": 2005,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2539,7 +2539,7 @@
 "year": 2010,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
@@ -2689,7 +2689,7 @@
 "year": 1987,
 "claim": "set_here",
 "true": true,
-"kept": true
+"kept": false
 },
 {
 "from": "written before reading",
