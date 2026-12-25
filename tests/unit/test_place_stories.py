@@ -6,6 +6,7 @@ the same with and without the film search.
 
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from google.adk.models.llm_response import LlmResponse
@@ -16,8 +17,18 @@ from agents.orchestrator import create_place_to_story_workflow
 from agents.place_to_story_agent import claim_lines, create_place_to_story_agents, number_claim_lines
 from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
 from core.cache import TTLCache
-from core.place_stories import PlaceStoryResolver, claims_about, clean_stories, story_cache_key, supports_claim
+from core.place_stories import (
+    PlaceStoryResolver,
+    article_evidence,
+    claims_about,
+    clean_stories,
+    confirm_stories,
+    story_cache_key,
+    supports_claim,
+)
 from core.place_to_book import PlaceToBookResolver, cache_key
+from core.wikipedia import Article, ScreenTitle, Section, WikipediaError
+from models.place_story import PlaceStoryCandidate
 from models.place_to_book import PlaceToBookResult
 
 GOT = "FILMED: Game of Thrones was filmed in the Old Town, Dubrovnik."
@@ -292,11 +303,29 @@ FILM = _draft("Once", "set_here", year=2007, creator="John Carney",
               why_it_fits="A busker meets a Czech flower seller.", maps_to="Grafton Street")
 
 
+ONCE_ARTICLE = Article("Once (film)", [Section("Plot", "A busker performs with his guitar on Grafton Street in Dublin.")])
+
+
+class Wiki:
+    """Wikipedia with the given articles by title, or down."""
+
+    def __init__(self, articles, error=None):
+        self.articles, self.error, self.asked = articles, error, []
+
+    async def fetch_articles(self, titles):
+        titles = list(titles)
+        self.asked.append(titles)
+        if self.error:
+            raise self.error
+        return {t: self.articles[t.title] for t in titles if t.title in self.articles}
+
+
 class World:
     """A model that answers each agent by its instruction, and keeps what each was sent."""
 
     def __init__(self, monkeypatch, *, books=(BOOK,), films=(FILM,), film_text=FILM_TEXT, film_searches=True,
-                 film_error=None, film_delay=0.0, book_queries=("novels set in Dublin",), book_text=BOOK_TEXT):
+                 film_error=None, film_delay=0.0, book_queries=("novels set in Dublin",), book_text=BOOK_TEXT,
+                 articles=None, wiki_error=None):
         import google.adk.models.google_llm as google_llm
 
         self.film_calls, self.book_calls = [], []
@@ -328,9 +357,12 @@ class World:
         monkeypatch.setattr("core.place_to_book.TOP_UP_BELOW", 0)
         self.model = google_llm.Gemini(model="gemini-test", client_kwargs={"api_key": "dummy"})
         self.cache = TTLCache(ttl_seconds=600, max_entries=20)
+        self.wiki = Wiki({"Once": ONCE_ARTICLE} if articles is None else articles, wiki_error)
 
     def resolver(self, cls=PlaceStoryResolver, cache=None):
-        return cls(self.model, cache=cache if cache is not None else self.cache)
+        resolver = cls(self.model, cache=cache if cache is not None else self.cache)
+        resolver.wikipedia = self.wiki
+        return resolver
 
 
 def _books(result):
@@ -376,9 +408,10 @@ async def test_only_books_only_films_and_neither(monkeypatch, books, films, titl
 
 async def test_an_invented_place_has_no_films_even_when_the_film_search_finds_some(monkeypatch):
     """Black Panther takes place in Wakanda. The book researchers said nobody can travel there."""
-    line = "SET: Black Panther is set in Wakanda."
+    line = "Black Panther (Film, 2018)\nSET: Black Panther is set in Wakanda."
+    article = Article("Black Panther (film)", [Section("Plot", "T'Challa lives in Wakanda.")])
     world = World(monkeypatch, books=(), book_queries=("is Wakanda a real place",), book_text="Wakanda is an invented place.", film_text=line,
-                  films=(_draft("Black Panther", "set_here"),))
+                  films=(_draft("Black Panther", "set_here", year=2018),), articles={"Black Panther": article})
     assert (await world.resolver().resolve("Wakanda")).stories == []
     assert (await world.resolver().resolve("Wakanda")).stories == [], "the saved answer too"
     # Films saved before the verdict go as well.
@@ -392,7 +425,8 @@ async def test_an_inconclusive_book_search_touches_no_film(monkeypatch, saved):
     """Luga is real: its book search stopped after reality checks, twice (Codex on ai#391)."""
     line = "Sashka (Film, 1981)\nFILMED: Sashka was filmed in Luga."
     world = World(monkeypatch, books=(), book_queries=("is Luga a real place",), book_text="I cannot confirm any book.",
-                  film_text=line, films=(_draft("Sashka", "filmed_here", year=1981),))
+                  film_text=line, films=(_draft("Sashka", "filmed_here", year=1981),),
+                  articles={"Sashka": Article("Sashka (film)", [Section("Production", "It was filmed in Luga.")])})
     entry = {"stories": [{"kind": "film", "title": "Sashka", "screen_claims": ["filmed_here"]}]}
     if saved:
         await world.cache.set(story_cache_key("Luga"), entry)
@@ -502,7 +536,7 @@ def test_an_answer_saved_before_films_existed_is_still_read():
 
 
 def test_the_films_key_follows_the_prompt_version_and_the_country():
-    assert story_cache_key("Dublin, Ireland") == f"place2story:v1:{CURRENT_PROMPT_VERSION}:dublin|ie"
+    assert story_cache_key("Dublin, Ireland") == f"place2story:v2:{CURRENT_PROMPT_VERSION}:dublin|ie"
     assert story_cache_key("Dublin") != cache_key("Dublin")
 
 
@@ -555,7 +589,9 @@ def test_the_switch_turns_films_on(served):
 @pytest.mark.parametrize("value", [None, "false", ""])
 async def test_films_off_is_null_with_no_search_no_cost_and_saved_films_unread(monkeypatch, served, value):
     world = World(monkeypatch)
-    on = await served("true", world.model, world.cache).resolve("Dublin")
+    with_films = served("true", world.model, world.cache)
+    with_films.wikipedia = world.wiki
+    on = await with_films.resolve("Dublin")
     assert on.stories, "films are saved for this place"
     world.film_calls = []
     off = served(value, world.model, world.cache)
@@ -564,3 +600,125 @@ async def test_films_off_is_null_with_no_search_no_cost_and_saved_films_unread(m
     assert world.film_calls == [], "no film agent ran"
     assert _books(saved) == _books(on.model_copy(update={"cached": True}))
     assert saved.model_dump(mode="json")["stories"] is None
+
+
+# --- the title's Wikipedia article (storyland-ai-private#185) ----------------------------------
+
+BOTH = "Once, film, 2007, John Carney. A busker meets a Czech flower seller.\nSET: Once is set in Dublin.\nFILMED: Once was filmed in Dublin."
+BOTH_DRAFT = {**FILM, "set_line": 1, "filmed_line": 2, "maps_to": None}
+
+
+async def test_a_label_the_article_does_not_make_is_dropped_and_the_other_stays(monkeypatch):
+    world = World(monkeypatch, film_text=BOTH, films=(BOTH_DRAFT,))
+    resolver = world.resolver()
+    (story,) = (await resolver.resolve("Dublin")).stories
+    assert story.screen_claims == ["set_here"]
+    assert [tuple(t) for t in world.wiki.asked[0]] == [("film", "Once", 2007)]
+    (checked,) = resolver.last_run["stories_trace"]["wikipedia"]
+    assert (checked["asked"], checked["kept"]) == (["set_here", "filmed_here"], ["set_here"])
+    assert checked["evidence"]["set_here"] == ONCE_ARTICLE.sections[0].text
+
+
+@pytest.mark.parametrize("articles", [{}, {"Once": Article("Once (film)", [Section("Plot", "A busker sings in Galway.")])}])
+async def test_a_title_without_an_article_or_without_a_confirmed_label_is_dropped(monkeypatch, articles):
+    assert (await World(monkeypatch, articles=articles).resolver().resolve("Dublin")).stories == []
+
+
+async def test_wikipedia_down_is_couldnt_check_and_never_no_films(monkeypatch):
+    world = World(monkeypatch, wiki_error=WikipediaError("the answer has no pages"))
+    result = await world.resolver().resolve("Dublin")
+    assert [c.title for c in result.candidates] == ["Ulysses"] and result.stories is None
+    assert await world.cache.get(story_cache_key("Dublin")) == {"stories": None}
+
+
+def test_what_belonged_to_a_dropped_label_goes_with_it():
+    story = PlaceStoryCandidate(kind="film", title="Once", year=2007, screen_claims=["set_here", "filmed_here"],
+                                why_it_fits="A busker's story set in Dublin.", maps_to="Grafton Street")
+    article = Article("Once (film)", [Section("Production", "The film was shot in Dublin.")])
+    (kept,), _ = confirm_stories([story], {ScreenTitle("film", "Once", 2007): article}, "Dublin")
+    assert (kept.screen_claims, kept.maps_to, kept.why_it_fits) == (["filmed_here"], None, "")
+
+
+async def test_an_answer_saved_before_wikipedia_was_asked_is_never_read(monkeypatch):
+    world = World(monkeypatch, articles={})
+    old = story_cache_key("Dublin").replace("place2story:v2", "place2story:v1")
+    await world.cache.set(old, {"stories": [{"kind": "film", "title": "Friends", "screen_claims": ["filmed_here"]}]})
+    assert (await world.resolver().resolve("Dublin")).stories == []
+
+
+@pytest.mark.parametrize("heading,sentence,place,claims", [
+    # Filmed: the sentence says that this work was shot there.
+    ("Production > Filming", "Additional filming took place in Dubrovnik, Croatia from March 9 to 16.", "Dubrovnik", {"filmed_here"}),
+    ("Production", "Some scenes were shot in Kyoto and Himeji, Japan.", "Himeji", {"filmed_here"}),
+    ("Filming", "Filming for the fifth season began in late February 2022 in New York City.", "New York", {"filmed_here"}),
+    ("Filming", "The Walls of Dubrovnik and Fort Lovrijenac were used for scenes in King's Landing.", "Dubrovnik", {"filmed_here"}),
+    ("Production", "The film was shot on location on the Greek island of Crete.", "Crete", {"filmed_here"}),
+    ("Filming", "Although the producers wanted it, Friends was never shot in New York.", "New York", set()),
+    ("Filming", "Street scenes were filmed in the studio's New York Street backlot.", "New York", set()),
+    ("Filming", "Principal photography began on 28 December; the entire Moscow set was built outside Madrid.", "Moscow", set()),
+    ("Filming", "Principal photography began on 28 December with a mostly Moscow cast.", "Moscow", set()),
+    ("Filming", "Scenes were shot on Main Street in Rochester and altered to look like they occurred in New York City.", "New York", set()),
+    ("Filming", "Scenes were filmed in Anzio, a resort town near Rome.", "Rome", set()),
+    ("Filming", "Filming was initially slated to start in Morocco, but the producers chose Mexico.", "Morocco", set()),
+    ("Filming", "No stage was free due to the filming of major motion pictures in London.", "London", set()),
+    ("", "It is about two helicopters that were shot down during the Battle of Mogadishu.", "Mogadishu", set()),
+    ("Production", "Photography ended in July and was followed by post-production in Paris.", "Paris", set()),
+    # Another town, or only the country.
+    ("Filming", "The Portugal scenes were filmed in Sintra, Portugal.", "Lisbon", set()),
+    ("Filming", "It was filmed in Portland, Oregon.", "Portland, Maine", set()),
+    ("Filming", "It was filmed in Lake Placid and Lake George, New York.", "New York", set()),
+    ("Filming", "It was filmed in Brooklyn, New York.", "New York", {"filmed_here"}),
+    ("Filming", "It was filmed in Seattle, Washington.", "Washington", set()),
+    # Set: the story is there, and not one passing mention.
+    ("", "Set in the Northside of Dublin, the film tells the story of Jimmy.", "Dublin", {"set_here"}),
+    ("", "It follows a public toilet cleaner in Tokyo.", "Tokyo", {"set_here"}),
+    ("Plot", "Two hitmen talk.\nIn Rome, the team finds a poet.", "Rome", {"set_here"}),
+    ("Plot", "Two people meet.\nHe later moves to London.", "London", set()),
+    ("Plot", "Two people meet.\nHe later moves to London.\nShe looks for him in London.", "London", {"set_here"}),
+    ("Plot", "He roots for the New York Yankees.", "New York", set()),
+    ("", "The film premiered in Rome and is about a man.", "Rome", set()),
+    ("Music", "The story of the soundtrack begins in London.", "London", set()),
+    # Evidence for one label never supports the other.
+    ("Production > Filming", "The story is set in Rome.", "Rome", set()),
+    ("Plot", "The scene was filmed in Rome by a tourist.", "Rome", {"set_here"}),
+])
+def test_what_a_sentence_of_the_article_proves(heading, sentence, place, claims):
+    assert set(article_evidence(Article("X", [Section(heading, sentence)]), "Some Title", place)) == claims
+
+
+@pytest.mark.parametrize("title,lead,place,claims", [
+    ("In Bruges", "It stars two hitmen hiding in Bruges.\nThe film was filmed in Bruges, Belgium.", "Bruges", {"set_here", "filmed_here"}),
+    ("Night Train to Lisbon", "The story of Night Train to Lisbon follows a teacher.", "Lisbon", set()),
+    ("Casablanca", "The story takes place in Casablanca.", "Casablanca", {"set_here"}),
+])
+def test_the_title_is_not_a_place(title, lead, place, claims):
+    assert set(article_evidence(Article("X", [Section("", lead)]), title, place)) == claims
+
+
+def test_one_sentence_that_denies_the_shoot_outweighs_the_rest():
+    text = "The series was filmed in New York.\nIt was never shot in New York."
+    assert article_evidence(Article("X", [Section("Filming", text)]), "Friends", "New York") == {}
+
+
+# 300 labels checked by hand or written down before their article was read, with the sentences of the
+# articles that name the place. 78 of them are false, the ten of the eval of 2026-12-22 included.
+LABELS = json.loads((Path(__file__).parents[1] / "fixtures" / "place_story_labels.json").read_text(encoding="utf-8"))
+
+
+def _kept(label):
+    page = LABELS["pages"].get(f"{label['kind']}|{label['title']}|{label['year']}")
+    article = Article(page["page"], [Section(*s) for s in page["sections"]]) if page else None
+    return article is not None and label["claim"] in article_evidence(article, label["title"], label["place"])
+
+
+def test_no_false_label_of_the_hand_checked_set_survives():
+    false = [label for label in LABELS["labels"] if not label["true"]]
+    assert len(false) == 78 and sum(label["from"] == "eval 2026-12-22" for label in false) == 10
+    assert [label for label in false if _kept(label)] == []
+
+
+def test_the_true_labels_that_wikipedia_confirms_are_kept():
+    """152 of 222. The articles of the others do not say it in words this check trusts."""
+    expected = [label for label in LABELS["labels"] if label["kept"]]
+    assert len(expected) == 152 and all(label["true"] for label in expected)
+    assert [label for label in expected if not _kept(label)] == []
