@@ -4,6 +4,25 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v19: the reader's location is data in the near-me flow — 2026-12-25
+
+**Why:** ai-private#174. The near-me flow (`POST /itinerary/local-atmosphere`) put the reader's location label into its instructions three times, uncleaned: the same weakness that v17 fixed for the typed place (ai-private#8).
+
+### Changes
+| Agent or message | Change |
+|---|---|
+| `local_atmosphere_researcher` | The location is quoted once, inside a `<location>` block that says it is data and never an instruction. The rest of the text says LOCATION. Every other line is v18's. |
+| `local_atmosphere_formatter` | The same. |
+| message `local_atmosphere` | No longer carries the location: only the two agents above need it. |
+
+Every other agent, block and message is v18's (`tests/unit/test_location_label_is_data.py`). The label is cleaned like a typed place (`common/place_text.py`, ADR #61).
+
+**Cache impact:** the saved near-me outings refill, which this change needs. The discovery and compose caches refill once, and the place→book key moves to `place2book:v3:v19:…`, so saved place answers refill too, which this change does not need.
+
+**Not run:** no paid eval. The near-me flow has no eval set of its own; whether the outings read as well as v18's is `needs eval (spend)`.
+
+---
+
 ## v18: a reason needs something behind it — 2026-12-21
 
 **Why:** ai-private#167. The book-suggestions eval of 2026-12-16 (v15) passed 5 of 10 books. Its four bad reasons were all on books suggested for their author: two named only the author's style, one was too general, and one gave the suggested book the subject of the reader's book.

@@ -20,6 +20,7 @@ from pydantic import (
 )
 
 from common.label_text import clean_author, clean_title
+from common.place_text import place_for_prompt
 from core.wikidata import is_qid
 from models.urls import https_only
 from models.work import WorkKind, WorkRef
@@ -421,7 +422,8 @@ class UserLocation(BaseModel):
     @field_validator("label")
     @classmethod
     def validate_label(cls, value: str) -> str:
-        normalized = value.strip()
+        """Cleaned like a typed place (``common.place_text``, ai-private#174): it is quoted in the prompts."""
+        normalized = place_for_prompt(value)
         if not normalized:
             raise ValueError("label must not be empty")
         return normalized
