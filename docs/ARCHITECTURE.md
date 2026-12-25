@@ -1944,7 +1944,7 @@ here" read alike to a model, and a filming place sold as the setting is the mist
 **Decision.**
 1. `PlaceStoryResolver` (`core/place_stories.py`) extends `PlaceToBookResolver` and is what the API serves. Its parent
    answers the books; it adds `stories`. The films have their own graph (`create_place_to_story_workflow`: one researcher, one
-   formatter), session and cache entry (`place2story:v1:<prompt version>:<place>`), and run at the same time. Putting films
+   formatter), session and cache entry (`place2story:v2:<prompt version>:<place>`), and run at the same time. Putting films
    into the book researchers was rejected: longer research prompts made the model search less (v14), and every book
    answer would have changed.
 2. `screen_claims` lists every proven claim: `set_here`, `filmed_here` or both (Olga, 2026-12-22: a film that is set and
@@ -1974,7 +1974,8 @@ here" read alike to a model, and a filming place sold as the setting is the mist
 `stories`; a newer gateway reads a missing key as `null`. Whether a title exists is not checked here: the gateway checks it against TMDB. In
 the eval of 2026-12-22 the claim check kept 44 of 46 titles; one of the two it dropped is a true film. The film search
 was completed for only 9 of 19 places, which the numbered lines and the repeated tries are for: not measured live yet.
-The check cannot catch a false line that the researcher itself wrote (*Gladiator* "was filmed in the Colosseum").
+The check cannot catch a false line that the researcher itself wrote (*Gladiator* "was filmed in the Colosseum"). ADR #61 adds
+the outside source that does.
 
 ## 59. Composed Text Never Carries a Control Character (2026-12-22, ai-private#99)
 
@@ -2010,6 +2011,39 @@ book's research and composition, so it waits for a spend decision.
 - **A title with nothing readable left** is a 422, like an empty one.
 
 ---
+
+## 61. A Film's Place Label Needs Its Wikipedia Article (2026-12-25, storyland-ai-private#185)
+
+**Context.** The researcher writes the SET and FILMED lines that `clean_stories` checks a label against, so that check proves only
+that the model wrote the line. In the eval of 2026-12-22 it kept 10 labels of 117 that were false or had no source (*Friends*
+filmed in New York). Olga's rule: films go on only when no false label is found.
+
+**Decision.** After `clean_stories`, `confirm_stories` keeps a label only when a sentence of the title's English Wikipedia article says the same.
+1. `core/wikipedia.py` reads the articles of all titles of a place in two requests: which of the usual page names exist, then their text.
+   Reading page by page was throttled at once (HTTP 429). A page is the title's own only when its categories give that kind and year.
+2. "Filmed here" is read in the opening section and in the parts about the making, "set here" in the opening section and in the parts about the
+   story. **The rules list the wordings they accept; any other wording is no evidence.** Between "filmed" or "filming took place" and the place only
+   place names, dates and a short list of words may stand, so "in Berlin because it could stand in for Moscow" proves Berlin alone. A plan, a denial, another
+   work (italics, "a sequel", "the music video"), another town of that name ("Las Vegas, New Mexico") or a longer name ("New York Yankees") is no evidence.
+   One "was never shot in" outweighs every other sentence.
+3. A mention in a plot is not a setting ("a photograph taken in Rome"). "Set here" needs a sentence that says so, one of the opening section, one that
+   opens there ("In Rome, …"), a first sentence of the plot in which somebody lives, works or arrives there, or two that put somebody in the place.
+4. When Wikipedia cannot be read (an error, a timeout, an empty or malformed body), `stories` is `null`, "couldn't check", saved for 10 minutes. It is
+   never `[]`, "no film here".
+5. The key moved to `place2story:v2`, so an answer saved without this check is never read.
+
+**Measured** without spend on 334 labels (`tests/fixtures/place_story_labels.json`): the 117 of the eval, 183 written down from general knowledge before
+their articles were read, and 34 false ones from the review below. All 112 false labels are dropped. 117 of the 222 true ones stay, 54 of 107 in the
+eval's part. Of its 87 titles, 46 keep at least one label.
+
+**The review of 2026-12-25.** The first version refused a list of wordings and passed 78 of 78 false labels of its own set. Run on 327 other articles
+against 82 places it still allowed about 20 false labels (*The Queen's Gambit* "filmed in Moscow"). The accepting rules were then read, sentence by
+sentence, on four more sets of new articles: 7 false of 397, 4 of 299, 2 of 290, 2 of 198. Each class found was closed. These are labels that no model had to ask
+for, so the rate in use is lower, but it is not proven to be zero: the paid run (storyland-infrastructure#234) is checked by hand.
+
+**Trade-off.** Recall is given up for precision. A true label is lost when the article does not say it (*Sex and the City* filmed in New York), says it in words
+that the check does not trust, or cannot be found under a usual name (*Kin*). The gateway's hand-checked titles do not pass through here.
+Wikidata's filming locations (P915) could bring some back, but they carry the same kind of error, so they were left out.
 
 ## Summary: Key Architectural Patterns
 
