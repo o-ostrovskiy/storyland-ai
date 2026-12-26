@@ -509,6 +509,7 @@ def test_the_app_resolver_keeps_its_answers_on_disk(monkeypatch, tmp_path):
         langfuse_public_key=None,
         langfuse_host=None,
         place_films_enabled=False,
+        place_mentions_enabled=False,
     )
     state = SimpleNamespace(executor=SimpleNamespace(model=object()), config=config)
     monkeypatch.setattr(deps, "_place_to_book_resolver", None)
@@ -1446,3 +1447,126 @@ class TestTopUp:
 
         resolver, _ = self._resolver(monkeypatch, boom)
         assert [c.title for c in (await resolver.resolve("Bath")).candidates] == ["Persuasion"]
+
+
+# --- books that only name the place (ai-private#86) -----------------------------------------------
+
+BERDYCHIV = "Berdychiv, Ukraine"
+LINE = "MENTIONED: Three Sisters by Anton Chekhov | Chebutykin reads aloud that Balzac was married in Berdychiv. | gutenberg.org"
+SISTERS = _candidate("Three Sisters", "Anton Chekhov", "mentioned", None) | {
+    "mention": "Chebutykin reads aloud that Balzac was married in Berdychiv."}
+HUMAN = _candidate("In the Town of Berdichev", "Vasily Grossman", "literal", "Berdychiv")
+MOOD = _candidate("Tevye the Dairyman", "Sholem Aleichem", "vibe", None)
+RESEARCH = f"In the Town of Berdichev by Vasily Grossman happens in Berdychiv.\nTevye the Dairyman feels like it.\n{LINE}"
+
+
+def _mentions(monkeypatch, research=RESEARCH, candidates=(MOOD, SISTERS, HUMAN), on=True, **kwargs):
+    resolver = _make_resolver(monkeypatch, research, list(candidates), **kwargs)
+    resolver.mentions = on
+    return resolver
+
+
+async def test_a_mention_comes_back_with_its_line_between_the_scenes_and_the_mood(monkeypatch):
+    result = await _mentions(monkeypatch).resolve(BERDYCHIV)
+    assert [(c.title, c.match_type) for c in result.candidates] == [
+        ("In the Town of Berdichev", "literal"), ("Three Sisters", "mentioned"), ("Tevye the Dairyman", "vibe")]
+    assert [c.mention for c in result.candidates] == [None, SISTERS["mention"], None]
+    assert result.candidates[1].maps_to is None
+
+
+@pytest.mark.parametrize("research", [
+    RESEARCH.replace(LINE, "Three Sisters by Anton Chekhov mentions Berdychiv."),  # no evidence line
+    RESEARCH.replace("| gutenberg.org", "|"), RESEARCH.replace("gutenberg.org", "none"),  # no source
+    RESEARCH.replace("gutenberg.org", "my own knowledge"),
+    RESEARCH.replace("married in Berdychiv", "married in Ukraine"),  # the line does not name the place
+    RESEARCH.replace("Three Sisters by Anton Chekhov |", "Uncle Vanya by Anton Chekhov |") + "\nThree Sisters is a play.",
+    RESEARCH.replace("Chebutykin reads aloud that Balzac was married in", "A character comes from"),  # another claim
+])
+async def test_a_mention_without_its_evidence_is_dropped(monkeypatch, research):
+    result = await _mentions(monkeypatch, research).resolve(BERDYCHIV)
+    assert [c.title for c in result.candidates] == ["In the Town of Berdichev", "Tevye the Dairyman"]
+
+
+async def test_a_mention_that_nobody_searched_for_is_dropped(monkeypatch):
+    result = await _mentions(monkeypatch, queries_per_run=[None]).resolve(BERDYCHIV)
+    assert result.found is False
+
+
+@pytest.mark.parametrize("maps_to, kept", [("St. Barbara's Church", "St. Barbara's Church"), ("Lviv Opera", None), ("Berdychiv", None)])
+async def test_a_mention_has_a_place_on_the_map_only_when_its_line_names_one(monkeypatch, maps_to, kept):
+    research = RESEARCH.replace("married in Berdychiv", "married at St. Barbara's Church in Berdychiv")
+    result = await _mentions(monkeypatch, research, [{**SISTERS, "maps_to": maps_to}]).resolve(BERDYCHIV)
+    assert result.candidates[0].maps_to == kept
+
+
+async def test_off_leaves_mentions_out_and_on_needs_no_new_run(monkeypatch):
+    runs = []
+    resolver = _mentions(monkeypatch, on=False, run_counter=runs)
+    for _ in ("fresh", "saved"):
+        assert [c.match_type for c in (await resolver.resolve(BERDYCHIV)).candidates] == ["literal", "vibe"]
+    resolver.mentions = True
+    assert [c.match_type for c in (await resolver.resolve(BERDYCHIV)).candidates] == ["literal", "mentioned", "vibe"]
+    assert len(runs) == 1
+
+
+async def test_only_mentions_while_they_are_off_is_an_honest_not_found(monkeypatch):
+    result = await _mentions(monkeypatch, candidates=[SISTERS], on=False).resolve(BERDYCHIV)
+    assert (result.found, result.candidates, result.pick) == (False, [], None)
+
+
+async def test_a_mention_is_never_the_one_book_to_read(monkeypatch):
+    state = {"candidates": [SISTERS, HUMAN], "pick": {"title": "Three Sisters", "why": "Balzac was married in Berdychiv."},
+             "moments": [{"moment": "on_the_way", "title": "Three Sisters", "why": "A play."}], "kind_lines": []}
+    result = await _mentions(monkeypatch, state_value=state).resolve(BERDYCHIV)
+    assert result.found and result.pick is None and result.moments == []
+
+
+def test_the_stronger_label_of_a_repeated_book_stays():
+    from core.place_to_book import drop_repeated_titles
+
+    vibe, literal = {**SISTERS, "match_type": "vibe"}, {**SISTERS, "match_type": "literal"}
+    assert drop_repeated_titles([vibe, SISTERS]) == [SISTERS]
+    assert drop_repeated_titles([SISTERS, literal, vibe]) == [literal]
+
+
+async def test_the_eval_case_whose_answer_is_a_mention_only(monkeypatch):
+    import json
+
+    from evaluation.tools.run_place_to_book_eval import EVALSET_FILE, HARD_METRICS, aggregate_metrics, score_case
+
+    with open(EVALSET_FILE, encoding="utf-8") as f:
+        case = next(c for c in json.load(f)["eval_cases"] if c["eval_id"] == "p2b_mention_only_berdychiv")
+    assert case["place"] == BERDYCHIV
+
+    async def scored(book, on=True):
+        result = await _mentions(monkeypatch, candidates=[book], on=on).resolve(case["place"])
+        return score_case(result, case["expect"], case["min_literal"], expected_mentions=case["expected_mentions"])
+
+    right = await scored(SISTERS)
+    assert right["pass"] and right["grounding_clean"] and right["n_mentioned"] == 1
+    wrong = await scored({**SISTERS, "match_type": "literal", "maps_to": "Berdychiv"})
+    assert not wrong["pass"] and wrong["n_mentions_wrong"] == 1
+    assert "mentions_correct" in HARD_METRICS and aggregate_metrics([right, wrong])["mentions_correct"] == 0.5
+    assert not (await scored(MOOD))["pass"], "the mention has to come back"
+
+
+def test_only_the_general_researcher_looks_for_mentions():
+    from agents.prompts import load_prompts
+
+    new, old = load_prompts("v20"), load_prompts("v19")
+    assert "MENTIONED: <title> by <author> |" in new.place_to_book_researcher
+    assert "fewer than 5 LITERAL books" in new.place_to_book_researcher
+    assert "LITERAL, MENTIONED, VIBE" in new.place_to_book_formatter
+    assert "MENTIONED" not in old.place_to_book_researcher + old.place_to_book_formatter
+    # Longer story prompts make the model search less (prompt v14), so theirs stays.
+    assert new.place_to_book_story_researcher == old.place_to_book_story_researcher
+
+
+@pytest.mark.parametrize("value, on", [(None, False), ("true", True), ("false", False)])
+def test_the_app_reads_the_switch(monkeypatch, value, on):
+    from common.config import load_config
+
+    monkeypatch.delenv("PLACE_MENTIONS_ENABLED", raising=False)
+    if value:
+        monkeypatch.setenv("PLACE_MENTIONS_ENABLED", value)
+    assert load_config().place_mentions_enabled is on

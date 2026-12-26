@@ -21,7 +21,9 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator
 from models.place_story import PlaceStoryCandidate
 
 
-MatchType = Literal["literal", "vibe"]
+# Strongest first: the order of an answer, and which label wins for a book listed twice.
+MATCH_ORDER = ("literal", "mentioned", "vibe")
+MatchType = Literal["literal", "mentioned", "vibe"]
 
 # What kind of story a book is: the place page has one section per kind
 # (ai-private#142).
@@ -48,15 +50,20 @@ class PlaceBookCandidate(BaseModel):
     match_type: MatchType = Field(
         description=(
             "'literal' = the story is set in the place | "
+            "'mentioned' = the story happens elsewhere, and the book names the place | "
             "'vibe' = it evokes the place's mood but is not set there"
         )
     )
     maps_to: Optional[str] = Field(
         default=None,
         description=(
-            "Real location the story maps to (literal matches only). "
-            "MUST be null for vibe matches."
+            "Real location the story maps to (literal), or that the mention names (mentioned; "
+            "null when it names none). MUST be null for vibe matches."
         ),
+    )
+    mention: Optional[str] = Field(
+        default=None,
+        description="Mentioned matches only: one sentence on where the book names the place; otherwise null",
     )
     kind: Optional[BookKind] = Field(
         default=None, description="What kind of story it is; null when unknown"

@@ -29,7 +29,13 @@ Grounding contract:
     (output-side guard against the formatter inventing a title).
   * ``literal`` matches must name a real ``maps_to`` location; a literal claim
     without one is dropped (it cannot be a grounded "set there" match).
+  * ``mentioned`` matches (ai-private#86: the book names the place, the story happens
+    elsewhere) need a ``MENTIONED:`` line of a researcher that searched. The line names
+    the book, the place and a source, and it backs the ``mention`` sentence. Without it
+    the book is dropped. ``maps_to`` stays only when that line names the location.
+    They are found and saved always, and served only with PLACE_MENTIONS_ENABLED.
   * ``vibe`` matches always have ``maps_to=None``.
+  * The order of an answer is literal, mentioned, vibe.
   * A candidate's ``description`` and ``why_it_fits`` must be backed by the
     research too (``ground_blurbs``). Unbacked text is removed; the book stays.
   * If nothing survives, the resolver returns a clean not-found result with an
@@ -56,6 +62,7 @@ from agents.wikidata_nodes import WIKIDATA_LOOKUP_KEY, lookup_from, records_grou
 from common.logging import get_logger
 from common.place_text import place_for_prompt, place_words
 from models.place_to_book import (
+    MATCH_ORDER,
     PlaceBookCandidateWithReceipts,
     PlaceToBookCandidates,
     PlaceToBookResult,
@@ -268,6 +275,8 @@ def keep_guide_for(guide: dict, candidates: List[dict], place: str = "") -> dict
     and a book are used once each. A ``kind_lines`` entry needs a surviving book
     of that kind. A line made of the ``place`` text itself is dropped.
     """
+    # A book that only names the place shows little of it (ai-private#86).
+    candidates = [c for c in candidates if c.get("match_type") != "mentioned"]
     find = _title_finder(candidates)
     pick = guide.get("pick")
     if pick is not None and _repeats_place(pick.get("why"), place):
@@ -380,8 +389,61 @@ def ground_blurbs(candidates: List[dict], researcher_text: str, place: str) -> L
     return grounded
 
 
+# "MENTIONED: <title> by <author> | <what the book says> | <source>", also as a list item or in bold.
+_MENTION_LINE = re.compile(r"^[\s>*_•\-\d.)]*MENTIONED[\s*_]*:(?P<rest>.+)$", re.MULTILINE)
+
+
+_NO_SOURCE = re.compile(r"none|unknown|not |no |n/a|.*\b(?:memory|knowledge)\b", re.IGNORECASE)
+
+
+def _mention_lines(researcher_text: str) -> List[Tuple[str, str]]:
+    """``(book, what it says about the place)`` of every complete line. One without a
+    source, or whose source is only "none" or "memory", is no evidence."""
+    lines = []
+    for match in _MENTION_LINE.finditer(researcher_text or ""):
+        book, *said, source = [part.strip(" *_\t") for part in match.group("rest").split("|")]
+        if said and re.search(r"\w{3}", source) and not _NO_SOURCE.match(source):
+            lines.append((book, " ".join(said)))
+    return lines
+
+
+def keep_backed_mentions(candidates: List[dict], researcher_text: str, place: str) -> List[dict]:
+    """Drop every ``mentioned`` book whose evidence is not in the searched research (ai-private#86).
+
+    ``researcher_text`` is ``searched_text``: a mention that a researcher remembers is
+    no evidence. The line has to name this book and the place, and the ``mention``
+    sentence may say only what the line says (``WHY_MIN_SHARE`` of its words).
+    """
+    lines = _mention_lines(researcher_text)
+    name = grounding_token_set(place_words(str(place).split(",")[0]))
+    kept: List[dict] = []
+    for c in candidates:
+        if c.get("match_type") != "mentioned":
+            kept.append(c)
+            continue
+        said = next(
+            (text for book, text in lines
+             if is_title_grounded(c.get("title"), grounding_token_set(book)) and name and name <= grounding_token_set(text)),
+            None,
+        )
+        words = grounding_token_set(c.get("mention")) - name - _FUNCTION_WORDS
+        backing = grounding_token_set(said)
+        if not said or not words or len(words & backing) < WHY_MIN_SHARE * len(words) or _repeats_place(c.get("mention"), place):
+            logger.info("place_to_book_mention_dropped", title=c.get("title"), reason="no_line" if not said else "not_backed")
+            continue
+        where = grounding_token_set(c.get("maps_to")) - name
+        kept.append(c if where and where <= backing else {**c, "maps_to": None})
+    return kept
+
+
+def in_match_order(candidates: List[dict]) -> List[dict]:
+    """Literal, then mentioned, then vibe; the formatter's own order inside each."""
+    return sorted(candidates, key=lambda c: MATCH_ORDER.index(c["match_type"]))
+
+
 def enforce_label_invariants(candidates: List[dict]) -> List[dict]:
     """Enforce literal/vibe invariants; drop candidates that cannot be honest.
+    A ``mentioned`` book passes here; ``keep_backed_mentions`` has checked it.
 
     * ``vibe`` → ``maps_to`` forced to None (it is not set in the place).
     * ``literal`` → kept only if it names a real ``maps_to`` location; a literal
@@ -393,12 +455,12 @@ def enforce_label_invariants(candidates: List[dict]) -> List[dict]:
     for c in candidates:
         match_type = c.get("match_type")
         if match_type == "vibe":
-            entry = dict(c)
-            entry["maps_to"] = None
-            cleaned.append(entry)
+            cleaned.append({**c, "maps_to": None, "mention": None})
+        elif match_type == "mentioned":
+            cleaned.append(dict(c))
         elif match_type == "literal":
             if (c.get("maps_to") or "").strip():
-                cleaned.append(dict(c))
+                cleaned.append({**c, "mention": None})
             else:
                 logger.info("place_to_book_dropped_literal_without_location", title=c.get("title"))
     return cleaned
@@ -532,9 +594,8 @@ def drop_repeated_titles(candidates: List[dict]) -> List[dict]:
     book twice (another casing, a leading article, a subtitle punctuation
     change). A book is its title + author (``_book_key``), so same-title books
     by different authors are both kept. The first entry is kept in place; if
-    a later repeat is ``literal`` and the kept one is ``vibe``, the literal one
-    replaces it, because the stronger grounded claim is the one the reader
-    should see.
+    a later repeat has a stronger label (``MATCH_ORDER``), it replaces the kept
+    one, because the stronger grounded claim is the one the reader should see.
     """
     kept: List[dict] = []
     index: dict = {}
@@ -545,7 +606,8 @@ def drop_repeated_titles(candidates: List[dict]) -> List[dict]:
             kept.append(c)
             continue
         i = index[key]
-        if kept[i].get("match_type") == "vibe" and c.get("match_type") == "literal":
+        rank = {label: n for n, label in enumerate(MATCH_ORDER)}
+        if rank.get(c.get("match_type"), 9) < rank.get(kept[i].get("match_type"), 9):
             kept[i] = c
         logger.info(
             "place_to_book_dropped_repeated_title",
@@ -636,7 +698,11 @@ class PlaceToBookResolver:
         langfuse_host: Optional[str] = None,
         variant: str = "search",
         wikidata_source: Optional[WikidataSource] = None,
+        mentions: bool = False,
     ) -> None:
+        # ai-private#86: serve ``mentioned`` books. Off until the gateway knows the label:
+        # it turns an unknown one into ``vibe``, "Read for the mood".
+        self.mentions = mentions
         if variant not in PLACE_TO_BOOK_VARIANTS:
             raise ValueError(f"unknown place_to_book variant {variant!r}")
         self._model = model
@@ -687,6 +753,7 @@ class PlaceToBookResolver:
             langfuse_host=self._langfuse_host,
             variant=variant,
             wikidata_source=wikidata_source or self._wikidata_source,
+            mentions=self.mentions,
         )
 
     def close(self) -> None:
@@ -767,14 +834,14 @@ class PlaceToBookResolver:
             backend = "disk" if isinstance(self._cache, DiskTTLCache) else "memory"
             logger.info(f"place2book cache hit ({backend})", place=normalized)
             self.last_run["cached"] = True
-            return cached
+            return self._served(cached)
         if cache_only:
             logger.info("place_to_book_not_cached", place=normalized)
             return self._not_found(place, normalized)
 
         raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
         evidence = self._evidence(researcher_text, lookup, place)
-        cleaned = self._clean(raw_candidates, evidence)
+        cleaned = self._clean(raw_candidates, evidence, place)
 
         if raw_candidates is not None and not queries and not evidence.strip() and self.variant != "wikidata":
             # No researcher searched, so neither the books nor an empty answer says
@@ -782,7 +849,7 @@ class PlaceToBookResolver:
             logger.warning("place_to_book_no_search", place=normalized, attempt=1)
             raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
             evidence = self._evidence(researcher_text, lookup, place)
-            cleaned = self._clean(raw_candidates, evidence)
+            cleaned = self._clean(raw_candidates, evidence, place)
 
         # Under ``wikidata`` an empty answer is never a decided "no books":
         # either no record came back, or the formatter returned only titles no
@@ -804,7 +871,7 @@ class PlaceToBookResolver:
             )
             raw_candidates, guide, researcher_text, queries, lookup = await self._run_pipeline(place, place_qid)
             evidence = self._evidence(researcher_text, lookup, place)
-            cleaned = self._clean(raw_candidates, evidence)
+            cleaned = self._clean(raw_candidates, evidence, place)
             if not cleaned and (raw_candidates is None or not evidence.strip()):
                 logger.warning("place_to_book_couldnt_check", place=normalized)
                 return self._not_found(place, normalized)
@@ -825,6 +892,7 @@ class PlaceToBookResolver:
         if cleaned and self.variant != "search":
             cleaned = attach_receipts(cleaned, researcher_text, lookup)
 
+        cleaned = in_match_order(cleaned)
         if cleaned:
             result = PlaceToBookResult(
                 place=place,
@@ -846,8 +914,19 @@ class PlaceToBookResolver:
             place=normalized,
             found=result.found,
             count=len(result.candidates),
+            mentioned=sum(c.match_type == "mentioned" for c in result.candidates),
         )
-        return result
+        return self._served(result)
+
+    def _served(self, result: PlaceToBookResult) -> PlaceToBookResult:
+        """The answer without ``mentioned`` books while they are off. The saved answer
+        keeps them, so turning them on asks no model again."""
+        if self.mentions or all(c.match_type != "mentioned" for c in result.candidates):
+            return result
+        kept = [c for c in result.candidates if c.match_type != "mentioned"]
+        if kept:
+            return result.model_copy(update={"candidates": kept})
+        return self._not_found(result.place, result.query).model_copy(update={"cached": result.cached})
 
     async def _top_up(self, place: str, books: List[dict], guide: dict) -> Tuple[List[dict], dict]:
         """One more run for a short list: its new books go after ``books``. The
@@ -862,7 +941,7 @@ class PlaceToBookResolver:
         except Exception as exc:  # noqa: BLE001 - keep the answer we have
             logger.warning("place_to_book_top_up_failed", error=str(exc))
             return books, guide
-        found = self._clean(raw, self._evidence(researcher_text, lookup, place))
+        found = self._clean(raw, self._evidence(researcher_text, lookup, place), place)
         merged = drop_repeated_titles([*books, *found])
         logger.info("place_to_book_topped_up", before=len(books), after=len(merged))
         return merged, {
@@ -881,7 +960,7 @@ class PlaceToBookResolver:
             return researcher_text
         return "\n\n".join(t for t in (researcher_text, records_grounding_text(lookup)) if t)
 
-    def _clean(self, raw_candidates: Optional[List[dict]], evidence: str) -> List[dict]:
+    def _clean(self, raw_candidates: Optional[List[dict]], evidence: str, place: str) -> List[dict]:
         # The grounding filter fails open on empty evidence. Under ``wikidata``
         # there is no researcher, so empty evidence means no record supports any
         # title: drop them all, and ``resolve`` answers "couldn't check" (ai#327).
@@ -894,6 +973,7 @@ class PlaceToBookResolver:
                 )
             return []
         grounded = filter_grounded_candidates(raw_candidates, evidence)
+        grounded = keep_backed_mentions(grounded, evidence, place)
         return drop_repeated_titles(enforce_label_invariants(drop_unnamed_authors(grounded)))
 
     async def _read_cache(self, key: str, normalized: str) -> Optional[PlaceToBookResult]:

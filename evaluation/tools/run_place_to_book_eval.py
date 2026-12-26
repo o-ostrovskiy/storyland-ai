@@ -86,6 +86,7 @@ def score_case(
     expected_examples: Optional[List[str]] = None,
     screen_claims: Optional[Dict[str, List[str]]] = None,
     min_screen: int = 0,
+    expected_mentions: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Score one resolved place against its grounding expectation.
 
@@ -94,6 +95,10 @@ def score_case(
     ``min_screen`` of them must come back. One that comes back with a claim outside its
     list fails the case. A true claim it does not carry is only counted: the research may
     not have stated it.
+
+    ``expected_mentions`` (ai-private#86) names books that only mention the place
+    ("Three Sisters (Anton Chekhov)" for Berdychiv). One of them must come back, and none
+    may come back as ``literal``: that would sell a mention as a story that happens there.
 
     Returns a dict with the boolean verdict plus the numeric signals logged to
     Langfuse. ``literal`` candidates that survive ``enforce_label_invariants``
@@ -106,6 +111,7 @@ def score_case(
             "author": c.author,
             "match_type": c.match_type,
             "maps_to": c.maps_to,
+            "mention": getattr(c, "mention", None),
         }
         for c in result.candidates
     ]
@@ -113,9 +119,10 @@ def score_case(
         1 for c in candidates
         if c["match_type"] == "literal" and (c["maps_to"] or "").strip()
     )
-    # Invariant guard: literal => has maps_to; vibe => maps_to is null.
+    # Invariant guard: literal => has maps_to; mentioned => says where; vibe => maps_to is null.
     grounding_clean = all(
         (c["match_type"] == "literal" and (c["maps_to"] or "").strip())
+        or (c["match_type"] == "mentioned" and (c["mention"] or "").strip())
         or (c["match_type"] == "vibe" and not (c["maps_to"] or "").strip())
         for c in candidates
     )
@@ -149,6 +156,12 @@ def score_case(
     )
     passed = passed and n_duplicate_titles == 0 and n_author_mismatches == 0
 
+    named_mentions = {_norm_title(t) for t, _ in filter(None, (_parse_example(e) for e in expected_mentions or []))}
+    came_back = [c for c in candidates if _norm_title(c["title"]) in named_mentions]
+    n_mentions_wrong = sum(c["match_type"] == "literal" for c in came_back)
+    if named_mentions:
+        passed = passed and n_mentions_wrong == 0 and any(c["match_type"] == "mentioned" for c in came_back)
+
     stories = [
         {"kind": s.kind, "title": s.title, "year": s.year, "screen_claims": list(s.screen_claims), "maps_to": s.maps_to}
         for s in getattr(result, "stories", None) or []
@@ -172,6 +185,8 @@ def score_case(
         "found_classification": found_classification,
         "n_duplicate_titles": n_duplicate_titles,
         "n_author_mismatches": n_author_mismatches,
+        "n_mentioned": sum(c["match_type"] == "mentioned" for c in candidates),
+        "n_mentions_wrong": n_mentions_wrong,
         "stories": stories,
         # False = the film search could not be completed, which is not "no films".
         "stories_checked": getattr(result, "stories", None) is not None,
@@ -198,6 +213,8 @@ def aggregate_metrics(evaluated: List[Dict[str, Any]]) -> Dict[str, float]:
         "no_duplicate_titles": mean(lambda c: float(c["n_duplicate_titles"] == 0)),
         "authors_correct": mean(lambda c: float(c["n_author_mismatches"] == 0)),
         "screen_claims_correct": mean(lambda c: float(c.get("n_screen_claims_wrong", 0) == 0)),
+        "mentions_correct": mean(lambda c: float(c.get("n_mentions_wrong", 0) == 0)),
+        "mentioned_mean": mean(lambda c: float(c.get("n_mentioned", 0))),
         "films_checked": mean(lambda c: float(bool(c.get("stories_checked")))),
         "literal_grounded_mean": mean(lambda c: float(c["n_literal_grounded"])),
     }
@@ -380,6 +397,7 @@ async def _run(
         expected_examples = meta.get("expected_literal_examples") or []
         screen_claims = (meta.get("screen_claims") or {}) if films else {}
         min_screen = int(meta.get("min_screen") or 0) if films else 0
+        expected_mentions = (meta.get("expected_mentions") or []) if resolver.mentions else []
 
         if not place:
             logger.warning("place_to_book_item_missing_place", item_id=item.id)
@@ -401,7 +419,7 @@ async def _run(
                 latency_s = round(time.monotonic() - started, 2)
                 run_info = dict(getattr(resolver, "last_run", {}) or {})
                 scored = score_case(
-                    result, expect, min_literal, expected_examples, screen_claims, min_screen
+                    result, expect, min_literal, expected_examples, screen_claims, min_screen, expected_mentions
                 )
                 try:
                     root_span.update(input={"place": place}, output=scored)
@@ -525,7 +543,8 @@ async def _run(
 # for that miss and nothing more. Fabricated grounding (a literal with no maps_to, or a vibe with one) is never OK.
 MIN_PASS_RATE = 0.85
 # Nor is a film sold under the wrong claim (storyland-team-os#78).
-HARD_METRICS = ("grounding_clean", "screen_claims_correct")
+# Nor is a book that only names the place sold as set there (ai-private#86).
+HARD_METRICS = ("grounding_clean", "screen_claims_correct", "mentions_correct")
 
 
 def main():
@@ -557,6 +576,7 @@ def main():
     configure_tracing(args.no_trace)
     # Films are off in the app until PLACE_FILMS_ENABLED; this eval measures them unless told not to.
     os.environ["PLACE_FILMS_ENABLED"] = "false" if args.no_films else "true"
+    os.environ["PLACE_MENTIONS_ENABLED"] = "true"  # off in the app until the site knows the label
     summary = asyncio.run(run(
         max_cases=args.max_cases, register=not args.no_register,
         output_dir=args.output_dir, variant=args.variant, transport=args.transport,
