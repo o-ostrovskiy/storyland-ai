@@ -348,8 +348,7 @@ async def test_an_outing_goes_through_the_check_once_and_a_repeat_pays_nothing(m
     from tests.unit.test_side_flow_cache import FlowDesk, job_of, ready
 
     good = "Fog and old houses stand on the Cornish coast, as they do around Manderley."
-    fixed = json.loads(json.dumps({**OUTING, "summary_text": good}))
-    generate, calls = _gen(fixed)
+    generate, calls = _gen({"sentences": [{"id": 1, "sentence": good}]})
     desk = FlowDesk(monkeypatch, journey_text_check=True)
     desk.executor._journey_text_generate = generate
     desk.answers["local_atmosphere_formatter"] = {"itinerary": OUTING, "suggestions": []}

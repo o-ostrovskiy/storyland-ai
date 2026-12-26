@@ -4,6 +4,28 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v21, screen_v7 and sentence_fix_v1: fewer drafts that need a second call — 2026-12-26
+
+**Why:** ai-private#190 and #161. In the paid checks of 2026-12-26, 158 drafts failed the word check, and each one had all its texts written again. The first word found was "real" or a form of "reflect" in about 30% of them. The composer's own prompt used "The real painting…" as an example and allowed "reflects" for some stops. In 45 of the 158, the first problem was one that the prompt already named ("iconic", "rugged", "vibrant", "pivotal", "trip", or "journey" in the opening), so a longer list alone will not end the second call.
+
+| Agent or prompt | Change |
+|---|---|
+| `trip_composer`, `local_atmosphere_formatter` | The check's whole list of refused words, the same as `refused_words()` in `core/journey_rewrite.py`. A test fails when a word is missing. |
+| `trip_composer` | Its examples no longer use refused words, and no stop may "reflect" or "represent" a theme. |
+| `trip_composer` | Three clarity rules, from a reading of ten saved v20 journeys: an overview starts with what happens there and not with "serves as the setting"; a second sentence only when it adds a fact; a tip has a usable detail or is null. |
+| `screen_v7` | v6 without "the real places where it was filmed". |
+| `sentence_fix_v1` (new) | Gets only the sentences that break a rule, with the text around them and the reason. The clarity block is the same as in the other writers. |
+
+In code: an empty "real" before a place ("the real-world model for…") is taken out without a model call, and the fixed texts of a saved journey are saved too. See `docs/decisions/2026-12-26-only-the-bad-sentences-are-written-again.md`.
+
+**Clarity reading, all 46 saved v20 journeys, by pattern:** "serves as" in 68 texts (33 journeys); "navigate", "uncover" and similar verbs in 23 texts (15 journeys), although the clarity block forbids them; an overview that only calls the city a setting in 17 (16 journeys). The word check does not refuse these.
+
+**Cache impact:** the compose and near-me caches refill. Film discoveries refill (`screen_v7`), which they do anyway when `screen_v6` ships with this. Book discoveries, saved research and place answers stay.
+
+**Not run:** no paid eval. How many drafts still need a fix, and how the new texts read, is `needs eval (spend)`.
+
+---
+
 ## screen_v6: every sourced place, and a label for "filmed and set" — 2026-12-26
 
 **Why:** ai-private#113, #129 and #140. The landmark researcher for films still aimed for "3-5 landmarks". *Amélie*'s café came back as "filmed here" only. Regions were called "Italian Filming Sites".

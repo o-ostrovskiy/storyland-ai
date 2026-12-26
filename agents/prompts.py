@@ -157,7 +157,10 @@ from pathlib import Path
 # covers them. What changed per agent, and why, is in evaluation/PROMPT_CHANGELOG.md
 # (this note is history, not a second list). Each cache refills only when its own
 # flow's texts changed (core/cache_version.py, ai-private#187).
-CURRENT_PROMPT_VERSION = "v20"
+# v21 (2026-12-26, ai-private#190): the two agents that write a whole journey get the word
+# check's own list (core.journey_rewrite.refused_words), and the composer's examples no
+# longer use refused words. Only trip_composer and local_atmosphere_formatter changed.
+CURRENT_PROMPT_VERSION = "v21"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}

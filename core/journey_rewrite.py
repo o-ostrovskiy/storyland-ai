@@ -18,9 +18,10 @@ import copy
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Iterator, Optional
 
 from common.logging import get_logger
 from core.reading_highlights import (
@@ -97,23 +98,45 @@ _SHARE = re.compile(r"\b(?:much|most|half|parts?|all|some|rest|bulk|third|quarte
 #: from storyland_marketing's ANTI-AI-WRITING-GUIDE §1, §1b ("real" and its
 #: family) and §1c (travel-copy clichés). "Towering peaks echo the isolation and
 #: grandeur…" on Atlas Shrugged read as generated.
-STOCK_WORDS = re.compile(
-    r"\b(?:hidden gems?|off the beaten path|tucked away|treasure trove|nestled|bustling|sprawling|lush|serene|"
-    r"picturesque|quaint|charming|breathtaking|stunning|unforgettable|magical(?! realism)|enchanting|iconic|"
-    r"timeless|storied|boasts?|steeped in|rich (?:history|heritage)|must-(?:see|visit)|tapestry|testament to|"
-    r"intricate|pivotal|curated|immersive|step into|transports? you|comes? alive|immerse yourself|"
-    r"in the footsteps of|literary pilgrimage|(?:in|at) the heart of|delve|embark|vibrant|towering|rugged|grandeur|majestic|"
-    r"awe-inspiring|evocative|atmospheric|eerie|sinister|haunting|brooding|ominous|real(?! estate)|actual(?:ly)?|genuine(?:ly)?|authentic(?:ally)?|truly)\b",
-    re.IGNORECASE,
+#: Each pattern with the word that the prompts print for it: ``refused_words`` gives the
+#: composer the same list that the check reads (ai-private#190).
+_STOCK = (
+    ("hidden gem", r"hidden gems?"), ("off the beaten path", "off the beaten path"), ("tucked away", "tucked away"),
+    ("treasure trove", "treasure trove"), ("nestled", "nestled"), ("bustling", "bustling"), ("sprawling", "sprawling"),
+    ("lush", "lush"), ("serene", "serene"), ("picturesque", "picturesque"), ("quaint", "quaint"), ("charming", "charming"),
+    ("breathtaking", "breathtaking"), ("stunning", "stunning"), ("unforgettable", "unforgettable"),
+    ("magical", r"magical(?! realism)"), ("enchanting", "enchanting"), ("iconic", "iconic"), ("timeless", "timeless"),
+    ("storied", "storied"), ("boasts", r"boasts?"), ("steeped in", "steeped in"),
+    ("rich history", r"rich (?:history|heritage)"), ("must-see", r"must-(?:see|visit)"), ("tapestry", "tapestry"),
+    ("testament to", "testament to"), ("intricate", "intricate"), ("pivotal", "pivotal"), ("curated", "curated"),
+    ("immersive", "immersive"), ("step into", "step into"), ("transports you", r"transports? you"),
+    ("comes alive", r"comes? alive"), ("immerse yourself", "immerse yourself"),
+    ("in the footsteps of", "in the footsteps of"), ("literary pilgrimage", "literary pilgrimage"),
+    ("at the heart of", r"(?:in|at) the heart of"), ("delve", "delve"), ("embark", "embark"), ("vibrant", "vibrant"),
+    ("towering", "towering"), ("rugged", "rugged"), ("grandeur", "grandeur"), ("majestic", "majestic"),
+    ("awe-inspiring", "awe-inspiring"), ("evocative", "evocative"), ("atmospheric", "atmospheric"), ("eerie", "eerie"),
+    ("sinister", "sinister"), ("haunting", "haunting"), ("brooding", "brooding"), ("ominous", "ominous"),
+    ("real", r"real(?! estate)"), ("actual", r"actual(?:ly)?"), ("genuine", r"genuine(?:ly)?"),
+    ("authentic", r"authentic(?:ally)?"), ("truly", "truly"),
 )
+STOCK_WORDS = re.compile(r"\b(?:" + "|".join(pattern for _, pattern in _STOCK) + r")\b", re.IGNORECASE)
 #: QA 167: "the rugged beauty of the region reflects the independence…": a
 #: place said to stand for a theme instead of what happens there.
-MIRROR = re.compile(
-    r"\b(?:reflects?|reflecting|echo(?:es|ing)?|mirrors?|mirroring|evokes?|evoking|embod(?:y|ies|ying)|"
-    r"captures? the (?:spirit|essence|mood|feeling)|speaks? to|(?<!\bto )represents?|representing|symboli[sz](?:es|e|ing)|"
-    r"stands? for)\b",
-    re.IGNORECASE,
+_MIRROR = (
+    ("reflects", r"reflects?|reflecting"), ("echoes", r"echo(?:es|ing)?"), ("mirrors", r"mirrors?|mirroring"),
+    ("evokes", r"evokes?|evoking"), ("embodies", r"embod(?:y|ies|ying)"),
+    ("captures the spirit", r"captures? the (?:spirit|essence|mood|feeling)"), ("speaks to", r"speaks? to"),
+    ("represents", r"(?<!\bto )represents?|representing"), ("symbolizes", r"symboli[sz](?:es|e|ing)"),
+    ("stands for", r"stands? for"),
 )
+MIRROR = re.compile(r"\b(?:" + "|".join(pattern for _, pattern in _MIRROR) + r")\b", re.IGNORECASE)
+
+
+def refused_words() -> tuple[str, ...]:
+    """The words that the check refuses in every text, as the prompts print them."""
+    return tuple(word for word, _ in _STOCK + _MIRROR)
+
+
 #: QA 168: a claim of proof needs a source a reader can open.
 PROOF_CLAIM = re.compile(
     r"\b(?:documented|well-documented|historically recorded|confirmed|proven|records show|it is known)\b",
@@ -175,6 +198,19 @@ _NOT_PROSE = {"name", "address", "country", "type", "source", "match_type", "gro
 #: not touch, and the reader would lose the good new texts too (Codex on ai#401).
 _KEPT_AS_IS = {"filming_scene", "world_name"}
 _BROKEN = re.compile(r"%[0-9a-fA-F]{2}|�|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+#: "St. James's Park" and "J. K. Rowling" do not end a sentence.
+_SENTENCE_END = re.compile(r"(?<!\bSt\.)(?<!\bMr\.)(?<!\bDr\.)(?<!\bMs\.)(?<!\bMt\.)(?<!\bMrs\.)(?<!\b[A-Z]\.)(?<=[.!?])\s+")
+
+
+def sentence_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) of each sentence in ``text``."""
+    spans, start = [], 0
+    for gap in _SENTENCE_END.finditer(text):
+        spans.append((start, gap.start()))
+        start = gap.end()
+    return spans + [(start, len(text))] if start < len(text) else spans
 
 
 class RewriteError(Exception):
@@ -364,14 +400,21 @@ def _texts(value: Any, key: str = "") -> list[str]:
     return []
 
 
+def _paths(value: Any, path: tuple = ()) -> list[tuple[tuple, str]]:
+    """Every prose string that the rewrite can change, with its place in the journey."""
+    key = next((p for p in reversed(path) if isinstance(p, str)), "")
+    if isinstance(value, str):
+        return [(path, value)] if value and key not in _NOT_PROSE and key not in _KEPT_AS_IS else []
+    if isinstance(value, dict):
+        return [found for k, v in value.items() for found in _paths(v, (*path, k))]
+    if isinstance(value, list):
+        return [found for i, v in enumerate(value) for found in _paths(v, (*path, i))]
+    return []
+
+
 def _checked_texts(itinerary: dict) -> list[str]:
     """The texts that the rewrite can change, which are the ones that ``check`` reads."""
-    def kept(value: Any) -> Any:
-        if isinstance(value, dict):
-            return {k: kept(v) for k, v in value.items() if k not in _KEPT_AS_IS}
-        return [kept(v) for v in value] if isinstance(value, list) else value
-
-    return _texts(kept(itinerary))
+    return [text for _, text in _paths(itinerary)]
 
 
 def _linked(stop: dict) -> bool:
@@ -394,85 +437,85 @@ def clear_vague_sources(itinerary: dict) -> None:
                 stop["grounding_source"] = None
 
 
-def check(itinerary: dict, travel_note: str, title: str = "") -> None:
+@dataclass(frozen=True)
+class Fault:
+    """One broken rule: the text it is in, a position inside the sentence, and why."""
+
+    path: tuple
+    at: int
+    message: str
+
+
+def faults(itinerary: dict, travel_note: str = "", title: str = "") -> Iterator[Fault]:
+    """Every rule that the journey's texts break."""
     titled = re.compile(rf"\b{re.escape(title.strip())}\b", re.IGNORECASE) if title.strip() else None
-    for text in _checked_texts(itinerary) + _texts(travel_note):
-        plain = titled.sub(" ", text) if titled else text  # "The Enchanted April" is a title, not a cliché
-        stock = STOCK_WORDS.search(plain) or MIRROR.search(plain)
-        if stock:
-            raise RewriteError(
-                f"stock wording: {stock.group(0)!r} in {text[:80]!r}; say what is there or what happens there"
-            )
-        if OLD_LANGUAGE.search(text):
-            raise RewriteError(f"old language left: {OLD_LANGUAGE.search(text).group(0)!r}")
+    note = ("travel_note",)
+    for path, text in _paths(itinerary) + ([(note, travel_note)] if travel_note else []):
+        # "The Enchanted April" is a title, not a cliché. Same length, so a position stays true.
+        plain = titled.sub(lambda m: " " * len(m.group(0)), text) if titled else text
+        for pattern in (STOCK_WORDS, MIRROR):
+            for stock in pattern.finditer(plain):
+                yield Fault(path, stock.start(),
+                            f"stock wording: {stock.group(0)!r} in {text[:80]!r}; say what is there or what happens there")
+        for old in OLD_LANGUAGE.finditer(text):
+            yield Fault(path, old.start(), f"old language left: {old.group(0)!r}")
         if hit := _story_set_in(text, title):
-            raise RewriteError(
-                f"old language left: {hit.group(0).strip()[:60]!r}; for where the story happens write "
-                "\"happens in\" or \"takes place in\""
-            )
-        if _BROKEN.search(text):
-            raise RewriteError("broken characters in the text")
-    framing = [("summary_text", itinerary.get("summary_text")), ("headline", itinerary.get("headline")),
-               ("travel_note", travel_note)]
-    framing += [(f"the overview of {c.get('name')}", c.get("overview"))
-                for c in itinerary.get("cities") or [] if isinstance(c, dict)]
+            yield Fault(path, hit.end() - 1,
+                        f"old language left: {hit.group(0).strip()[:60]!r}; for where the story happens write "
+                        "\"happens in\" or \"takes place in\"")
+        for broken in _BROKEN.finditer(text):
+            yield Fault(path, broken.start(), "broken characters in the text")
+    cities = [(i, c) for i, c in enumerate(itinerary.get("cities") or []) if isinstance(c, dict)]
+    stops = [(("cities", i, "stops", k), s) for i, c in cities for k, s in enumerate(c.get("stops") or []) if isinstance(s, dict)]
+    framing = [("summary_text", ("summary_text",), itinerary.get("summary_text")),
+               ("headline", ("headline",), itinerary.get("headline")), ("travel_note", note, travel_note)]
+    framing += [(f"the overview of {c.get('name')}", ("cities", i, "overview"), c.get("overview")) for i, c in cities]
     hedged = any(
         ATTRIBUTED.search(stop.get("reason") or "") and re.search(r"\b(?:model|inspiration)\b", stop.get("reason") or "", re.I)
-        for city in itinerary.get("cities") or [] if isinstance(city, dict)
-        for stop in city.get("stops") or [] if isinstance(stop, dict)
+        for _, stop in stops
     )
-    for where, text in framing if hedged else []:
-        for sentence in re.split(r"(?<=[.!?])\s+", text or ""):
-            claim = MODEL_CLAIM.search(sentence)
-            if claim and not ATTRIBUTED.search(sentence):
-                raise RewriteError(
-                    f"unsourced claim: {claim.group(0)!r} in {where} states a model as fact; "
-                    "attribute it the way the stops do (\"readers often name…\")"
-                )
-    command = IMPERATIVE.search(itinerary.get("summary_text") or "")
-    if command:
-        raise RewriteError(
-            f"stock opening: summary_text tells the reader to {command.group(1)!r}; write statements about the story"
-        )
-    word = FRAME_WORD.search(opening := itinerary.get("summary_text") or "")
-    if word:
-        raise RewriteError(
-            f"stock opening: the word {word.group(0)!r} in summary_text; write it about the characters and places only"
-        )
-    for where, text in framing:
-        hit = STOCK_OPENING.search(text or "")
-        if hit:
+    for where, path, text in framing if hedged else []:
+        for start, end in sentence_spans(text or ""):
+            claim = MODEL_CLAIM.search(text[start:end])
+            if claim and not ATTRIBUTED.search(text[start:end]):
+                yield Fault(path, start,
+                            f"unsourced claim: {claim.group(0)!r} in {where} states a model as fact; "
+                            "attribute it the way the stops do (\"readers often name…\")")
+    opening = itinerary.get("summary_text") or ""
+    for command in IMPERATIVE.finditer(opening):
+        yield Fault(("summary_text",), command.start(1),
+                    f"stock opening: summary_text tells the reader to {command.group(1)!r}; write statements about the story")
+    for word in FRAME_WORD.finditer(opening):
+        yield Fault(("summary_text",), word.start(),
+                    f"stock opening: the word {word.group(0)!r} in summary_text; write it about the characters and places only")
+    for where, path, text in framing:
+        for hit in STOCK_OPENING.finditer(text or ""):
             # Named, so the retry can say which text to change: the model kept a
             # travel note's "This journey…" three times when told only the phrase.
-            raise RewriteError(
-                f"stock opening: {hit.group(0).strip(' .!?:;')!r} in {where}; "
-                "rewrite that sentence about the story and its places"
-            )
-    for city in itinerary.get("cities") or []:
-        for stop in city.get("stops") or [] if isinstance(city, dict) else []:
-            if not isinstance(stop, dict) or not _story_only(stop):
+            yield Fault(path, hit.end() - 1,
+                        f"stock opening: {hit.group(0).strip(' .!?:;')!r} in {where}; "
+                        "rewrite that sentence about the story and its places")
+    for path, stop in stops:
+        for field, text in stop.items() if _story_only(stop) else ():
+            if field in _NOT_PROSE or field == "filming_scene" or not isinstance(text, str):
                 continue
-            for field, text in stop.items():
-                if field in _NOT_PROSE or field == "filming_scene" or not isinstance(text, str):
-                    continue
-                claim = FILMED_CLAIM.search(text)
-                if claim:
-                    raise RewriteError(
-                        f"filming claim: {claim.group(0)!r} in the {field} of {stop.get('name')!r}, a place where "
-                        "the story happens but nothing was filmed; say what happens there in the story, not how the "
-                        "film used it"
-                    )
-    for city in itinerary.get("cities") or []:
-        for stop in city.get("stops") or [] if isinstance(city, dict) else []:
-            if not isinstance(stop, dict) or _linked(stop):
-                continue
-            for field in ("reason", "book_hook", "notes"):
-                claim = PROOF_CLAIM.search(stop.get(field) or "")
-                if claim:
-                    raise RewriteError(
-                        f"unsourced claim: {claim.group(0)!r} in the {field} of {stop.get('name')!r} has no linked "
-                        "source; say only what is known, without calling it documented or confirmed"
-                    )
+            for claim in FILMED_CLAIM.finditer(text):
+                yield Fault((*path, field), claim.start(),
+                            f"filming claim: {claim.group(0)!r} in the {field} of {stop.get('name')!r}, a place where "
+                            "the story happens but nothing was filmed; say what happens there in the story, not how the "
+                            "film used it")
+    for path, stop in stops:
+        for field in ("reason", "book_hook", "notes") if not _linked(stop) else ():
+            for claim in PROOF_CLAIM.finditer(stop.get(field) or ""):
+                yield Fault((*path, field), claim.start(),
+                            f"unsourced claim: {claim.group(0)!r} in the {field} of {stop.get('name')!r} has no linked "
+                            "source; say only what is known, without calling it documented or confirmed")
+
+
+def check(itinerary: dict, travel_note: str, title: str = "") -> None:
+    fault = next(faults(itinerary, travel_note, title), None)
+    if fault:
+        raise RewriteError(fault.message)
 
 
 def text_problem(itinerary: dict, travel_note: str = "", title: str = "") -> Optional[str]:

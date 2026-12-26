@@ -1648,7 +1648,8 @@ class WorkflowExecutor:
             # the text check, which lets a linked stop say "documented".
             await self._attach_source_links(itinerary_data, state, job_id)
             itinerary_data = await self._clean_journey_text(
-                itinerary_data, exact_title, exact_author, state.work_kind, job_id
+                itinerary_data, exact_title, exact_author, state.work_kind, job_id,
+                save=compose_key is not None,
             )
             suggestions = self._stamp_suggestion_ids(suggestions)
             book_recommendation_chip = self._build_book_recommendation_chip()
@@ -1712,37 +1713,76 @@ class WorkflowExecutor:
             )
 
     async def _clean_journey_text(
-        self, itinerary: dict, title: str, author: str, kind: object, job_id: str, near_me: bool = False
+        self, itinerary: dict, title: str, author: str, kind: object, job_id: str,
+        near_me: bool = False, save: bool = False,
     ) -> dict:
         """QA 186: a fresh journey still opened with "Follow… See…" and said
         "eerie" and "sinister". The prompt already asks for plain words; this
-        enforces it. If the text breaks a rule of core/journey_rewrite.py, one
-        text-only rewrite runs (same stops; the prompt names the old text's
-        banned phrases and each retry quotes the refusal). A failed rewrite keeps
-        the composed journey: a reader never loses a journey to this check."""
+        enforces it. Code takes out an empty "real"; the sentences that still break
+        a rule of core/journey_rewrite.py are written again, and no other text
+        (ai-private#190, core/journey_sentences.py). A sentence that no answer could
+        fix stays as composed: a reader never loses a journey to this check.
+
+        ``save`` keeps the fixed texts, so the next reader of this saved journey
+        neither pays nor waits for them again (ai-private#161)."""
         if not self._config.journey_text_check or not itinerary.get("cities"):
             return itinerary
-        from .journey_rewrite import gemini_generate, rewrite_journey_text, text_problem
+        from .journey_rewrite import gemini_generate
+        from .journey_sentences import bad_sentences, changed_texts, fix_sentences, prepare, replay
 
-        problem = text_problem(itinerary, "", title or "")
-        if problem is None:
+        title, author = title or "", author or ""
+        kind = kind if isinstance(kind, str) else "book"
+        itinerary = prepare(itinerary, title)
+        bad = bad_sentences(itinerary, title)
+        if not bad:
             return itinerary
-        logger.info("compose_text_rewrite", job_id=job_id[:8], problem=problem[:160])
+        key = self._text_fix_key(itinerary, bad, title, author, kind, near_me) if save else None
+        if key is not None:
+            try:
+                saved = replay(itinerary, await self._compose_cache.get(key), title, author)
+            except Exception as exc:  # noqa: BLE001 - the cache must never break compose
+                logger.warning("text_fix_unreadable", job_id=job_id[:8], error=str(exc)[:200])
+                saved = None
+            if saved is not None:
+                logger.info("compose_text_fix_hit", job_id=job_id[:8], sentences=len(bad))
+                return saved
+        logger.info("compose_text_rewrite", job_id=job_id[:8], sentences=len(bad), problem=bad[0][3][0][:160])
         generate = self._journey_text_generate or gemini_generate(
             self._config.google_api_key, self._config.model_name
         )
         try:
-            result = await rewrite_journey_text(
-                itinerary, title=title or "", creator=author or "",
-                kind=kind if isinstance(kind, str) else "book", generate=generate,
-                travel_note=None,  # a composition has no travel note of its own
-                near_me=near_me,
+            fixed, left = await fix_sentences(
+                itinerary, title=title, creator=author, kind=kind, generate=generate, near_me=near_me
             )
         except Exception as exc:  # noqa: BLE001 - never fail a journey here
             logger.warning("compose_text_rewrite_failed", job_id=job_id[:8], error=str(exc)[:200])
             return itinerary
-        logger.info("compose_text_rewritten", job_id=job_id[:8])
-        return result["itinerary"]
+        if left:
+            logger.warning("compose_text_rewrite_failed", job_id=job_id[:8], sentences=len(left), error=left[0][:200])
+            return fixed
+        logger.info("compose_text_rewritten", job_id=job_id[:8], sentences=len(bad))
+        if key is not None:
+            try:
+                await self._compose_cache.set(key, changed_texts(itinerary, fixed))
+            except Exception as exc:  # noqa: BLE001 - the cache must never break compose
+                logger.warning("text_fix_write_failed", job_id=job_id[:8], error=str(exc)[:200])
+        return fixed
+
+    def _text_fix_key(
+        self, itinerary: dict, bad: list, title: str, author: str, kind: str, near_me: bool
+    ) -> Optional[str]:
+        """The key of the fixed texts: the first request itself (the bad sentences, their
+        texts and the rules), the model and the code that checks them. A new rule or
+        another draft gives another key."""
+        if not self._cache_enabled:
+            return None
+        from .journey_sentences import build_fix_prompt
+
+        prompt = build_fix_prompt(itinerary, bad, title, author, kind, near_me)
+        version = compute_cache_version(
+            self._config.model_name, prompt_modules=("core.journey_rewrite", "core.journey_sentences"), prompt_data=prompt
+        )
+        return f"textfix:v1:{version}"
 
     def _compose_cache_key(
         self,

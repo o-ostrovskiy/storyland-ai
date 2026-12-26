@@ -447,8 +447,8 @@ A live run writes `book_recommendation_outputs_<stamp>.json` (the agent's answer
 ### Journey text rewrite eval
 
 `journey_rewrite_v1` (`flow: journey_rewrite`) checks the text-only rewrite of a saved journey
-(`core/journey_rewrite.py`). The rewrite runs for `POST /api/v1/itinerary/rewrite-text`, and when a fresh composition
-breaks a text rule. It must change only the words a reader reads and keep every town, stop, order and day. The
+(`core/journey_rewrite.py`). The rewrite runs for `POST /api/v1/itinerary/rewrite-text`. (A fresh composition that
+breaks a text rule gets only its bad sentences fixed, by `core/journey_sentences.py`; that prompt has no eval yet.) The rewrite must change only the words a reader reads and keep every town, stop, order and day. The
 evalset holds 8 hand-made saved journeys, built from the cases in `tests/unit/test_journey_rewrite.py` and the QA
 findings named in `core/journey_rewrite.py`:
 
@@ -703,6 +703,7 @@ and joins pieces of text from versioned files:
 | Agent instructions, plus the fixed pieces added to them (book identity and book facts headers, same-title rule, book-context reference and search hints, clarity block, tone guardrail) and every flow's user message and the Wikidata records note | `agents/prompts/vN.json` (`agents`, `blocks`, `messages`); v2-v12 read their `blocks`/`messages` from the frozen `legacy_shared.json` | `CURRENT_PROMPT_VERSION` (`agents/prompts.py`) | itinerary, place→book, local atmosphere, expansion, place recall, book recommendation |
 | Film and series overlay | `agents/prompts/screen_vN.json` | `SCREEN_PROMPT_VERSION` (`agents/work_prompts.py`) | screen |
 | Journey text rewrite | `agents/prompts/journey_rewrite_vN.json` | `JOURNEY_REWRITE_PROMPT_VERSION` (`core/journey_rewrite.py`) | journey rewrite |
+| Sentence fix of a fresh journey | `agents/prompts/sentence_fix_vN.json` | `SENTENCE_FIX_PROMPT_VERSION` (`core/journey_sentences.py`) | none yet: count `compose_text_rewrite` and `compose_text_rewrite_failed` in the log of a journey eval |
 | Judges | `evaluation/judges/<name>_vN.json` | `evaluation/tools/judge_prompts.py` | see below |
 
 A published file is never edited. A change is a new file and a bump of the constant, with an entry in

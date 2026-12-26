@@ -25,7 +25,7 @@ def _agents(version: str) -> dict:
 def test_v16_landmark_research_stayed_until_v19():
     # v17 changed place_to_book only (test_place_text_is_data.py); v18 is in test_prompt_v18_reasons.py, v19 in test_location_label_is_data.py.
     # v20 adds the FILMED_ONLY label and the author's years; the one-line format stays (below).
-    assert CURRENT_PROMPT_VERSION in ("v16", "v17", "v18", "v19", "v20")
+    assert CURRENT_PROMPT_VERSION in ("v16", "v17", "v18", "v19", "v20", "v21")
     assert _agents("v19")["landmark_researcher"] == _agents("v16")["landmark_researcher"]
 
 

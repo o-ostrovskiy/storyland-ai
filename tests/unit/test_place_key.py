@@ -680,8 +680,8 @@ class TestCacheNamespaceFlush:
         import inspect
         import agents.prompts as prompts_module
 
-        assert CURRENT_PROMPT_VERSION == "v20"
-        assert 'CURRENT_PROMPT_VERSION = "v20"' in inspect.getsource(prompts_module)
+        assert CURRENT_PROMPT_VERSION == "v21"
+        assert 'CURRENT_PROMPT_VERSION = "v21"' in inspect.getsource(prompts_module)
 
 
 class TestPromptV3:

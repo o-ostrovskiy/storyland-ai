@@ -29,7 +29,7 @@ FILM = WorkRef(kind="film", title="Amélie", creator="Jean-Pierre Jeunet", year=
 @pytest.mark.parametrize("kind", ["film", "series"])
 def test_the_landmark_researcher_has_no_target_number(kind):
     text = for_kind(kind).landmark_researcher
-    assert SCREEN_PROMPT_VERSION == "screen_v6"
+    assert SCREEN_PROMPT_VERSION in ("screen_v6", "screen_v7")
     assert "3-5" not in text and "GOAL:" not in text and "suggested for atmosphere" not in text
     assert "EVERY filming spot" in text and "EVERY real place where its story happens" in text
     # Atmosphere follows the book prompt's rule.
