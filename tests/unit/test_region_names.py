@@ -205,3 +205,35 @@ async def test_the_region_checks_never_block_the_event_loop(monkeypatch):
     await desk.run("expand_stored", "Ulysses", "James Joyce", session_journey(journey), "Pubs", "Find pubs in Dublin")
     assert len(threads) == 3, "fresh, replayed and stored"
     assert threading.main_thread() not in threads
+
+
+# --- a state's name that is not a claim (review of the P2 run) ---------------------
+
+
+@pytest.mark.parametrize("name, town, state", [
+    ("Mississippi River Valley, USA", "Hannibal", "Missouri"),
+    ("Delaware Valley, USA", "Philadelphia", "Pennsylvania"),
+    ("Ohio River Valley, USA", "Louisville", "Kentucky"),
+    ("Lake Michigan Shore, USA", "Chicago", "Illinois"),
+    ("Tennessee Valley, USA", "Huntsville", "Alabama"),
+    ("Colorado River and Grand Canyon, USA", "Flagstaff", "Arizona"),
+    ("Oregon Trail, USA", "Independence", "Missouri"),
+])
+def test_a_river_valley_or_lake_with_a_states_name_is_no_claim(name, town, state):
+    analysis = {"regions": [_region(name, town, country="USA")]}
+    assert correct_region_names(analysis, [{"summary": f"The story starts in {town}, {state}."}]) is analysis
+
+
+@pytest.mark.parametrize("name, kept", [
+    ("Ohio River Valley, Ohio", False),  # says the state as well
+    ("Northern Ohio", False), ("Coastal Oregon, USA", False), ("Alabama", False),
+])
+def test_a_real_claim_beside_or_without_a_feature_still_counts(name, kept):
+    analysis = {"regions": [_region(name, "Louisville", country="USA")]}
+    assert (correct_region_names(analysis, [{"summary": "Louisville, Kentucky"}]) is analysis) is kept
+
+
+@pytest.mark.parametrize("name", ["Kelly Country, Victoria", "Banjo Paterson Country", "Ned Kelly Country, Australia"])
+def test_a_persons_country_is_not_a_first_nations_country(name):
+    analysis = {"regions": [_region(name, "Glenrowan", "Beechworth")]}
+    assert correct_region_names(analysis, [{"summary": "Ned Kelly made his last stand in Glenrowan."}]) is analysis

@@ -10,7 +10,8 @@ under "New South Wales, Australia", and Wollongong, on Dharawal Country, under
 * **A state or province that a town is not in.** Where a town is comes from this
   discovery's own research ("Geelong, Victoria") and, for Australia, from a short
   list of towns below. A town that neither places is no evidence, so it is never a
-  problem.
+  problem. A state's name inside the name of a river, a valley or a lake ("Mississippi
+  River Valley") is no claim about the state.
 * **A First Nations country that no research ties to the town.** Here silence is not
   enough to keep the name: the claim is about whose land a town is on, so each town
   needs a text of the research that names both.
@@ -84,13 +85,28 @@ _TOWN_STATE = {
     for country, by_state in _TOWNS.items()
 }
 
-# "Wiradjuri Country" is a people's land; "High Country" and "Wine Country" are not.
-_COUNTRY_OF = re.compile(r"\b((?:[A-Z][\w'’-]+\s+){1,3})(?:Country|Nation)\b")
-_PLAIN_COUNTRY = frozenset(
-    "the high hill hills back wine gold snow snowy cattle sheep outback bush lake river desert canola cane coal rice "
-    "apple dairy north south east west northern southern eastern western upper lower central inner great big old new "
-    "australia australian victoria victorian queensland tasmania tasmanian".split()
+# "Mississippi River Valley" and "Lake Michigan Shore" are named after water, not after
+# the state: Hannibal, Missouri, is in the first and Chicago in the second.
+_FEATURE_AFTER = frozenset(
+    "river rivers valley valleys lake lakes bay basin delta creek falls canyon gorge shore shores shoreline sound "
+    "strait straits gulf harbor harbour island islands peninsula mountain mountains range plateau trail road route "
+    "highway parkway railroad railway".split()
 )
+_FEATURE_BEFORE = frozenset({"lake", "mount", "fort", "port"})
+
+# "Wiradjuri Country" is a people's land; "High Country", "Wine Country" and "Kelly
+# Country" are not. Only a name in this list is read as one: the list is not complete,
+# and a people it lacks is left alone, because a wrong guess would rename a true name.
+_COUNTRY_OF = re.compile(r"\b((?:[A-Z][\w'’-]+\s+){1,3})(?:Country|Nation)\b")
+_PEOPLES = frozenset(tuple(words(name)) for name in (
+    "Anangu", "Arrernte", "Awabakal", "Barkindji", "Bidjigal", "Biripi", "Boon Wurrung", "Bundjalung", "Bunurong",
+    "Cammeraygal", "Darkinjung", "Darug", "Dharawal", "Dharug", "Dja Dja Wurrung", "Dunghutti", "Eora", "Gadigal",
+    "Gamilaraay", "Gomeroi", "Gubbi Gubbi", "Gumbaynggirr", "Gunaikurnai", "Gunditjmara", "Gundungurra", "Jagera",
+    "Kabi Kabi", "Kalkadoon", "Kamilaroi", "Kaurna", "Kuku Yalanji", "Larrakia", "Muruwari", "Ngambri",
+    "Ngarigo", "Ngarrindjeri", "Ngemba", "Ngunnawal", "Noongar", "Nyoongar", "Palawa", "Pitjantjatjara",
+    "Quandamooka", "Taungurung", "Tharawal", "Turrbal", "Waanyi", "Wadawurrung", "Warlpiri", "Whadjuk", "Wiradjuri",
+    "Wonnarua", "Worimi", "Wurundjeri", "Yawuru", "Yolngu", "Yolŋu", "Yorta Yorta", "Yugambeh", "Yuin",
+))
 
 
 def _country(region: dict) -> Optional[str]:
@@ -108,6 +124,19 @@ def _states_in(name: List[str], country: str) -> Set[str]:
     return found | {code for part, code in _PART_OF.get(country, {}).items() if holds(name, words(part))}
 
 
+def _without_features(name: List[str], country: str) -> List[str]:
+    """The name with every state that only names a river, a valley or a lake blanked out."""
+    out = list(name)
+    for state in _STATE_BY_WORDS[country]:
+        n = len(state)
+        for i in range(len(name) - n + 1):
+            if tuple(name[i : i + n]) != state:
+                continue
+            if name[i + n : i + n + 1] and name[i + n] in _FEATURE_AFTER or i and name[i - 1] in _FEATURE_BEFORE:
+                out[i : i + n] = ["|"] * n
+    return out
+
+
 def _claimed_states(region: dict, country: str) -> Set[str]:
     """The states the region's name says its towns are in."""
     name = words(region.get("region_name"))
@@ -119,7 +148,7 @@ def _claimed_states(region: dict, country: str) -> Set[str]:
         while holds(name, town):
             i = next(i for i in range(len(name)) if name[i : i + len(town)] == town)
             name = name[:i] + ["|"] + name[i + len(town):]
-    claimed = _states_in(name, country)
+    claimed = _states_in(_without_features(name, country), country)
     # "West Virginia" holds the word Virginia, which it does not claim.
     return claimed - ({"VA"} if "WV" in claimed and name.count("virginia") == 1 else set())
 
@@ -169,9 +198,8 @@ def _peoples_countries(name: object) -> List[List[str]]:
     """The peoples whose country the name claims: "Wiradjuri Country" -> [["wiradjuri"]]."""
     found = []
     for match in _COUNTRY_OF.finditer(name if isinstance(name, str) else ""):
-        people = [w for w in words(match.group(1)) if w not in _PLAIN_COUNTRY]
-        if people:
-            found.append(people)
+        before = words(match.group(1))
+        found += [list(p) for p in (tuple(before[-n:]) for n in (3, 2, 1) if len(before) >= n) if p in _PEOPLES][:1]
     return found
 
 
