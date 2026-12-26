@@ -5,7 +5,7 @@ Contains models for cities, landmarks, and author sites discovered during
 the research phase of itinerary creation.
 """
 
-from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 from typing import Any, List, Optional
 
 from common.logging import get_logger
@@ -19,12 +19,30 @@ def _is_blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def _label_required(schema: dict) -> None:
+    """In the schema that the model is sent, a landmark's label is required and never null.
+    Validation still accepts a place without one, so an older saved answer loads."""
+    label = schema["properties"]["landmark_type"]
+    label.pop("anyOf", None)
+    label.pop("default", None)
+    label["type"] = "string"
+    schema["required"] = [*schema.get("required", []), "landmark_type"]
+
+
+def _role_required(schema: dict) -> None:
+    """The same for a city's role, which may be null: the research does not always say."""
+    schema["properties"]["city_role"].pop("default", None)
+    schema["required"] = [*schema.get("required", []), "city_role"]
+
+
 # The docstrings and field texts of the classes below are sent to the model as its
 # output schema. A comment is not, so notes for us belong in comments.
 
 
 class CityInfo(BaseModel):
     """Information about a city to visit"""
+
+    model_config = ConfigDict(json_schema_extra=_role_required)
 
     name: str = Field(description="City name")
     country: str = Field(description="Country name")
@@ -44,6 +62,10 @@ class CityDiscovery(BaseModel):
 
 class LandmarkInfo(BaseModel):
     """Information about a landmark"""
+
+    # The paid evals of 2026-12-26: while the label was optional here, the formatter left it
+    # out for a sixth of the places, and nothing after it could tell a book's own place.
+    model_config = ConfigDict(json_schema_extra=_label_required)
 
     name: str = Field(description="Landmark or place name")
     city: Optional[str] = Field(
@@ -109,6 +131,9 @@ class LandmarkDiscovery(BaseModel):
         ]
         if len(kept) < len(value):
             logger.warning("landmarks_without_location_dropped", count=len(value) - len(kept), total=len(value))
+        bare = sum(isinstance(item, dict) and _is_blank(item.get("landmark_type")) for item in kept)
+        if bare:
+            logger.warning("landmarks_without_label", count=bare, total=len(kept))
         return kept
 
 
