@@ -224,6 +224,10 @@ RESEARCHER_PAYLOAD_KEYS: dict[str, str] = {
     "author_researcher": SessionStateKeys.AUTHOR_SITES,
 }
 
+# The researchers whose places a journey is built from. When one of them ended in
+# an error, the discovery is served but not kept (ai-private#157).
+PLACE_RESEARCHERS = frozenset({"city_researcher", "landmark_researcher"})
+
 DISCOVERY_AGENT_STEPS: dict[str, str] = {
     "book_context_researcher": "Researching book setting and themes",
     "book_context_formatter": "Formatting book context",
@@ -1330,9 +1334,15 @@ class WorkflowExecutor:
             # ai-private#150: never a film or series whose landmark search did
             # not run. Its "set here" stops cannot pass the grounding check, so
             # the entry would serve an empty journey for the whole TTL.
+            # ai-private#157: nor any work whose place search ended in an error.
+            # It would serve that thin result to every reader for the whole TTL.
+            failed = sorted(PLACE_RESEARCHERS & capture.failed_authors)
+            if failed:
+                logger.warning("discovery_not_cached", job_id=job_id[:8], reason="researcher_error", agents=",".join(failed))
             if (
                 self._cache_enabled
                 and regions
+                and not failed
                 and not _screen_places_unverified(_work_kind(work), unverified)
             ):
                 bundle = {

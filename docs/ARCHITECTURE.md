@@ -1141,6 +1141,12 @@ Researcher agents are configured with Gemini's built-in `google_search` and thei
 - The answer carries how the retry ended (`searched`, `still_unsearched`, `failed`), and the Langfuse generation shows it as `metadata.search_retry`. The rate to watch is the share of these researchers with no search receipt.
 - City and landmark keep the 2026-12-15 behavior: a book's answer from memory is not asked again there.
 
+**Addendum (2026-12-25, storyland-ai-private#157): a refused search is asked once more, and a failed place search is not cached.** On 2026-12-15 Gemini refused the landmark answer for *The Name of the Rose* (`RECITATION`: too close to a published text), with no text and no search. The discovery ended as a success with one landmark, and the next run found five more. It was 1 of 34 landmark calls that day.
+
+- `SearchRetryLlm` sends the same request once more when the answer is a `RECITATION` refusal with no text, for every researcher it wraps. A second refusal keeps the first answer. Other errors are not repeated here: 429 and 5xx have their own backoff (ADR #9), and a safety refusal would only repeat.
+- When the city or the landmark researcher still ends in an error, the reader gets the thin discovery, but it is neither cached nor shared with readers who wait for the same book. The next reader's request searches again.
+- Cost per affected book: at most one more researcher call for the retry. While the search stays refused, each new reader of that book pays for a full discovery, because nothing is cached.
+
 ### Files Affected
 
 - `common/search_grounding.py` (new), `common/logging.py` (Sentry allowlist; query strings deliberately never forwarded — they embed the user-supplied book title)
