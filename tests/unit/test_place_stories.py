@@ -570,7 +570,6 @@ def served(monkeypatch):
         config = SimpleNamespace(
             langfuse_secret_key=None, langfuse_public_key=None, langfuse_host=None, cache_backend="memory",
             place_films_enabled=load_config().place_films_enabled,
-            place_mentions_enabled=load_config().place_mentions_enabled,
         )
         state = SimpleNamespace(config=config, executor=SimpleNamespace(model=model or object()))
         monkeypatch.setattr(deps, "get_app_state", lambda: state)

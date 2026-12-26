@@ -63,10 +63,6 @@ SENDS = {
         *_instructions(create_place_to_book_workflow("m", google_search, "Dublin")),
         build_place_to_book_prompt("Dublin"), prompt_message("place_to_book_no_research"),
     ],
-    "place_to_book_mentions": lambda: [
-        *_instructions(create_place_to_book_workflow("m", google_search, "Dublin", mentions=True)),
-        build_place_to_book_prompt("Dublin"), prompt_message("place_to_book_no_research"),
-    ],
     "place_to_story": lambda: [
         *_instructions(create_place_to_story_workflow("m", google_search, "Dublin")),
         prompt_message("place_to_story"), prompt_message("place_to_story_again"),
@@ -85,7 +81,6 @@ KEYS = {
     "discovery": lambda: compute_cache_version("m"),
     "compose": lambda: compute_compose_cache_version("m", 100),
     "place_to_book": lambda: cache_key("Dublin"),
-    "place_to_book_mentions": lambda: cache_key("Dublin", mentions=True),
     "place_to_story": lambda: story_cache_key("Dublin"),
     "near_me": lambda: compute_side_flow_cache_version("local_atmosphere", "m"),
     "expand": lambda: compute_side_flow_cache_version("expand", "m"),

@@ -180,7 +180,6 @@ def get_place_to_book_resolver() -> PlaceToBookResolver:
         app_state = get_app_state()
         films = app_state.config.place_films_enabled
         get_logger("storyland.api").info("place_films_effective", enabled=films)
-        get_logger("storyland.api").info("place_mentions_effective", enabled=app_state.config.place_mentions_enabled)
         _place_to_book_resolver = (PlaceStoryResolver if films else PlaceToBookResolver)(
             model=app_state.executor.model,
             cache=build_place_to_book_cache(
@@ -191,7 +190,6 @@ def get_place_to_book_resolver() -> PlaceToBookResolver:
             langfuse_secret_key=app_state.config.langfuse_secret_key,
             langfuse_public_key=app_state.config.langfuse_public_key,
             langfuse_host=app_state.config.langfuse_host,
-            mentions=app_state.config.place_mentions_enabled,
         )
     return _place_to_book_resolver
 

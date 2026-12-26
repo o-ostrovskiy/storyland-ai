@@ -101,9 +101,6 @@ class Config:
     # FALSE: a missing PLACE_FILMS_ENABLED searches no film, costs nothing and
     # answers `stories: null`. The gateway has its own switch of the same name.
     place_films_enabled: bool
-    # Books that only name the place (ai-private#86). Default FALSE: nobody
-    # searches for them, until the gateway and the site know the label.
-    place_mentions_enabled: bool
     # Saved researcher findings and places (ADR #52), under cache_dir/research.
     research_store_enabled: bool
     # Bounded Gemini retry backoff (keeps worst-case schedule < workflow_timeout).
@@ -306,7 +303,6 @@ def load_config() -> Config:
         cache_backend=os.getenv("CACHE_BACKEND", "disk"),
         cache_dir=os.getenv("CACHE_DIR", "/app/.cache/discovery"),
         place_films_enabled=_env_bool("PLACE_FILMS_ENABLED", False),
-        place_mentions_enabled=_env_bool("PLACE_MENTIONS_ENABLED", False),
         research_store_enabled=_env_bool("RESEARCH_STORE_ENABLED", True),
         retry_exp_base=_env_float("RETRY_EXP_BASE", 2.0),
         retry_max_delay=_env_float("RETRY_MAX_DELAY", 12.0),

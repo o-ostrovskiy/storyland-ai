@@ -358,7 +358,7 @@ storyland-ai/
 │       ├── v13.json              # + plainer book recommendations
 │       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
 │       ├── v15.json              # v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
-│       ├── v20.json              # Current prompts (CURRENT_PROMPT_VERSION): v19 + filming-only places, the author's years, places outside towns, plain wording, place mentions
+│       ├── v20.json              # Current prompts (CURRENT_PROMPT_VERSION): v19 + filming-only places, the author's years, places outside towns, plain wording
 │       ├── v19.json              # v18 + the reader's location is quoted as data (near me)
 │       ├── v18.json              # v17 + every book suggestion names a journey city or a book theme; two new agents for the films of a place
 │       ├── v17.json              # v16 + the typed place is quoted as data (place→book)

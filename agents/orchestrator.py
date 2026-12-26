@@ -437,7 +437,6 @@ def create_place_to_book_workflow(
     variant: str = "search",
     wikidata_source=None,
     place_qid: str | None = None,
-    mentions: bool = False,
 ):
     """
     Create the place→book reverse-routing workflow (AI candidate layer).
@@ -485,7 +484,6 @@ def create_place_to_book_workflow(
             ``variant`` is ``search``.
         place_qid: The place's Wikidata id when the caller has it; the lookup
             then skips its name search. Unused by ``search``.
-        mentions: Also look for books that only name the place (ai-private#86).
 
     Returns:
         Workflow graph for the place→book flow.
@@ -499,7 +497,7 @@ def create_place_to_book_workflow(
         raise ValueError(f"variant {variant!r} needs a wikidata_source")
 
     researcher, formatter = create_place_to_book_agents(
-        model, google_search_tool, place=place, prompts=prompts, mentions=mentions
+        model, google_search_tool, place=place, prompts=prompts
     )
 
     if variant == "wikidata":

@@ -17,13 +17,13 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 **Why Amélie lost the claim** (read in the code, #129): the researcher wrote "FILMED and SET", and the formatter had no label for it. Then `demote_set_here_described_as_filming` turned a "set here" stop into "filmed here" because its text said that a scene was filmed there. A stop that the searched research labels `filmed_and_set` now keeps its claim.
 
-In code, a film region that is still named after a category gets its towns' names (`name_film_regions_after_towns`). `SCREEN_PROMPT_VERSION = "screen_v6"`; saved film discoveries refill, and books do not read this file. **Not run:** the paid screen eval (17 titles) and the before and after on two films.
+In code, a film region that is still named after a category gets its towns' names (`name_film_regions_after_towns`). `SCREEN_PROMPT_VERSION = "screen_v6"`; saved film discoveries refill, and books do not read this file. **Eval (2026-12-26):** `screen_v1`, 17 titles, one run: `RELEASE: ALLOWED`, 12 pass (9 on screen_v5), `claim_precision` 0.95, `named_claims` 0.83. *Amélie* and *Before Sunrise* pass three runs of three. The before and after with the journeys on the site was not done.
 
 ---
 
-## v20: nine cards in one version — 2026-12-26
+## v20: eight cards in one version — 2026-12-26
 
-**Why:** the P2 run. The cards that need a new book prompt share one version, so that one set of paid evals covers them. **No paid eval has run yet**; the list is at the end of this entry.
+**Why:** the P2 run. The cards that need a new book prompt share one version, so that one set of paid evals covers them. The results of the paid evals are at the end of this entry.
 
 ### Changes
 | Agent or message | Card | Change |
@@ -40,7 +40,6 @@ In code, a film region that is still named after a category gets its towns' name
 | `trip_composer` | ai-private#186 | Never "trip" or "trips"; the prompt's own "trip" is now "journey". `summary_text` is statements about the story, with no command to the reader and none of the frame words that the text check refuses. The check also refuses an opening with "Start…" or "Begin…". |
 | New block `no_tools`, added to `region_analyzer` and the six formatters whose text did not say it yet | ai-private#15 | "You have no tools in this step…". With `FORBID_FORMATTER_TOOL_CALLS=true` their requests also forbid function calls; off by default. |
 | `local_atmosphere_formatter`, new `journey_rewrite_v3` | ai-private#172 | The near-me texts follow the composer's wording rules, and the same text check runs on them. The rewrite prompt gets a rule for outings only: these places are not in the book, so no scene is claimed for them. For every other journey the rewrite prompt is v2's, byte for byte. |
-| New blocks `place_to_book_mentions`, `place_to_book_mentions_format` | ai-private#86 | With `PLACE_MENTIONS_ENABLED=true` they are added to the general place researcher and the formatter: a third group, MENTIONED, for a book whose story happens elsewhere and that names the place. Looked for only with fewer than 5 LITERAL books, each with a `MENTIONED: title by author \| what it says \| source` line that code checks. Without the switch, the default, the place→book flow sends v18's texts. |
 
 **The label is required (after the paid runs of 2026-12-26).** `landmark_formatter` had left `landmark_type` out for 56 of 329 places in 6 of 23 books, although the researcher had labeled them: the field was optional in the output schema. The schema now requires it, and requires `city_role` with null allowed. No prompt text changed. `landmarks_without_label` logs an answer that still has none.
 
@@ -48,13 +47,18 @@ ai-private#184 changed no prompt text: the composer's message now carries ø and
 
 **Cache impact:** the discovery, compose, near-me and expansion caches refill. Book suggestions and place answers do not: their texts are unchanged. For books, the city, landmark and author research is searched again, because those prompts changed; the saved book-context research is reused. For films only the landmark research is searched again (`screen_v6`). Expansions refill only because their formatter got the `no_tools` line.
 
-**Eval runs, all still to do (each needs Olga's yes):**
-- one book first: with `FORBID_FORMATTER_TOOL_CALLS=true`, it shows whether the API accepts a request that forbids function calls and has none;
-- `place_recall_v1`, 17 books, judged: route recall and filler against the floors, `filming_only_clean` 1.0, and how often the years are filled;
-- `storyland_eval`, 10 books: the composed texts;
-- `place_to_book_v1`, 19 places, books only: v18's request, so it only confirms that nothing changed; with `--mentions`, before that switch is turned on;
-- `local_atmosphere_v1`, 8 outings;
-- one case of the expansion eval.
+**Eval runs (2026-12-26, Olga's yes, one run each, research on `gemini-3.8-flash` thinking low):**
+
+| Eval | Result |
+|---|---|
+| `place_recall_v1`, 17 books, judged, before the label fix | `ALLOWED`: route recall in book 73%, discovery 76%, filler 6%, `filming_only_clean` 1.0; 28 of 237 places had no label |
+| **The same after the fix** | **`ALLOWED`: route recall in book 77%, discovery 79%, filler 8%, `filming_only_clean` 1.0; all 262 places labeled** |
+| `storyland_eval`, 10 books | judge average 4.74 of 5; "set in" 0 times in the drafts, "trips" once |
+| `local_atmosphere_v1` | `ALLOWED`, 8 of 8 |
+| `expansion_v1`, one case | `ALLOWED` |
+| One book with `FORBID_FORMATTER_TOOL_CALLS=true` | the API accepts it; every later v20 run had it on |
+
+The place→book eval was not run: that flow sends v18's request. Weak spots: *On the Road* 2 of 8 places on the route, *The Name of the Rose* 1 of 3, and *The Glass Room* 55% filler. Nearly every composed draft still needs the text rewrite (42 of 46 in each of the two 17-book runs).
 
 ---
 

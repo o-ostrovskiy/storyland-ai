@@ -183,11 +183,6 @@ FLOW_TEXTS = {
         blocks=("place_to_story_searches",),
     ),
 }
-# What PLACE_MENTIONS_ENABLED adds to the place flow (ai-private#86). It is a part of the
-# key of its own, so the answers saved without it stay as they are.
-FLOW_TEXTS["place_to_book_mentions"] = FlowTexts(
-    agents=(), blocks=("place_to_book_mentions", "place_to_book_mentions_format")
-)
 # A Wikidata run also sends the records note; production runs without it.
 FLOW_TEXTS["place_to_book_wikidata"] = replace(
     FLOW_TEXTS["place_to_book"],

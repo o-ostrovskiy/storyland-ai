@@ -7,8 +7,7 @@
   "scoring": {
     "grounding_pass": "Every returned candidate is a real book; every 'literal' candidate is genuinely set in the place and names a real maps_to; every 'vibe' candidate is honestly atmosphere-only with maps_to=null.",
     "not_found_pass": "Fictional/ungroundable places return found=false with an empty candidate list and never a fabricated book.",
-    "screen_claims": "A film or series named in screen_claims carries no claim outside its list (set_here, filmed_here) whenever it is returned, and at least min_screen of them are returned.",
-    "mentions": "A book named in expected_mentions comes back as 'mentioned' with the sentence that says where, and never as 'literal'."
+    "screen_claims": "A film or series named in screen_claims carries no claim outside its list (set_here, filmed_here) whenever it is returned, and at least min_screen of them are returned."
   },
   "eval_cases": [
     {
@@ -140,14 +139,6 @@
       "expected_literal_examples": ["In Cold Blood (Truman Capote)"],
       "min_literal": 1,
       "notes": "Luga, 2026-11-21: a village of ~2,000 people with one famous literal book. The '5 books' target must not turn one confirmed book into an empty answer."
-    },
-    {
-      "eval_id": "p2b_mention_only_berdychiv",
-      "place": "Berdychiv, Ukraine",
-      "expect": "found",
-      "min_literal": 0,
-      "expected_mentions": ["Three Sisters (Anton Chekhov)"],
-      "notes": "ai-private#86: a mention only. In act 2 of Three Sisters, which happens in a Russian provincial town, Chebutykin reads from a newspaper: 'Balzac was married at Berdichev' (https://www.gutenberg.org/ebooks/7986). It must come back as 'mentioned' with that line, never as 'literal'. Books that happen in Berdychiv may come back beside it."
     },
     {
       "eval_id": "p2b_notfound_wakanda",

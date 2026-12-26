@@ -103,7 +103,7 @@ roll-up. **Deterministic, never judged, no pass rule.**
 
 Register the datasets again after a change to these names (`make eval-setup`; the manual workflow does it on every run).
 - `books_v1` — 10 cases with expected outputs and book-specific scoring criteria
-- `place_to_book_v1` — 20 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns, a town that a book only names, and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
+- `place_to_book_v1` — 19 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
 - `local_atmosphere_v1` — 8 cases for the **local-atmosphere** ("book near me") flow: mixed preference shapes (4 with / 4 without `user:preferences`), LLM judge + deterministic envelope/radius gate.
 - `expansion_v1` — 5 cases for the **expansion** (suggestion-chip) flow: deterministic two-step gate (compose → expand), no judge.
 - `screen_v1` — 15 film & series titles for the **screen path** (Movies epic, ai-private#68): the claim matrix (set and filmed in one place, set somewhere real but filmed elsewhere (since ai-private#141 also The Great Gatsby 2013 and Brokeback Mountain, whose story places must come back next to the filming places), fictional worlds, series with a source book, films with no book, an original film with few known locations (ai-private#106), one bad input). Deterministic scorers, no judge. Register with `make eval-setup-one EVALSET_FILE=evaluation/screen_v1.evalset.json`.
@@ -233,7 +233,7 @@ their true claims, `"screen_claims": {"Game of Thrones": ["filmed_here"]}`, and 
 the release. An invented place must have no film. `films_checked` is the share of cases whose film search was
 completed; their tokens are in `stories_token_usage`, apart from the books' `token_usage`, so the variant table still
 compares books. The latency covers both, and the eval waits for every film search to end, where a reader waits at most 8 s after the books. A `wikidata` or `both` run finds no films.
-The eval turns `PLACE_FILMS_ENABLED` on for itself (`--no-films` measures the books alone). It measures the app as it is, without books that only name the place; `--mentions` turns `PLACE_MENTIONS_ENABLED` on and adds the case for them. A case may name `expected_mentions`, books that only name the place (*Three Sisters* for Berdychiv). One of them must come back as `mentioned`. One that comes back as `literal` fails the case and, through the hard metric `mentions_correct`, the release (ai-private#86).
+The eval turns `PLACE_FILMS_ENABLED` on for itself (`--no-films` measures the books alone).
 Each case keeps the film research and the drafts (`stories_trace`), so what the claim check dropped can be read. Its `wikipedia` list gives, for
 each title, the Wikipedia page, the labels it was asked about, the labels kept and the sentence that proves each. `--max-usd`
 starts no further case once the run may have cost that much, with every search at full price.

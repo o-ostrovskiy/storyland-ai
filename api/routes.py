@@ -514,8 +514,8 @@ async def place_to_book(
 ) -> PlaceToBookResult:
     """
     Reverse-discovery: a free-text destination → grounded, labelled book
-    candidates (books *set there* = ``literal``; books that only *name* the place =
-    ``mentioned``, with PLACE_MENTIONS_ENABLED; books that *evoke* it = ``vibe``). Returns a clean ``found=false`` envelope with an empty candidate
+    candidates (books *set there* = ``literal``; books that *evoke* the place =
+    ``vibe``). Returns a clean ``found=false`` envelope with an empty candidate
     list when the place can't be grounded — never a fabricated list.
 
     Internal endpoint (gateway secret enforced): the storyland-services gateway
