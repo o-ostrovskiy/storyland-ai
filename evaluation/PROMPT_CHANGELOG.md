@@ -12,7 +12,7 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 |---|---|
 | `landmark_researcher` | Every filming spot tied to a named scene and every real place of the story; no target number. A mood-only place only for a city with fewer than 3 sourced places, at most 2. One line per place, as in the book prompt v16, with the neighborhood in the address and a label: FILMED, SET, FILMED_AND_SET or MOOD_ONLY. |
 | `landmark_formatter` | Keeps that label and every sourced place, and fills the address. |
-| `trip_composer` (Step 6) | Reads the new labels: `filmed_and_set` is always `set_here` with its `filming_scene`. Addresses carry the neighborhood. Step 2c of v20 is for books. |
+| `trip_composer` (Step 6) | Reads the new labels: `filmed_and_set` is always `set_here` with its `filming_scene`. Addresses carry the neighborhood when the place has one. A mood-only place may be a stop in a city with one or two claimed stops, at most two. Step 2c of v20 and its limit on the type `filming_location` are for books. |
 | `region_analyzer` | A region is named after its town, landscape or part of the country, never after a category or the film. |
 
 **Why Amélie lost the claim** (read in the code, #129): the researcher wrote "FILMED and SET", and the formatter had no label for it. Then `demote_set_here_described_as_filming` turned a "set here" stop into "filmed here" because its text said that a scene was filmed there. A stop that the searched research labels `filmed_and_set` now keeps its claim.

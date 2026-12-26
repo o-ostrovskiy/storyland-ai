@@ -14,7 +14,11 @@ a guard then read "filmed here" in the stop's text as evidence against the first
   `filmed_and_set` the claim `set_here` and names the scene in `filming_scene`.
 - `demote_set_here_described_as_filming` leaves such a stop alone. It needs the label from a researcher that searched, on
   the same place. Every other stop is treated as before.
-- The researcher has no target number of places, and the atmosphere rule is the book prompt's.
+- The researcher has no target number of places. Atmosphere follows the book prompt's rule in the prompt and in code: a
+  place labeled `mood_only` may be a stop only in a city with one or two claimed stops, at most two of them. It carries no
+  claim. ADR #46 dropped every unclaimed stop of a film; this is the one exception, and it needs the label from a
+  researcher that searched, so a place from the creator's life still goes.
+- An address carries the neighborhood only when the place has one: a village or a park has none.
 - A film region named after a category ("Tunisia Desert Sites") gets its towns' names. Books keep theirs.
 
 ## Consequences

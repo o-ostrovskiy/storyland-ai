@@ -36,7 +36,7 @@ def test_the_landmark_researcher_has_no_target_number(kind):
     assert "fewer than 3 FILMED, SET or FILMED_AND_SET places, at most 2 for that city, label it MOOD_ONLY" in text
     # What screen_v4 brought stays.
     assert "SETTING CITIES NEED THEIR OWN SPOTS" in text and "ONLY THIS FILM OR SERIES" in text
-    assert "always the neighborhood or district" in text
+    assert "with the neighborhood or district when the place has one" in text
 
 
 def test_only_four_agents_changed_and_books_read_none_of_it():
@@ -58,7 +58,7 @@ def test_the_label_goes_from_the_researcher_to_the_composer():
     assert "- FILMED_AND_SET:" in prompts.landmark_researcher
     assert '"filmed_and_set", "filmed", "set", "mood_only". Never turn "filmed_and_set" into "filmed"' in prompts.landmark_formatter
     assert 'landmark_type "filmed_and_set", a real setting also used for filming) is ALWAYS "set_here"' in prompts.trip_composer
-    assert "address: always with the neighborhood" in prompts.trip_composer
+    assert "address: with the neighborhood or district before the city when the place has one" in prompts.trip_composer
     assert "Step 2c is for books only" in prompts.trip_composer
 
 
@@ -149,3 +149,45 @@ async def test_only_a_films_regions_are_renamed_fresh_and_saved(monkeypatch, kin
     for _ in ("fresh", "saved"):
         events, _calls = await desk.run("discover", "Once", "John Carney", **extra) if extra else await desk.run("discover", "Ulysses", "James Joyce")
         assert ready(events, RegionsReady).regions[0]["region_name"] == name
+
+
+# --- the review of 2026-12-26 ---------------------------------------------------------------------
+
+
+def test_the_film_texts_do_not_contradict_each_other():
+    film = for_kind("film")
+    # A mood place: the researcher, the composer and the code follow card 113's one rule.
+    assert "A \"mood_only\" place may be a stop only in a city with fewer than 3 stops" in film.trip_composer
+    assert "place included, does not belong" not in film.trip_composer
+    # A village or a park has no district, and an invented one misplaces the pin.
+    for text in (film.trip_composer, film.landmark_researcher):
+        assert "when the place has one" in text and "always the neighborhood" not in text and "always with the neighborhood" not in text
+    # Films keep the type that v20 limits for books.
+    assert '"filming_location" is an ordinary type here' in film.trip_composer
+
+
+def _film_city(claimed, moods, label="mood_only", unverified=()):
+    stops = [_stop(f"Place {n}", screen_claim="filmed_here", match_type="vibe", filming_scene="A scene.") for n in range(claimed)]
+    names = ["Rue Cremieux", "Canal Walk", "Old Arcade"][:moods]
+    stops += [_stop(n, screen_claim=None, match_type="vibe", book_hook="A quiet street.") for n in names]
+    marks = [{"name": n, "city": "Paris", "connection": "Mood.", "landmark_type": label} for n in names]
+    state = SessionStateAccessor({
+        Keys.WORK_KIND: "film", Keys.BOOK_CONTEXT: CONTEXT, Keys.LANDMARK_DISCOVERY: {"landmarks": marks},
+        Keys.UNVERIFIED_DISCOVERY: list(unverified), Keys.COMPOSER_ENVELOPE: {"itinerary": {"cities": [{
+            "name": "Paris", "country": "France", "days_suggested": 1, "overview": "o", "stops": stops}],
+            "summary_text": "s"}, "suggestions": []}})
+    cities = extract_itinerary_from_response(None, state)[0]["cities"]
+    return [s["name"] for c in cities for s in c["stops"] if not s["name"].startswith("Place")]
+
+
+@pytest.mark.parametrize("claimed, moods, kept", [
+    (1, 1, 1), (2, 2, 2), (2, 3, 2),  # at most two, and only while the city is thin
+    (3, 1, 0), (0, 1, 0),  # enough sourced places; none at all
+])
+def test_a_mood_place_stays_only_in_a_thin_city(claimed, moods, kept):
+    assert len(_film_city(claimed, moods)) == kept
+
+
+def test_a_mood_place_needs_the_label_of_a_researcher_that_searched():
+    assert _film_city(1, 1, label="set") == []
+    assert _film_city(1, 1, unverified=(Keys.LANDMARK_DISCOVERY,)) == []

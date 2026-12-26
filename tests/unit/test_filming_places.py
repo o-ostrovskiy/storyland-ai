@@ -79,9 +79,8 @@ BOOK_STOP = _stop("Patriarch's Ponds", **CLAIM)
 @pytest.mark.parametrize("stop, city, payloads, kwargs", [
     # The book names it, also when a scene was shot there.
     (BOOK_STOP, "Moscow", PAYLOADS, {}),
-    ({**BOOK_STOP, "type": "filming_location"}, "Moscow", PAYLOADS, {}),
     # Tied to the author: a museum in a city where the series was shot too.
-    (_stop("Anna Akhmatova Museum", **{**CLAIM, "type": "filming_location"}), "St. Petersburg",
+    (_stop("Anna Akhmatova Museum", **{**CLAIM, "type": "museum"}), "St. Petersburg",
      [*PAYLOADS, {"author_sites": [{"name": "Akhmatova Museum", "type": "museum", "city": "St. Petersburg"}]}], {}),
     # The book's own locations name the city, so it is not filming-only.
     (_stop("Hermitage", **CLAIM), "St. Petersburg",
@@ -94,12 +93,24 @@ BOOK_STOP = _stop("Patriarch's Ponds", **CLAIM)
      [{"cities": [{"name": "New York", "country": "USA", "relevance": "Filmed.", "city_role": "filmed_only"}]}], {}),
     # The researcher did not search: its label is no evidence, but it still protects.
     (_stop("Yusupov Palace", **CLAIM), "St. Petersburg", [CONTEXT], {"unverified": [CITIES, LANDMARKS]}),
-    ({**BOOK_STOP, "type": "filming_location"}, "Moscow", [CONTEXT], {"unverified": [LANDMARKS]}),
     # A mood stop claims nothing, so it keeps its line.
     (_stop("Neva Embankment", match_type="vibe", book_hook="A wide river like Margarita's."), "St. Petersburg", PAYLOADS, {}),
 ])
 def test_when_it_is_not_sure_the_stop_stays_as_it_is(stop, city, payloads, kwargs):
     assert _labeled(stop, city, payloads, **kwargs) == stop
+
+
+@pytest.mark.parametrize("name, payloads, unverified", [
+    ("Patriarch's Ponds", PAYLOADS, ()), ("Patriarch's Ponds", [CONTEXT], (LANDMARKS,)),
+    ("Bulgakov House", [{"author_sites": [{"name": "Bulgakov House", "type": "museum", "city": "Moscow"}]}], ()),
+])
+def test_a_place_of_the_book_is_never_labeled_as_a_filming_location(name, payloads, unverified):
+    """Review of 2026-12-26: the site prints "Filmed here" by the type alone."""
+    stop = _stop(name, **{**CLAIM, "type": "filming_location", "filming_scene": "The 2005 series opens here."})
+    assert _labeled(stop, "Moscow", payloads, unverified=unverified) == {**stop, "type": "landmark"}
+    # A name that only resembles the book's place protects the claim and changes nothing.
+    other = {**stop, "name": f"{name} Hotel"} if name.startswith("Patriarch") else stop
+    assert _labeled(other, "Moscow", payloads, unverified=unverified)["match_type"] == "literal"
 
 
 def test_a_film_journey_is_left_to_its_own_rules():

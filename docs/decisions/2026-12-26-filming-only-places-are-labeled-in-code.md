@@ -20,6 +20,8 @@ enforces it on every book journey, expansion and set of region options, fresh an
 - A city that the research knows only from filming may also hold other stops that claim nothing for the book. They lose a
   `literal` or `historical` claim and keep their type. Its overview says that it was filmed; when it does not, the
   research's own sentence follows. The prompt, the guard and the eval share this rule (`claims_the_book`).
+- A place of the book or the author that arrives typed `filming_location` gets the type `landmark`, because the site prints
+  "Filmed here" by the type alone. `filming_scene` still says what was shot there.
 - A region highlight that names such a city and does not say "filmed" gets the research's own sentence about the city.
   A sentence about that city alone is replaced; a sentence that also names another place stays, and the fact follows it.
 

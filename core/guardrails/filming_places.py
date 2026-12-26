@@ -26,6 +26,9 @@ shows that line as "In the book").
 a filming-only city must say that it was filmed there. It uses the research's own
 sentence about that city, so no new text is made up here.
 
+A place of the book or the author that the composer typed ``filming_location`` gets the
+type ``landmark``: a scene was shot there too, and ``filming_scene`` still says so.
+
 Books only; films and series have ``screen_claims.py``. No stop, city or region is
 removed, and no claim is ever made stronger. Research from a researcher that did not
 search is no evidence against a place, but it still protects one.
@@ -151,13 +154,17 @@ def label_filming_only_stops(
         for city in holder.get("cities") or [] if isinstance(city, dict)
         for stop in city.get("stops") or []
     }
-    typed, weakened = [], []
+    typed, weakened, corrected = [], [], []
     for stop in _stops(holder, stops_path):
         town = city_of.get(id(stop), holder.get("parent_city"))
         # "Oxford" in two names is the town they share, not the place.
         ignore = (*author.split(), *str(town or "").split())
 
         if any(names_match(stop.get("name"), place.get("name"), ignore) for place in own):
+            # The site prints "Filmed here" by the type alone, also over "In the book".
+            if _is_filming(stop) and any(_is_place(stop.get("name"), place.get("name"), ignore) for place in own):
+                stop["type"] = "landmark"
+                corrected.append(stop.get("name"))
             continue
         researched = next((m for m in filmed if _is_place(stop.get("name"), m.get("name"), ignore)), None)
         is_typed = _is_filming(stop)
@@ -177,8 +184,8 @@ def label_filming_only_stops(
             weakened.append(stop.get("name"))
         if stop.get("book_hook") is not None and (strong or stop.get("type") == FILMING_TYPE):
             stop["book_hook"] = None
-    if typed or weakened:
-        logger.info("filming_only_stops_labeled", typed=typed, weakened=weakened)
+    if typed or weakened or corrected:
+        logger.info("filming_only_stops_labeled", typed=typed, weakened=weakened, places_of_the_book=corrected)
     return holder
 
 
@@ -197,6 +204,28 @@ def stops_shot_where_they_happen(itinerary: Optional[dict], landmark_discovery: 
             if isinstance(stop, dict) and any(_is_place(stop.get("name"), m.get("name"), town) for m in both):
                 found.append(stop)
     return found
+
+
+def mood_stops_to_keep(itinerary: Optional[dict], landmark_discovery: object) -> List[dict]:
+    """A film's stops without a claim that may stay (ai-private#113): places that the
+    research labels ``mood_only``, at most two, in a city that has one or two stops with a
+    claim. They claim nothing. Every other unclaimed stop is dropped as before
+    (``screen_claims.drop_unclaimed_screen_stops``)."""
+    moods = [m for m in _entries(landmark_discovery, "landmarks") if _label(m.get("landmark_type")) == "mood_only"]
+    kept: List[dict] = []
+    for city in (itinerary or {}).get("cities") or [] if moods else []:
+        stops = [s for s in city.get("stops") or [] if isinstance(s, dict)] if isinstance(city, dict) else []
+        if not 1 <= sum(bool(s.get("screen_claim")) for s in stops) <= 2:
+            continue
+        town = str(city.get("name") or "").split()
+        found = [
+            s for s in stops
+            if not s.get("screen_claim") and any(_is_place(s.get("name"), m.get("name"), town) for m in moods)
+        ][:2]
+        for stop in found:
+            stop.update(match_type=_WEAKEST, grounding_source=None, book_hook=None)
+        kept += found
+    return kept
 
 
 def _starts_with(sentence: str, names: Iterable[object]) -> bool:
