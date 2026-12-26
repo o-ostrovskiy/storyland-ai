@@ -12,9 +12,15 @@ stop's ``type``, ``filming_location``.
   the book or the author.
 
 Such a stop is never ``literal`` or ``historical`` and has no ``book_hook`` (the page
-shows that line as "In the book"). In a city that the research knows only from filming,
-any other stop also loses a ``literal`` or ``historical`` claim, but keeps its type:
-nothing says that a scene was shot at that very spot.
+shows that line as "In the book").
+
+**What a filming-only city may hold** (the rule of the prompt, this guard and the eval):
+
+* filming-only stops, as above; and
+* any other stop that claims nothing for the book (``claims_the_book``). It keeps its
+  type, because nothing says that a scene was shot at that very spot;
+* its overview says that the city was filmed. When it does not, the research's own
+  sentence about the city follows it.
 
 ``name_filming_only_cities`` does the same for the region options: a highlight that names
 a filming-only city must say that it was filmed there. It uses the research's own
@@ -56,6 +62,20 @@ def _label(value: object) -> str:
 
 def _filled(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def claims_the_book(stop: dict) -> bool:
+    """Does the stop say that the book or its author was here? The page prints a
+    ``book_hook`` on a filming location under "In the book" too."""
+    return stop.get("match_type") in _STRONG or (_is_filming(stop) and _filled(stop.get("book_hook")))
+
+
+def says_filmed(text: object) -> bool:
+    return isinstance(text, str) and bool(_SAYS_FILMED.search(text))
+
+
+def _is_filming(stop: dict) -> bool:
+    return re.sub(r"[\s_-]+", "_", _label(stop.get("type"))) == FILMING_TYPE
 
 
 def _is_city(a: object, b: object) -> bool:
@@ -120,7 +140,12 @@ def label_filming_only_stops(
     filmed = [m for m in _places(payloads, "landmarks") if _label(m.get("landmark_type")) == FILMED_ONLY]
     own = [m for m in _places(every, "landmarks") if _label(m.get("landmark_type")) not in _NO_TIE]
     own += _places(every, "author_sites")
-    cities = [c.get("name") for c in filming_only_cities(payloads)]
+    filming = filming_only_cities(payloads)
+    cities = [c.get("name") for c in filming]
+    for city in holder.get("cities") or []:
+        known = next((c for c in filming if isinstance(city, dict) and _is_city(city.get("name"), c["name"])), None)
+        if known and not says_filmed(city.get("overview")) and says_filmed(known.get("relevance")):
+            city["overview"] = f"{(city.get('overview') or '').strip()} {known['relevance'].strip()}".strip()
     city_of = {
         id(stop): city.get("name")
         for city in holder.get("cities") or [] if isinstance(city, dict)
@@ -135,7 +160,7 @@ def label_filming_only_stops(
         if any(names_match(stop.get("name"), place.get("name"), ignore) for place in own):
             continue
         researched = next((m for m in filmed if _is_place(stop.get("name"), m.get("name"), ignore)), None)
-        is_typed = re.sub(r"[\s_-]+", "_", _label(stop.get("type"))) == FILMING_TYPE
+        is_typed = _is_filming(stop)
         in_filming_city = any(_is_city(town, name) for name in cities)
         if researched is None and not is_typed and not in_filming_city:
             continue
@@ -185,7 +210,7 @@ def _names_any(sentence: str, names: Iterable[object]) -> bool:
 
 def _corrected(text: str, city: dict, here: List[object], others: List[object], alone: bool) -> Tuple[str, bool]:
     """``(highlights, was it a story claim that stays)`` for one filming-only city."""
-    truth = city.get("relevance") if _SAYS_FILMED.search(str(city.get("relevance") or "")) else None
+    truth = city.get("relevance") if says_filmed(city.get("relevance")) else None
     sentences = split_sentences(text)
     wrong = [s for s in sentences if _names_any(s, here) and not _SAYS_FILMED.search(s)]
     if not wrong:

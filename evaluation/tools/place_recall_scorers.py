@@ -35,6 +35,7 @@ import re
 import unicodedata
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
+from core.guardrails.filming_places import claims_the_book, says_filmed
 from evaluation.tools.judge_prompts import (
     PLACE_RECALL_ALIAS_JUDGE_VERSION,
     PLACE_RECALL_FILLER_JUDGE_VERSION,
@@ -388,17 +389,13 @@ def score_case(
     return result
 
 
-_SAYS_FILMED = re.compile(
-    r"\b(?:film(?:s|ed|ing)?|movies?|miniseries|series|adaptations?|shot|shooting|television|tv)\b", re.IGNORECASE
-)
-
-
 def filming_only_problems(case: Dict[str, Any], output: Dict[str, Any]) -> Optional[List[str]]:
     """Every way the output shows a filming-only city as a place of the story (ai-private#85).
 
-    ``None`` when the case names no such city. A stop there must be typed
-    ``filming_location`` with no ``literal`` or ``historical`` claim, and the city's
-    overview and any region highlight that names the city must say that it was filmed there.
+    ``None`` when the case names no such city. The rule is the guard's
+    (``core/guardrails/filming_places.py``, "What a filming-only city may hold"): no stop
+    there claims the book, and the city's overview and any region highlight that names the
+    city say that it was filmed there.
     """
     cities = case["expected_output"].get("filming_only_cities")
     if not cities:
@@ -416,15 +413,15 @@ def filming_only_problems(case: Dict[str, Any], output: Dict[str, Any]) -> Optio
                 if not is_it(city.get("name")):
                     continue
                 for stop in city.get("stops") or []:
-                    if stop.get("match_type") in ("literal", "historical") or stop.get("type") != "filming_location":
+                    if claims_the_book(stop):
                         problems.append(f"{city['name']}: {stop.get('name')} is {stop.get('type')}, {stop.get('match_type')}")
-                if not _SAYS_FILMED.search(city.get("overview") or ""):
+                if not says_filmed(city.get("overview")):
                     problems.append(f"{city['name']}: the overview does not say that it was filmed there")
         for region in output.get("regions") or []:
-            for sentence in re.split(r"(?<=[.!?;])\s+(?=[A-Z])", region.get("highlights") or ""):
-                said = f" {normalize(sentence).replace('saint ', 'st ')} "
-                if any(f" {n} " in said for n in names) and not _SAYS_FILMED.search(sentence):
-                    problems.append(f"{expected['name']}: highlight \"{sentence.strip()}\"")
+            text = region.get("highlights") or ""
+            said = f" {normalize(text).replace('saint ', 'st ')} "
+            if any(f" {n} " in said for n in names) and not says_filmed(text):
+                problems.append(f"{expected['name']}: the highlights \"{text.strip()[:120]}\" do not say that it was filmed there")
     return problems
 
 

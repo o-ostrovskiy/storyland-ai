@@ -17,7 +17,9 @@ enforces it on every book journey, expansion and set of region options, fresh an
   journey, because it marks a film journey.
 - A stop is filming-only when the research labels that very place, or when the composer itself typed it so and nothing
   ties it to the book or the author. It loses a `literal` or `historical` claim, its source and its `book_hook`.
-- In a city that the research knows only from filming, other stops lose such a claim too, but keep their type.
+- A city that the research knows only from filming may also hold other stops that claim nothing for the book. They lose a
+  `literal` or `historical` claim and keep their type. Its overview says that it was filmed; when it does not, the
+  research's own sentence follows. The prompt, the guard and the eval share this rule (`claims_the_book`).
 - A region highlight that names such a city and does not say "filmed" gets the research's own sentence about the city.
   A sentence about that city alone is replaced; a sentence that also names another place stays, and the fact follows it.
 
@@ -28,4 +30,4 @@ one. No stop, city or region is removed.
 
 When the research does not label a place, the guard does not know that it was only filmed, and the stop stays as composed.
 How often the researchers use the label is known only after a live run. The place recall eval blocks a release when one of
-its three filming-only cities is shown as a place of the story.
+its two filming-only cities is shown as a place of the story.

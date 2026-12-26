@@ -29,7 +29,7 @@ In code, a film region that is still named after a category gets its towns' name
 | Agent or message | Card | Change |
 |---|---|---|
 | `city_researcher`, `city_formatter` | ai-private#85 | Each city is a SETTING, the AUTHOR's, or FILMED ONLY (only a film or series was shot there). The formatter writes it as `city_role`. |
-| `landmark_researcher`, `landmark_formatter` | ai-private#85 | New label FILMED_ONLY (`filmed_only`), with the scene that was shot. No extra searches for filming spots. |
+| `landmark_researcher`, `landmark_formatter` | ai-private#85 | New label FILMED_ONLY (`filmed_only`), with the scene that was shot. One search for filming spots when the book has a film or series: without it, a filming-only city had no spots, and the composer filled it with other sights. |
 | `region_analyzer` | ai-private#85 | `highlights` never describe a filming-only place as part of the story. |
 | `trip_composer` | ai-private#85 | New Step 2c: a filming-only stop is typed `filming_location`, names its filmed scene, and is never `literal` or `historical`. `filmed_only` places rank after `scenic_stop` and before `mood_only`. |
 | `author_researcher`, `author_formatter` | ai-private#170 | The years the author had each place (`author_years`), what was written there by title (`written_here`), and the year the book came out (`book_published`). |

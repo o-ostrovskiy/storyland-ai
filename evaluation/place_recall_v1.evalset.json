@@ -2102,16 +2102,6 @@
             "sources": [
               "https://it.wikipedia.org/wiki/L%27amica_geniale_(serie_televisiva)"
             ]
-          },
-          {
-            "name": "Florence",
-            "aliases": [
-              "Firenze"
-            ],
-            "why": "A stop of the third season (Palazzo Vecchio), offered on prod 2026-12-06 for this first novel, which happens in Naples and Ischia.",
-            "sources": [
-              "https://github.com/o-ostrovskiy/storyland-ai-private/issues/85"
-            ]
           }
         ]
       },

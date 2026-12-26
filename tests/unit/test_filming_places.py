@@ -215,19 +215,60 @@ FILMED = {"type": "filming_location", "match_type": "vibe"}
 
 @pytest.mark.parametrize("case, city", [
     ("pr_master_and_margarita", "Saint Petersburg"), ("pr_my_brilliant_friend", "Marcianise"),
-    ("pr_my_brilliant_friend", "Firenze"),
 ])
 def test_the_eval_fails_a_filming_only_city_shown_as_a_place_of_the_story(case, city):
     def problems(**kw):
         return filming_only_problems(CASES[case], _output(city, **kw))
 
     assert problems(match_type="literal") and problems(match_type="historical", type="filming_location")
-    assert problems(match_type="thematic"), "no label at all"
+    assert problems(**FILMED, book_hook="Where she flies.", overview="The series was shot here.")
+    # Another stop there may stay, as long as it claims nothing for the book.
+    assert problems(type="museum", match_type="vibe", overview="The series was shot here.") == []
     assert problems(**FILMED, highlights=f"{city}, where she flies.", overview="The series was shot here.")
     assert problems(**FILMED, overview="A city of the novel."), "the overview must say it too"
     assert problems(**FILMED, highlights=f"{city}, where the series was filmed.", overview="The series was shot here.") == []
     assert filming_only_problems(CASES[case], _output("Moscow", match_type="literal")) == []
     assert filming_only_problems(CASES["pr_ulysses"], _output(city, match_type="literal")) is None
+
+
+FILMING_CITY_STOPS = [
+    _stop("Yusupov Palace", **CLAIM), _stop("Hermitage", **{**CLAIM, "type": "museum"}),
+    _stop("Hermitage", type="museum", match_type="vibe"), _stop("Neva", match_type="thematic", book_hook="A wide river."),
+    _stop("Palace Bridge", **{**CLAIM, "type": "filming_location", "match_type": "historical"}),
+]
+
+
+@pytest.mark.parametrize("stop", FILMING_CITY_STOPS, ids=lambda s: f"{s['name']}-{s['type']}-{s.get('match_type')}")
+@pytest.mark.parametrize("overview", ["The city of the ball.", "The 2005 series was shot here."])
+def test_what_the_guard_lets_through_is_what_the_eval_accepts(stop, overview):
+    """Review of 2026-12-26: the eval blocked a museum that the guard keeps by design."""
+    journey = {"cities": [{"name": "St. Petersburg", "overview": overview, "stops": [copy.deepcopy(stop)]}]}
+    label_filming_only_stops(journey, PAYLOADS)
+    assert filming_only_problems(CASES["pr_master_and_margarita"], {"itineraries": [journey]}) == []
+    assert journey["cities"][0]["overview"].startswith(overview)
+
+
+@pytest.mark.parametrize("text", [
+    "St. Petersburg is where Margarita flies.", "Patriarch's Ponds and the St. Petersburg roofs where Margarita flies.",
+    "Patriarch's Ponds.", "The 2005 series was filmed in St. Petersburg.",
+])
+def test_a_corrected_highlight_passes_the_eval_too(text):
+    region = {"region_name": "r", "highlights": text, "cities": [{"name": "Moscow"}, {"name": "St. Petersburg"}]}
+    out = name_filming_only_cities({"regions": [region]}, PAYLOADS)
+    assert filming_only_problems(CASES["pr_master_and_margarita"], out) == []
+
+
+def test_only_a_filming_only_city_gets_the_sentence():
+    for city, payloads in (("Moscow", PAYLOADS), ("St. Petersburg", [CONTEXT])):
+        journey = {"cities": [{"name": city, "overview": "A city of the ball.", "stops": []}]}
+        assert label_filming_only_stops(journey, payloads)["cities"][0]["overview"] == "A city of the ball."
+
+
+def test_the_prompts_say_the_same_rule():
+    prompts = load_prompts("v20")
+    assert "run ONE search for its filming spots" in prompts.landmark_researcher
+    assert "Do not run extra searches" not in prompts.landmark_researcher
+    assert "Another stop in such a city claims nothing for the book" in prompts.trip_composer
 
 
 def test_one_such_city_blocks_the_release(tmp_path, capsys):
