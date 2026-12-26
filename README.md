@@ -365,7 +365,7 @@ storyland-ai/
 │       ├── v17.json              # v16 + the typed place is quoted as data (place→book)
 │       ├── v16.json              # v15 + landmark_researcher writes one line per place (faster discovery)
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
-│       ├── sentence_fix_v1.json  # Writes again only the sentences that break a wording rule (SENTENCE_FIX_PROMPT_VERSION)
+│       ├── sentence_fix_v1.json  # Writes again the sentences that still break a wording rule after the edit (SENTENCE_FIX_PROMPT_VERSION)
 │       ├── journey_rewrite_v3.json  # The journey text rewrite prompt (JOURNEY_REWRITE_PROMPT_VERSION): v2 + a rule for near-me outings
 │       ├── journey_rewrite_v2.json  # v1 + the travel note rule
 │       ├── journey_rewrite_v1.json  # The first journey text rewrite prompt (history, never edited)
@@ -385,7 +385,7 @@ storyland-ai/
 │   ├── wikipedia.py     # The Wikipedia article of a film or series, the outside source for its place labels
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, side-flow, place→book stores)
 │   ├── journey_rewrite.py  # The wording rules, and new text for a saved journey, same stops (services#378)
-│   ├── journey_sentences.py # Fixes only the sentences of a fresh journey that break a wording rule (ai-private#190)
+│   ├── journey_sentences.py # The text check of a fresh journey: one edit of the whole text, then the sentences that still break a rule (ai-private#190)
 │   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, places that were only filmed, docs/decisions; "the author wrote it here")
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)

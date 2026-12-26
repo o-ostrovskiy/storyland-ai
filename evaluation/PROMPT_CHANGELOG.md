@@ -4,25 +4,37 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
-## v21, screen_v7 and sentence_fix_v1: fewer drafts that need a second call — 2026-12-26
+## v21, screen_v7 and sentence_fix_v1: a refused word no longer undoes the text edit — 2026-12-26
 
-**Why:** ai-private#190 and #161. In the paid checks of 2026-12-26, 158 drafts failed the word check, and each one had all its texts written again. The first word found was "real" or a form of "reflect" in about 30% of them. The composer's own prompt used "The real painting…" as an example and allowed "reflects" for some stops. In 45 of the 158, the first problem was one that the prompt already named ("iconic", "rugged", "vibrant", "pivotal", "trip", or "journey" in the opening), so a longer list alone will not end the second call.
+**Why:** ai-private#190 and #161. In the paid checks of 2026-12-26, 158 drafts failed the word check and had all their texts written again. 13 of those edits were thrown away after three tries. The composer's own prompt used "The real painting…" as an example and allowed "reflects" for some stops, and the check refuses both.
 
 | Agent or prompt | Change |
 |---|---|
 | `trip_composer`, `local_atmosphere_formatter` | The check's whole list of refused words, the same as `refused_words()` in `core/journey_rewrite.py`. A test fails when a word is missing. |
-| `trip_composer` | Its examples no longer use refused words, and no stop may "reflect" or "represent" a theme. |
-| `trip_composer` | Three clarity rules, from a reading of ten saved v20 journeys: an overview starts with what happens there and not with "serves as the setting"; a second sentence only when it adds a fact; a tip has a usable detail or is null. |
+| `trip_composer` | Its examples no longer use refused words, and no stop may "reflect" or "represent" a theme. An overview starts with what happens in the town, not with "serves as the setting". |
 | `screen_v7` | v6 without "the real places where it was filmed". |
-| `sentence_fix_v1` (new) | Gets only the sentences that break a rule, with the text around them and the reason. The clarity block is the same as in the other writers. |
+| `sentence_fix_v1` (new) | After the edit of the whole text (`journey_rewrite_v3`, unchanged), gets only the sentences that still break a rule. |
 
-In code: an empty "real" before a place ("the real-world model for…") is taken out without a model call, and the fixed texts of a saved journey are saved too. See `docs/decisions/2026-12-26-only-the-bad-sentences-are-written-again.md`.
+In code: an empty "real" before a place is taken out without a model call, and the edited texts of a saved journey are saved. See `docs/decisions/2026-12-26-one-refused-word-does-not-undo-the-edit.md`.
 
-**Clarity reading, all 46 saved v20 journeys, by pattern:** "serves as" in 68 texts (33 journeys); "navigate", "uncover" and similar verbs in 23 texts (15 journeys), although the clarity block forbids them; an overview that only calls the city a setting in 17 (16 journeys). The word check does not refuse these.
+**Paid run of a first version (17 books, one run each, $5.02).** That version fixed single sentences and did not edit the whole text. It also had two more composer rules, now removed.
 
-**Cache impact:** the compose and near-me caches refill. Film discoveries refill (`screen_v7`), which they do anyway when `screen_v6` ships with this. Book discoveries, saved research and place answers stay.
+| | v20 | first v21 |
+|---|---|---|
+| Drafts that failed the check | 42 of 46 | 38 of 45 |
+| Journeys with a refused word left | 2 | 0 |
+| Median time of the second step | 3 s | 1 s |
+| Stops with a tip | 209 of 305 | **2 of 271** |
+| Average length of a reason | 126 characters | **167** |
+| Reasons of two or more sentences | 75 of 305 | **174 of 271** |
+| Overviews that only call the town a setting | 17 of 87 | 7 of 89 |
+| Filler / route recall in book | 8% / 77% | 4% / 73% |
 
-**Not run:** no paid eval. How many drafts still need a fix, and how the new texts read, is `needs eval (spend)`.
+So the edit of the whole text stays: it also makes the texts shorter and plainer. "A tip or null" removed nearly every tip. "A second sentence only when it adds a fact" did not work. Recall already differed in discovery (79% and 72%), whose prompts are the same. The word list alone changes little.
+
+**Not run:** the final version has had no paid run. `needs eval (spend)`.
+
+**Cache impact:** the compose and near-me caches refill, and film discoveries refill (`screen_v7`). Book discoveries, saved research and place answers stay.
 
 ---
 

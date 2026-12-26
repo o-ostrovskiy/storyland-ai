@@ -1718,17 +1718,18 @@ class WorkflowExecutor:
     ) -> dict:
         """QA 186: a fresh journey still opened with "Follow… See…" and said
         "eerie" and "sinister". The prompt already asks for plain words; this
-        enforces it. Code takes out an empty "real"; the sentences that still break
-        a rule of core/journey_rewrite.py are written again, and no other text
-        (ai-private#190, core/journey_sentences.py). A sentence that no answer could
-        fix stays as composed: a reader never loses a journey to this check.
+        enforces it. Code takes out an empty "real". When a text still breaks a
+        rule of core/journey_rewrite.py, one call edits the whole text, and then only
+        the sentences that are still bad are written again (ai-private#190,
+        core/journey_sentences.py). A sentence that no answer could fix stays: a
+        reader never loses a journey, or a good edit, to this check.
 
         ``save`` keeps the fixed texts, so the next reader of this saved journey
         neither pays nor waits for them again (ai-private#161)."""
         if not self._config.journey_text_check or not itinerary.get("cities"):
             return itinerary
         from .journey_rewrite import gemini_generate
-        from .journey_sentences import bad_sentences, changed_texts, fix_sentences, prepare, replay
+        from .journey_sentences import bad_sentences, changed_texts, clean_text, prepare, replay
 
         title, author = title or "", author or ""
         kind = kind if isinstance(kind, str) else "book"
@@ -1751,7 +1752,7 @@ class WorkflowExecutor:
             self._config.google_api_key, self._config.model_name
         )
         try:
-            fixed, left = await fix_sentences(
+            fixed, left = await clean_text(
                 itinerary, title=title, creator=author, kind=kind, generate=generate, near_me=near_me
             )
         except Exception as exc:  # noqa: BLE001 - never fail a journey here
@@ -1771,14 +1772,15 @@ class WorkflowExecutor:
     def _text_fix_key(
         self, itinerary: dict, bad: list, title: str, author: str, kind: str, near_me: bool
     ) -> Optional[str]:
-        """The key of the fixed texts: the first request itself (the bad sentences, their
-        texts and the rules), the model and the code that checks them. A new rule or
+        """The key of the fixed texts: both requests for this draft (its texts and the rules), the model and the code that checks them. A new rule or
         another draft gives another key."""
         if not self._cache_enabled:
             return None
+        from .journey_rewrite import build_prompt
         from .journey_sentences import build_fix_prompt
 
-        prompt = build_fix_prompt(itinerary, bad, title, author, kind, near_me)
+        prompt = build_prompt(itinerary, title, author, kind, None, near_me=near_me)
+        prompt += build_fix_prompt(itinerary, bad, title, author, kind, near_me)
         version = compute_cache_version(
             self._config.model_name, prompt_modules=("core.journey_rewrite", "core.journey_sentences"), prompt_data=prompt
         )

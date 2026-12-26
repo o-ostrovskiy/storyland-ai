@@ -448,7 +448,8 @@ A live run writes `book_recommendation_outputs_<stamp>.json` (the agent's answer
 
 `journey_rewrite_v1` (`flow: journey_rewrite`) checks the text-only rewrite of a saved journey
 (`core/journey_rewrite.py`). The rewrite runs for `POST /api/v1/itinerary/rewrite-text`. (A fresh composition that
-breaks a text rule gets only its bad sentences fixed, by `core/journey_sentences.py`; that prompt has no eval yet.) The rewrite must change only the words a reader reads and keep every town, stop, order and day. The
+breaks a text rule is edited with the same prompt, and then `core/journey_sentences.py` fixes the sentences that are still
+bad; that second prompt has no eval of its own.) The rewrite must change only the words a reader reads and keep every town, stop, order and day. The
 evalset holds 8 hand-made saved journeys, built from the cases in `tests/unit/test_journey_rewrite.py` and the QA
 findings named in `core/journey_rewrite.py`:
 

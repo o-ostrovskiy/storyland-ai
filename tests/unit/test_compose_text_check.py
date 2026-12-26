@@ -32,29 +32,6 @@ def _executor(generate, on=True):
     )
 
 
-def sent(prompt):
-    """The sentences that a fix request asks for."""
-    return json.loads(prompt.split("The sentences to fix:\n", 1)[1])["sentences"]
-
-
-def _fix(*rounds):
-    """A model that answers each request with a new sentence per field (or per stop and field)."""
-    calls = []
-
-    async def generate(prompt):
-        texts = rounds[min(len(calls), len(rounds) - 1)]
-        calls.append(prompt)
-        return json.dumps({"sentences": [{"id": s["id"], "sentence": texts[s["field"]]} for s in sent(prompt) if s["field"] in texts]})
-
-    return generate, calls
-
-
-GOOD = {
-    "headline": "Follow Harry north to the viaduct", "summary_text": "Harry rides the Hogwarts Express north.",
-    "overview": "The Hogwarts Express crosses this glen.", "reason": "The Hogwarts Express crosses this bridge in the films.",
-}
-
-
 def _gen(*answers):
     calls = []
 
@@ -67,10 +44,10 @@ def _gen(*answers):
 
 @pytest.mark.asyncio
 async def test_a_journey_that_breaks_a_rule_is_rewritten_with_the_same_stops():
-    generate, calls = _fix(GOOD)
+    generate, calls = _gen(GOOD_ANSWER)
     out = await WorkflowExecutor._clean_journey_text(_executor(generate), json.loads(json.dumps(BAD)),
                                                      "Harry Potter", "J.K. Rowling", "book", "job-1234")
-    assert out["summary_text"].startswith("Harry rides") and text_problem(out) is None
+    assert out["summary_text"].startswith("Harry rides")
     assert [s["name"] for s in out["cities"][0]["stops"]] == ["Glenfinnan Viaduct"]
     assert len(calls) == 1 and "'eerie'" in calls[0] and "'towering'" in calls[0]
 
@@ -86,10 +63,10 @@ async def test_a_clean_journey_makes_no_call():
 
 @pytest.mark.asyncio
 async def test_a_failed_rewrite_keeps_the_composed_journey_and_off_means_off():
-    generate, calls = _fix({k: "The rugged glen." for k in GOOD})  # every answer breaks the rules
+    generate, calls = _gen(BAD)  # the rewrite keeps breaking the rules
     bad = json.loads(json.dumps(BAD))
     out = await WorkflowExecutor._clean_journey_text(_executor(generate), bad, "t", "c", "book", "job-1234")
-    assert out == bad and len(calls) == 3
+    assert out == bad and len(calls) == 4  # one edit of the whole text, three tries for its sentences
     generate, calls = _gen(GOOD_ANSWER)
     out = await WorkflowExecutor._clean_journey_text(_executor(generate, on=False), bad, "t", "c", "book", "job-1234")
     assert out is bad and calls == []
@@ -105,14 +82,15 @@ def test_the_app_turns_the_check_on():
 
 
 @pytest.mark.asyncio
-async def test_the_fix_never_asks_for_a_travel_note():
+async def test_the_composer_rewrite_asks_for_no_travel_note_and_ignores_one():
     """QA 186 on staging: every retry was refused for a "This journey…" travel
     note the composed journey does not even have."""
-    generate, calls = _fix(GOOD)
+    answer = {**GOOD_ANSWER, "travel_note": "This journey visits the glen."}
+    generate, calls = _gen(answer)
     out = await WorkflowExecutor._clean_journey_text(_executor(generate), json.loads(json.dumps(BAD)),
                                                      "Harry Potter", "J.K. Rowling", "book", "job-1234")
     assert out["summary_text"].startswith("Harry rides") and len(calls) == 1
-    assert "travel_note" not in out and all(s["field"] != "travel_note" for s in sent(calls[0]))
+    assert '"travel_note"' not in calls[0] and "travel_note, headline" not in calls[0]
 
 
 # --- ai-private#183: no text says that a story is "set in" a place ---------------------------
@@ -170,7 +148,7 @@ GROWN_UPS = "In Grown Ups, Jessie Casey organizes and pays for most of the famil
 
 @pytest.mark.parametrize("where", ["headline", "summary_text", "overview"])
 async def test_a_composed_text_with_trips_is_written_again(where):
-    generate, calls = _fix(GOOD)
+    generate, calls = _gen(GOOD_ANSWER)
     out = await WorkflowExecutor._clean_journey_text(
         _executor(generate), _composed(where, GROWN_UPS), "Grown Ups", "Marian Keyes", "book", "job-1234")
     assert len(calls) == 1 and "'trips'" in calls[0]
@@ -180,10 +158,10 @@ async def test_a_composed_text_with_trips_is_written_again(where):
 @pytest.mark.parametrize("command", ["Start in the Dublin suburb.", "Begin in Foxrock.", "Jessie pays for all. Start in Foxrock.",
                                      "Start at the gate.", "Begin with the harbor.", "Start your walk in Dún Laoghaire."])
 async def test_an_opening_that_tells_the_reader_to_start_is_written_again(command):
-    generate, calls = _fix(GOOD)
+    generate, calls = _gen(GOOD_ANSWER)
     out = await WorkflowExecutor._clean_journey_text(
         _executor(generate), _composed("summary_text", command), "Grown Ups", "Marian Keyes", "book", "job-1234")
-    assert len(calls) == 1 and out["summary_text"].endswith(GOOD["summary_text"]) and "tart in" not in out["summary_text"]
+    assert len(calls) == 1 and out["summary_text"] == GOOD_ANSWER["summary_text"]
 
 
 @pytest.mark.parametrize("opening", ["Start of the war: Pierre stays in Moscow.", "Beginning in Foxrock, the Caseys quarrel.",
@@ -228,12 +206,12 @@ async def test_the_filming_scene_never_pays_for_a_rewrite(scene):
 
 
 async def test_a_bad_reason_beside_such_a_scene_is_rewritten_once():
-    generate, calls = _fix(GOOD)
+    generate, calls = _gen(GOOD_ANSWER)
     journey = _composed("reason", "The towering bank.")
     journey["cities"][0]["stops"][0]["filming_scene"] = "The scenes set in Zurich were filmed here."
     out = await WorkflowExecutor._clean_journey_text(_executor(generate), journey, "The Bourne Identity", "Doug Liman", "film", "job-1234")
     stop = out["cities"][0]["stops"][0]
-    assert len(calls) == 1 and stop["reason"] == GOOD["reason"]
+    assert len(calls) == 1 and stop["reason"] == GOOD_ANSWER["cities"][0]["stops"][0]["reason"]
     assert stop["filming_scene"] == "The scenes set in Zurich were filmed here."
 
 

@@ -10,10 +10,30 @@ from agents.work_prompts import for_kind
 from core.executor import WorkflowExecutor
 from core.journey_rewrite import _MIRROR, _STOCK, refused_words, rewrite_prompt_text, sentence_spans
 from core.journey_sentences import (
-    _without_real, bad_sentences, build_fix_prompt, changed_texts, drop_real, fix_sentences, prepare, replay,
+    _without_real, bad_sentences, build_fix_prompt, changed_texts, clean_text, drop_real, edit_text, fix_sentences, prepare,
+    replay,
 )
 from tests.unit.test_compose_cache import AUTHOR, ENVELOPE, TITLE, _compose, _discover, _executor, _prime_discovery, _script_model
-from tests.unit.test_compose_text_check import sent
+
+
+def is_fix(prompt):
+    return "The sentences to fix:\n" in prompt
+
+
+def sent(prompt):
+    """The sentences that a fix request asks for."""
+    return json.loads(prompt.split("The sentences to fix:\n", 1)[1])["sentences"]
+
+
+def edit_answer(prompt, texts=None):
+    """The whole journey of an edit request, with some texts replaced."""
+    body = prompt[prompt.index("same number of towns and stops:\n") + len("same number of towns and stops:\n"):]
+    body = json.JSONDecoder().raw_decode(body)[0]
+    out = json.dumps(body, ensure_ascii=False)
+    for old, new in (texts or {}).items():
+        out = out.replace(old, new)
+    return out
+
 
 GOOD_FIRST = "Harry walks to St. James's Park at dawn."
 JOURNEY = {
@@ -32,11 +52,14 @@ def journey():
 
 
 def model(*rounds):
-    """Each round maps a refused sentence to its answer; a callable round gets the request."""
-    calls = []
+    """Answers an edit with the same texts. Each round maps a refused sentence to its answer."""
+    calls, edits = [], []
 
     async def generate(prompt):
         answers = rounds[min(len(calls), len(rounds) - 1)]
+        if not is_fix(prompt):
+            edits.append(prompt)
+            return edit_answer(prompt)
         calls.append(prompt)
         if isinstance(answers, (str, Exception)):
             if isinstance(answers, Exception):
@@ -139,11 +162,88 @@ async def test_only_the_bad_sentences_are_sent_and_changed():
     want = journey()
     want["cities"][0]["stops"][0]["reason"] = f"{GOOD_FIRST} Harry is afraid to cross the bridge. He waits there."
     want["cities"][0]["stops"][1]["reason"] = "Harry swims in this loch."
-    for it in (want, out):
-        for stop in it["cities"][0]["stops"]:
-            picks = stop.pop("highlights", None)
-            assert it is want or "St. James's Park" in stop["reason"] and "St. James's Park" in picks or stop["name"] == "Loch"
     assert out == want
+
+
+async def test_three_set_in_sentences_are_fixed_in_one_call():
+    """Codex on ai#402: only the first was found, and each other one cost a call."""
+    it = journey()
+    bad = [f"The {n} chapter is set in Zurich." for n in ("first", "second", "third", "last")]
+    it["cities"][0]["overview"] = " ".join(bad)
+    generate, calls = model({**FIXED, **{b: b.replace("is set", "happens") for b in bad}})
+    out, left = await fix(generate, it)
+    assert left == [] and len(calls) == 1 and "is set in" not in out["cities"][0]["overview"]
+
+
+# --- the edit of the whole text comes first ---------------------------------------------------------
+
+ASK = {"title": "Harry Potter", "creator": "J. K. Rowling", "kind": "book"}
+
+
+def editor(*answers):
+    """Edit requests get these answers in turn (a dict of new texts, or raw text); a fix gets FIXED."""
+    kinds = []
+
+    async def generate(prompt):
+        if is_fix(prompt):
+            kinds.append("fix")
+            return json.dumps({"sentences": [{"id": s["id"], "sentence": FIXED.get(s["sentence"], "")} for s in sent(prompt)]})
+        kinds.append("edit")
+        answer = answers[min(kinds.count("edit"), len(answers)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer if isinstance(answer, str) else edit_answer(prompt, answer)
+
+    return generate, kinds
+
+
+async def test_the_edit_of_the_other_texts_is_kept_when_a_word_is_left():
+    generate, kinds = editor({"He finds the glen.": "Then he finds the glen.", "The bridge reflects his fear. ": "",
+                              "Stand on the north side.": "Take the path on the north side."})
+    out, left = await clean_text(journey(), generate=generate, **ASK)
+    first, second = out["cities"][0]["stops"]
+    assert left == [] and kinds == ["edit", "fix"]
+    assert out["summary_text"].endswith("Then he finds the glen.") and first["notes"] == "Take the path on the north side."
+    assert first["reason"] == f"{GOOD_FIRST} He waits there." and "St. James's Park" in first["highlights"]
+    assert second["reason"] == "Harry swims in this loch."
+    assert replay(journey(), json.loads(json.dumps(changed_texts(journey(), out))), "Harry Potter", "J. K. Rowling") == out
+
+
+async def test_a_clean_edit_needs_no_second_call_and_a_removed_tip_is_saved_as_removed():
+    generate, kinds = editor({"reflects his fear": "is high", "iconic ": "", "Stand on the north side.": ""})
+    out, left = await clean_text(journey(), generate=generate, **ASK)
+    assert left == [] and kinds == ["edit"] and out["cities"][0]["stops"][0]["notes"] is None
+    saved = changed_texts(journey(), out)
+    assert [["cities", 0, "stops", 0, "notes"], None] in saved
+    assert replay(journey(), saved, "Harry Potter", "J. K. Rowling") == out
+
+
+@pytest.mark.parametrize("bad", ["not json", '{"cities": []}', {"He finds the glen.": "He finds the glen in 1887."}])
+async def test_an_edit_that_loses_a_town_or_adds_a_year_is_asked_again_and_then_left_out(bad):
+    generate, kinds = editor(bad, {"He finds the glen.": "Then he finds the glen."})
+    assert (await edit_text(journey(), generate=generate, **ASK))["summary_text"].endswith("Then he finds the glen.")
+    generate, kinds = editor(bad)
+    out, left = await clean_text(journey(), generate=generate, **ASK)
+    assert left == [] and kinds == ["edit", "edit", "fix"] and out["summary_text"] == JOURNEY["summary_text"]
+
+
+async def test_a_failed_fix_call_keeps_the_edit():
+    async def generate(prompt):
+        if is_fix(prompt):
+            raise RuntimeError("503")
+        return edit_answer(prompt, {"He finds the glen.": "Then he finds the glen."})
+
+    out, left = await clean_text(journey(), generate=generate, **ASK)
+    assert out["summary_text"].endswith("Then he finds the glen.") and len(left) == 2
+    with pytest.raises(RuntimeError):
+        await clean_text(journey(), generate=editor(RuntimeError("503"))[0], **ASK)
+
+
+def test_the_composer_still_asks_for_a_tip():
+    """v21 as first written allowed no tip: 2 of 271 stops had one (paid run, 2026-12-26)."""
+    composer = load_prompts().trip_composer
+    assert "notes: Practical tip (opening hours, how to get there, what to look for)\n" in composer
+    assert "Null when you have none" not in composer
 
 
 async def test_a_good_sentence_is_kept_when_another_is_refused():
@@ -204,13 +304,13 @@ def test_the_near_me_rule_is_only_for_an_outing():
 
 
 @pytest.mark.parametrize("saved", [None, 3, [], [["x"]], [[["cities", 9, "overview"], "x"]], [[["cities", 0, "name"], "x"]],
-                                   [[["headline"], 4]], [[["headline"], "The iconic glen"]]])
+                                   [[["headline"], 4]], [[["headline"], None]], [[["headline"], "The iconic glen"]]])
 def test_saved_texts_that_do_not_fit_are_ignored(saved):
     assert replay(journey(), saved, "Harry Potter", "J. K. Rowling") is None
 
 
 async def test_the_saved_texts_give_the_same_journey():
-    out, _ = await fix(model(FIXED)[0])
+    out, _ = await clean_text(journey(), generate=model(FIXED)[0], **ASK)
     saved = json.loads(json.dumps(changed_texts(journey(), out)))
     assert len(saved) == 2 and replay(journey(), saved, "Harry Potter", "J. K. Rowling") == out
 

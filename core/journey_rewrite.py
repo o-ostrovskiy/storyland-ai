@@ -247,15 +247,19 @@ def _set_in(title: str) -> tuple[re.Pattern, re.Pattern]:
     return being, other
 
 
-def _story_set_in(text: str, title: str = "") -> Optional[re.Match]:
-    """Where ``text`` says "set in" for the place of a story, or None."""
+def _story_set_ins(text: str, title: str = "") -> Iterator[re.Match]:
+    """Every place where ``text`` says "set in" for the place of a story."""
     being, other = _set_in(title.strip())
     for hit in being.finditer(text):
         before = text[: hit.start()]
         part = _PART_OF_IT.search(before)
         if part is None or (part.group("of").lower() == "of" and _SHARE.search(before[: part.start()])):
-            return hit
-    return other.search(text)
+            yield hit
+    yield from other.finditer(text)
+
+
+def _story_set_in(text: str, title: str = "") -> Optional[re.Match]:
+    return next(_story_set_ins(text, title), None)
 
 
 def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list[str]:
@@ -459,7 +463,7 @@ def faults(itinerary: dict, travel_note: str = "", title: str = "") -> Iterator[
                             f"stock wording: {stock.group(0)!r} in {text[:80]!r}; say what is there or what happens there")
         for old in OLD_LANGUAGE.finditer(text):
             yield Fault(path, old.start(), f"old language left: {old.group(0)!r}")
-        if hit := _story_set_in(text, title):
+        for hit in _story_set_ins(text, title):
             yield Fault(path, hit.end() - 1,
                         f"old language left: {hit.group(0).strip()[:60]!r}; for where the story happens write "
                         "\"happens in\" or \"takes place in\"")
