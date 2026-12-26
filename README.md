@@ -375,6 +375,7 @@ storyland-ai/
 │   ├── journey_rewrite.py  # New text for a saved journey, same stops (services#378)
 │   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days)
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
+│   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── research_places.py # Validated discovery output → one entity per place (ADR #52)
 │   ├── shared_runs.py   # Requests for the same book share one discovery run (ADR #53)
 │   └── session_state.py # Typed session-state accessor

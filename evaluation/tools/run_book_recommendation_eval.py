@@ -56,6 +56,11 @@ from evaluation.tools.batch_judge import (  # noqa: E402
     quota_spent_message,
 )
 from evaluation.tools.eval_tracing import add_trace_args, configure_tracing  # noqa: E402
+from evaluation.tools.grounding_guard import (  # noqa: E402
+    aggregate_grounding_guard,
+    grounding_guard_report_lines,
+    summarize_grounding_guard,
+)
 from evaluation.tools.judge_prompts import (  # noqa: E402
     BOOK_RECOMMENDATION_JUDGE_VERSION,
     judge_prompt_versions,
@@ -551,6 +556,7 @@ def build_summary(case_results: List[Dict[str, Any]], run_name: str, meta: Dict[
         "passed": passed,
         "failed": len(evaluated) - passed,
         "metrics": aggregate(evaluated),
+        "grounding_guard": aggregate_grounding_guard(case_results),
         "case_results": case_results,
     }
 
@@ -565,7 +571,10 @@ def score_outputs(
         if output is None:
             results.append({"item_id": case["eval_id"], "status": "skipped", "reason": "no agent output"})
             continue
-        results.append(score_case(case, output, library, judge=judge))
+        scored = score_case(case, output, library, judge=judge)
+        if output.get("grounding_guard"):  # absent in a file saved before 2026-12-25
+            scored["grounding_guard"] = output["grounding_guard"]
+        results.append(scored)
     return results
 
 
@@ -623,6 +632,7 @@ async def run_case(executor, case: Dict[str, Any], user_id: str = "eval_user") -
     plus latency and the run's token usage."""
     from core.events import BookRecommendationsReady, WorkflowComplete, WorkflowError
     from core.executor import APP_NAME
+    from core.guard_counts import record_guard_counts
 
     chip_id = str(uuid.uuid4())
     session = await executor.session_service.create_session(
@@ -631,17 +641,23 @@ async def run_case(executor, case: Dict[str, Any], user_id: str = "eval_user") -
     ready = error = None
     token_usage = None
     started = time.monotonic()
-    async for ev in executor.recommend_books(
-        job_id=session.id, action_id=chip_id, action_label="Find books like this", action_prompt="",
-        user_id=user_id,
-    ):
-        if isinstance(ev, BookRecommendationsReady):
-            ready = ev
-        elif isinstance(ev, WorkflowError):
-            error = ev
-        elif isinstance(ev, WorkflowComplete):
-            token_usage = ev.token_usage
-    output: Dict[str, Any] = {"latency_s": round(time.monotonic() - started, 2), "token_usage": token_usage}
+    with record_guard_counts() as guard_counts:
+        async for ev in executor.recommend_books(
+            job_id=session.id, action_id=chip_id, action_label="Find books like this", action_prompt="",
+            user_id=user_id,
+        ):
+            if isinstance(ev, BookRecommendationsReady):
+                ready = ev
+            elif isinstance(ev, WorkflowError):
+                error = ev
+            elif isinstance(ev, WorkflowComplete):
+                token_usage = ev.token_usage
+    output: Dict[str, Any] = {
+        "latency_s": round(time.monotonic() - started, 2),
+        "token_usage": token_usage,
+        # Titles the grounding filter dropped before the reader saw them (ai-private#30).
+        "grounding_guard": summarize_grounding_guard(guard_counts, recommends_books=True),
+    }
     if ready is not None:
         output["recommendations"] = ready.recommendations
     else:
@@ -864,6 +880,8 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
             print(f"Langfuse logging failed ({type(exc).__name__}: {exc}); local results kept at {results_path}")
 
     print(table)
+    for line in grounding_guard_report_lines(summary["grounding_guard"]):
+        print(line)
     print(f"\nResult: {summary['passed']}/{summary['evaluated']} PASS | Metrics: {json.dumps(summary['metrics'])}")
     if "generation_cost_usd" in meta:
         print(f"generation_cost_usd: {meta['generation_cost_usd']}")

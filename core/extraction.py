@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from common.control_chars import strip_control_chars
 from common.logging import get_logger
+from core.guard_counts import STOPS_DOWNGRADED, TITLES_DROPPED, note
 from core.reading_highlights import (
     apply_reading_highlights,
     names_from_state,
@@ -240,6 +241,7 @@ def downgrade_ungrounded_match_types(
             if "book_hook" in stop:
                 stop["book_hook"] = None
             downgraded += 1
+            note(STOPS_DOWNGRADED, stop.get("name"))
 
     if downgraded:
         logger.info(
@@ -1431,6 +1433,9 @@ def filter_grounded_recommendations(
     result = dict(rec_data)
     result["recommendations"] = grounded
     result["limited_matches"] = True
+    for rec in recs:
+        if rec not in grounded:
+            note(TITLES_DROPPED, rec.get("title"))
     logger.info(
         "book_recommendations_grounding_filtered",
         kept=len(grounded),

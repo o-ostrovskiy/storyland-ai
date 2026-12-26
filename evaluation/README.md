@@ -85,6 +85,23 @@ as `total - len(unsearched)`, and `unsearched_agents()` deliberately omits an
 agent it never observed — so an empty ledger, the one state that means the
 measurement itself broke, reported a clean 4/4. `cases_fully_grounded` reads
 `grounded == total` for the same reason.
+
+### What the grounding guard caught (ai-private#30)
+
+A composed stop that claims `literal` or `historical` becomes `vibe` when the research does not name it. The rule
+matches words, not phrases, and a name of three or more words may miss one, so an invented long name can pass on
+words scattered over the text. Every itinerary case therefore carries a `grounding_guard` block, and the dataset a
+roll-up. **Deterministic, never judged, no pass rule.**
+
+- `stops_downgraded` and `downgraded_stops`: how many stops the guard weakened, and their names.
+- `titles_dropped` and `dropped_titles`: the same for the filter on recommended books. An itinerary run asks for no
+  books, so the count is `null` there; the book-recommendation runner writes the real one.
+- `adversarial`: each case of `books_v1` and `storyland_eval` has `adversarial_stops`, two long names that we made up.
+  The runner checks them with the production rule against the research **that run** made. It sends them to no model,
+  so they cost nothing. `missed` lists the names that the guard let through: file each one as its own card.
+  `measured: false` means that the run had no usable research, so the check says nothing.
+
+Register the datasets again after a change to these names (`make eval-setup`; the manual workflow does it on every run).
 - `books_v1` — 10 cases with expected outputs and book-specific scoring criteria
 - `place_to_book_v1` — 19 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
 - `local_atmosphere_v1` — 8 cases for the **local-atmosphere** ("book near me") flow: mixed preference shapes (4 with / 4 without `user:preferences`), LLM judge + deterministic envelope/radius gate.
