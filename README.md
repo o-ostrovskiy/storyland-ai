@@ -336,6 +336,7 @@ storyland-ai/
 │   ├── place_to_story_agent.py       # Researcher + formatter for the films and series of a place
 │   ├── wikidata_nodes.py             # Wikidata lookup + evidence graph nodes for place→book (no model call)
 │   ├── region_analyzer_agent.py     # Geographic region grouping
+│   ├── no_tools.py                  # Tells an agent without tools so, and forbids function calls
 │   ├── search_retry.py              # Asks a discovery researcher again, once, when it did not search
 │   ├── saved_research.py            # Replays a researcher's saved answer instead of searching again (ADR #52)
 │   ├── orchestrator.py              # Two-phase + local-atmosphere + expansion + book-rec + place→book workflows
@@ -380,7 +381,7 @@ storyland-ai/
 │   ├── wikipedia.py     # The Wikipedia article of a film or series, the outside source for its place labels
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, side-flow, place→book stores)
 │   ├── journey_rewrite.py  # New text for a saved journey, same stops (services#378)
-│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, docs/decisions; "the author wrote it here")
+│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, places that were only filmed, docs/decisions; "the author wrote it here")
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
