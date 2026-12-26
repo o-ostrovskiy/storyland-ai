@@ -153,7 +153,11 @@ from pathlib import Path
 # agents and that message changed. The saved outings refill, which this change
 # needs; the discovery and compose caches refill once, and the place2book key
 # moves to place2book:v3:v19:…, a flush that this change does not need.
-CURRENT_PROMPT_VERSION = "v19"
+# v20 (2026-12-26, the P2 run): v19 + nine cards at once, so that one paid eval run
+# covers them. What changed per agent, and why, is in evaluation/PROMPT_CHANGELOG.md
+# (this note is history, not a second list). Each cache refills only when its own
+# flow's texts changed (core/cache_version.py, ai-private#187).
+CURRENT_PROMPT_VERSION = "v20"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}

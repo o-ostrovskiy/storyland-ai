@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 import tests.unit.test_research_store as world_module
 from agents.local_atmosphere_agent import create_local_atmosphere_agents
-from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
+from agents.prompts import load_prompts
 from api.models import UserLocation
 from common.place_text import MAX_PLACE_LENGTH, place_for_prompt
 from core.events import ItineraryReady, WorkflowError
@@ -155,7 +155,6 @@ def test_an_old_version_still_renders_its_location():
 
 
 def test_v19_is_v18_with_the_location_quoted_once():
-    assert CURRENT_PROMPT_VERSION == "v19"
     old, new = (json.loads(Path(f"agents/prompts/{v}.json").read_text(encoding="utf-8")) for v in ("v18", "v19"))
     changed = {p: sorted(k for k in old[p] if old[p][k] != new[p][k]) for p in ("agents", "blocks", "messages")}
     assert all(set(old[p]) == set(new[p]) for p in changed)
