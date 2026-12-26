@@ -15,7 +15,8 @@ from google.genai import types
 import core.place_stories as place_stories
 from agents.orchestrator import create_place_to_story_workflow
 from agents.place_to_story_agent import claim_lines, create_place_to_story_agents, number_claim_lines
-from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
+from agents.prompts import load_prompts
+from core.cache_version import flow_prompt_label
 from core.cache import TTLCache
 from core.place_stories import (
     PlaceStoryResolver,
@@ -536,7 +537,7 @@ def test_an_answer_saved_before_films_existed_is_still_read():
 
 
 def test_the_films_key_follows_the_prompt_version_and_the_country():
-    assert story_cache_key("Dublin, Ireland") == f"place2story:v2:{CURRENT_PROMPT_VERSION}:dublin|ie"
+    assert story_cache_key("Dublin, Ireland") == f"place2story:v2:{flow_prompt_label('place_to_story')}:dublin|ie"
     assert story_cache_key("Dublin") != cache_key("Dublin")
 
 

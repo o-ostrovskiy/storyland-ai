@@ -51,7 +51,6 @@ from google.genai import types
 
 from agents.orchestrator import PLACE_TO_BOOK_VARIANTS, create_place_to_book_workflow
 from agents.place_to_book_agent import PLACE_TO_BOOK_RESEARCHERS
-from agents.prompts import CURRENT_PROMPT_VERSION
 from core.prompts import build_place_to_book_prompt
 from agents.wikidata_nodes import WIKIDATA_LOOKUP_KEY, lookup_from, records_grounding_text
 from common.logging import get_logger
@@ -65,6 +64,7 @@ from plugins.langfuse_plugin import LangfusePlugin
 from services.session_service import create_session_service
 
 from .cache import TTLCache
+from .cache_version import flow_prompt_label
 from .disk_cache import DiskTTLCache
 from .extraction import grounding_token_set, is_title_grounded
 from .run_harness import RunCapture, collect_token_usage, pump_events
@@ -77,8 +77,8 @@ logger = get_logger("storyland.core.place_to_book")
 APP_NAME = "storyland"
 
 # Cache key version; bump when the candidate shape or grounding rules change.
-# The key also carries CURRENT_PROMPT_VERSION: a persistent store has no restart
-# to wash out answers an older prompt gave. v2 (2026-11-22): the formatter gained
+# The key also carries this flow's own prompt texts (flow_prompt_label, ai-private#187):
+# a persistent store has no restart to wash out answers an older prompt gave. v2 (2026-11-22): the formatter gained
 # READER_CLARITY_RULES (agents/prompts.py) without a prompt-version bump, so the
 # prefix moves instead and no answer written under the old wording is served.
 # v3 (ai-private#114): the key keeps the country ("saint petersburg|us"); a v2
@@ -87,8 +87,8 @@ _CACHE_KEY_PREFIX = "place2book:v3:"
 
 # Cache sizing: place→book lookups are cheap to keep and repeat often for the
 # seeded/landing destinations. A found answer is kept 30 days (Olga, 2026-12-10,
-# same as journeys) and mirrors the BE place→book hit TTL; a prompt-version bump
-# still empties it through the key.
+# same as journeys) and mirrors the BE place→book hit TTL; a change to this flow's
+# prompt texts still empties it through the key.
 PLACE_TO_BOOK_TTL_SECONDS = 30 * 24 * 60 * 60
 # A found answer with fewer books than this gets one more run, and the two are
 # merged (ai-private#142). Each run of a place with few well-known books finds a
@@ -160,7 +160,8 @@ def cache_key(
         variant_part = f"{variant}-{transport}:"
     if variant != "search" and is_qid(place_qid):
         variant_part += f"{place_qid}:"
-    return f"{_CACHE_KEY_PREFIX}{CURRENT_PROMPT_VERSION}:{variant_part}{normalize_place(place)}"
+    label = flow_prompt_label("place_to_book" if variant == "search" else "place_to_book_wikidata")
+    return f"{_CACHE_KEY_PREFIX}{label}:{variant_part}{normalize_place(place)}"
 
 
 # The grounding-match primitive (grounding_token_set / is_title_grounded) is

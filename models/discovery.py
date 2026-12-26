@@ -5,10 +5,22 @@ Contains models for cities, landmarks, and author sites discovered during
 the research phase of itinerary creation.
 """
 
-from pydantic import BaseModel, Field, computed_field
-from typing import List, Optional
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
+from typing import Any, List, Optional
+
+from common.logging import get_logger
 
 from .place_key import mint_checked_place_key
+
+logger = get_logger("storyland.models.discovery")
+
+
+def _is_blank(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+# The docstrings and field texts of the classes below are sent to the model as its
+# output schema. A comment is not, so notes for us belong in comments.
 
 
 class CityInfo(BaseModel):
@@ -54,6 +66,14 @@ class LandmarkInfo(BaseModel):
         )
     )
 
+    # ai-private#46: with neither, the place cannot be put on a map or in a day.
+    # A region alone is enough (a trailhead, a stop on a route).
+    @model_validator(mode="after")
+    def _needs_a_city_or_a_region(self) -> "LandmarkInfo":
+        if _is_blank(self.city) and _is_blank(self.region):
+            raise ValueError("a landmark needs a city or a region")
+        return self
+
 
 class LandmarkDiscovery(BaseModel):
     """Discovery results for landmarks"""
@@ -61,6 +81,22 @@ class LandmarkDiscovery(BaseModel):
     landmarks: List[LandmarkInfo] = Field(
         description="List of landmarks related to the book"
     )
+
+    # ai-private#46: ADK validates the whole answer at once, so one landmark with no
+    # location would fail the discovery. It is left out here and the rest goes on.
+    # Any other defect still fails, as before.
+    @field_validator("landmarks", mode="before")
+    @classmethod
+    def _leave_out_landmarks_with_no_location(cls, value: Any) -> Any:
+        if not isinstance(value, list):
+            return value
+        kept = [
+            item for item in value
+            if not (isinstance(item, dict) and _is_blank(item.get("city")) and _is_blank(item.get("region")))
+        ]
+        if len(kept) < len(value):
+            logger.warning("landmarks_without_location_dropped", count=len(value) - len(kept), total=len(value))
+        return kept
 
 
 class AuthorSiteInfo(BaseModel):

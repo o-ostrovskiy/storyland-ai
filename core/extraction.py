@@ -15,6 +15,9 @@ from pydantic import ValidationError
 
 from common.control_chars import strip_control_chars
 from common.logging import get_logger
+from core.address_locality import read_address
+from core.guardrails.written_here import weaken_unsupported_writing_claims
+from core.guard_counts import STOPS_DOWNGRADED, TITLES_DROPPED, note
 from core.reading_highlights import (
     apply_reading_highlights,
     names_from_state,
@@ -55,50 +58,6 @@ from models.itinerary import TripItinerary, ComposerEnvelope, ExpansionResult
 from models.place_key import resolve_country_name, slug
 
 logger = get_logger("storyland.core.extraction")
-
-# US state/territory names that can occupy the state-field position of a
-# "landmark, district, city, state, country" address (MYS-660 r8 / Codex
-# P1). Observed to collide with a same-trip CityPlan sharing the same
-# string -- "Washington" the STATE happening to equal "Washington" a
-# same-trip CityPlan (Washington, D.C.), so a Seattle-addressed stop (whose
-# true city, Seattle, is not on this trip at all) was actively RE-FILED
-# into Washington on state-name-only evidence, and could delete Washington
-# if it was that city's only stop. `_find_reconciliation_target`'s
-# all-segment scan (r3) was right to abandon fixed-position locality
-# guessing -- but checking every segment against the trip's CityPlans
-# without also asking "is this segment even a plausible LOCALITY" let an
-# administrative segment stand in for one.
-#
-# This list only restricts the DIFFERENT-city re-file signal (see its call
-# site) -- it never touches the own-city "still home" scan, which stays a
-# fail-safe, unrestricted, all-segment check per the module's existing
-# convention (a false negative there only skips a re-file that wasn't
-# needed; a false positive on the different-city path actively misfiles a
-# correct stop). US-only because every observed regression (Massachusetts,
-# New York, Washington) is a US state/territory in a "city, state, USA"
-# address; not a general gazetteer, and an unrecognised administrative name
-# elsewhere still falls through to "no signal" via city_indices_by_slug the
-# same as it always has -- this only makes an already-fail-open path fail
-# open for one more well-defined reason.
-_US_STATE_AND_TERRITORY_SLUGS: frozenset[str] = frozenset(
-    slug(name)
-    for name in (
-        "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado",
-        "Connecticut", "Delaware", "Florida", "Georgia", "Hawaii", "Idaho",
-        "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana",
-        "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota",
-        "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada",
-        "New Hampshire", "New Jersey", "New Mexico", "New York",
-        "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon",
-        "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota",
-        "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington",
-        "West Virginia", "Wisconsin", "Wyoming",
-        "District of Columbia", "Washington D.C.", "Washington DC",
-        "Puerto Rico", "Guam", "American Samoa", "U.S. Virgin Islands",
-        "Northern Mariana Islands",
-    )
-)
-
 
 def validate_trip_itinerary(value: object) -> Optional[dict]:
     """Validate an itinerary payload against TripItinerary schema.
@@ -240,6 +199,7 @@ def downgrade_ungrounded_match_types(
             if "book_hook" in stop:
                 stop["book_hook"] = None
             downgraded += 1
+            note(STOPS_DOWNGRADED, stop.get("name"))
 
     if downgraded:
         logger.info(
@@ -250,193 +210,46 @@ def downgrade_ungrounded_match_types(
     return itinerary_dict
 
 
-# MYS-660: a stop's own `address` is composer-written free text with no
-# guaranteed shape -- "<place>, <neighbourhood>, <city>, <country>" and
-# "<place>, <neighbourhood>, <city>, <state>, <country>" are BOTH observed,
-# so the city is not reliably at a fixed comma position (r1 guessed
-# "second-to-last when the last segment is a country", which read
-# "...Salem, Massachusetts, USA" as locality "Massachusetts" -- a state, not
-# a city -- and dropped a legitimate Salem stop; MYS-660 r3 / Codex P1).
-#
-# Rather than guess a position, every comma segment of the address is
-# checked against the CityPlans actually on THIS itinerary: an address never
-# invents a new city to file a stop under, so the only signal worth acting
-# on is "one of my segments names a CityPlan already on this trip". No
-# segment matching any known CityPlan is not evidence of a mismatch -- it's
-# simply not a signal (fail open, same convention this file's other
-# guardrails use).
-def _address_city_candidates(address: object) -> Optional[list]:
-    """Comma-separated, stripped segments of a free-text stop address.
-
-    Returns None (never a guess) for a missing/empty address or one with a
-    single fragment -- there's no separable locality to check at all.
-    """
-    if not isinstance(address, str):
-        return None
-    parts = [p.strip() for p in address.split(",") if p.strip()]
-    if len(parts) < 2:
-        return None
-    return parts
-
-
 def _find_reconciliation_target(
     address: object,
     cities: list,
     city_indices_by_slug: dict,
     own_index: int,
 ) -> Optional[int]:
-    """Does this stop's address positively name a DIFFERENT CityPlan already
-    on this itinerary? Returns that CityPlan's index, or None when no single
-    unambiguous different-city signal exists in the address (fail open --
-    never guess, and never drop on an unresolved tail).
+    """Does this stop's address positively name a DIFFERENT city already on this
+    itinerary? Its index, or None when there is no single clear answer.
 
-    A segment recognised as a US state/territory name (see
-    `_US_STATE_AND_TERRITORY_SLUGS`) is excluded from THIS re-file signal
-    only -- MYS-660 r8 / Codex P1, a state name colliding with a same-trip
-    city's name (Washington the state vs. Washington, D.C. the CityPlan)
-    was misread as locality evidence and actively misfiled a stop whose
-    true city wasn't even on the trip. Own-city attestation below stays
-    unrestricted; only a RE-FILE needed the extra check.
+    The city is read by its position in the address (``core/address_locality.py``,
+    ai-private#16). The rules around that reading, each from a real regression:
 
-    Scans every comma segment (see `_address_city_candidates`) rather than a
-    fixed position. A segment only counts when it slug-matches a CityPlan
-    name already on this trip -- an off-trip city name (e.g. a real place
-    the address mentions that simply isn't part of this itinerary) yields no
-    match here, same as a segment that doesn't parse as a place at all; both
-    are "no signal", not "signal of a mismatch".
-
-    Country-qualified for EVERY segment, not just ones with a same-named
-    collision (MYS-660 r5 / Codex P2, same lesson as MYS-548 -- identity
-    matching must not be blind to a same-named disambiguator): a real
-    regression had a stop addressed "..., Paris, Texas, USA" get re-filed to
-    a same-trip "Paris, France" CityPlan, because the OLD code only
-    country-checked a segment when more than one CityPlan on the trip shared
-    its slug -- a lone same-named CityPlan skipped the check entirely and
-    matched on name alone, ignoring that the address's own country
-    disagreed. There is only ONE matching path now: every segment's
-    slug-matched candidates (whether there's one or several) are narrowed by
-    the address's trailing country segment when one resolves; a candidate
-    whose own `country` resolves and actively disagrees with the address's
-    country is excluded, an unresolvable country on either side is
-    tolerated (kept in, matching this module's "no signal is not evidence
-    of a mismatch" convention). If narrowing empties the candidate set,
-    the segment yields no match at all -- not a mismatch signal, since a
-    same-named different-country city existing elsewhere doesn't mean this
-    address referred to it.
-
-    Own-city evidence always wins, across the WHOLE address, not just its
-    own segment (MYS-660 r4 / Codex P1): a real regression had a stop filed
-    under Buffalo with address "..., Buffalo, New York, USA" -- one segment
-    ("Buffalo") positively confirms the stop is already home, but a LATER
-    segment ("New York") also happens to name a different same-trip
-    CityPlan. Scanning segment-by-and-adding-to-`matched_indices`
-    unconditionally let that later segment outvote the earlier "already
-    home" evidence and re-filed a correct stop into the wrong city. The
-    fix: any segment that attests the stop is still home (`own_attested`)
-    is recorded across the full scan, and wins over any different-city
-    match found elsewhere in the SAME address, regardless of which segment
-    came first.
-
-    A single unified pass keeps both invariants: no segment's match is ever
-    accepted (own-city OR different-city) without surviving the same
-    country-qualification test, and own-city evidence anywhere still beats
-    every different-city match in the same address.
+    * Own-city evidence anywhere in the address wins (MYS-660 r4). It is the one
+      check that reads every segment: a false hit here only skips a move, and a
+      false hit on the other side would move a correct stop.
+    * A city whose country contradicts the address is not a match (r5): "Paris,
+      Texas, USA" never goes to Paris, France. An unknown country contradicts
+      nothing.
+    * An address that names no city on the trip is no signal, not a mismatch (r3).
+    * Two cities on the trip that both fit are ambiguous, so nothing moves.
     """
-    parts = _address_city_candidates(address)
-    if parts is None:
+    place = read_address(address)
+    if place is None:
         return None
 
-    address_country_code = resolve_country_name(parts[-1])
-    # A trailing segment that resolved as a country is normally the country
-    # field, not a locality candidate -- the city can be at any other
-    # position. r7 (Codex P2, lowest severity, fail-open under-reach not a
-    # regression): a resolved trailing segment can ALSO be the city itself
-    # for a city-state address ("Marina Bay, Singapore", "Central, Hong
-    # Kong"), where the last comma segment names both the city and the
-    # country. Dropping it unconditionally lost the only segment that could
-    # ever have named that CityPlan, so a same-trip misfile there went
-    # unreconciled. Keep it as a candidate too when it ALSO slug-matches a
-    # CityPlan already on this itinerary -- it still resolves the country
-    # either way (`address_country_code` above), this only changes whether
-    # it's ALSO tried as a locality.
-    candidate_segments = (
-        parts
-        if address_country_code is None or slug(parts[-1]) in city_indices_by_slug
-        else parts[:-1]
-    )
+    def fitting(name_slug: str) -> list:
+        return [
+            i for i in city_indices_by_slug.get(name_slug, ())
+            if place.allows(cities[i].get("country") if isinstance(cities[i], dict) else None)
+        ]
 
-    matched_indices: set = set()
-    own_attested = False
-    for segment in candidate_segments:
-        segment_slug = slug(segment)
-        if not segment_slug:
-            continue
-        all_indices = city_indices_by_slug.get(segment_slug, ())
-        if not all_indices:
-            continue
-
-        # Country-qualify every candidate this segment's slug names -- one
-        # match or several, same rule either way (MYS-660 r5). An
-        # unresolvable country (either side) is tolerated, not treated as a
-        # mismatch, matching `locality_matches_cities`'s convention.
-        if address_country_code is not None:
-            qualified = [
-                idx
-                for idx in all_indices
-                if (
-                    resolved := resolve_country_name(
-                        cities[idx].get("country") if isinstance(cities[idx], dict) else None
-                    )
-                )
-                is None
-                or resolved == address_country_code
-            ]
-        else:
-            qualified = list(all_indices)
-
-        if not qualified:
-            # Every same-named candidate's own country actively disagrees
-            # with the address's country -- this segment names a place
-            # that isn't any CityPlan on this trip. No signal either way.
-            continue
-
-        if own_index in qualified:
-            # The stop's own city hasn't been ruled out as this address's
-            # match -- could still plausibly be home, so this segment is
-            # positive "still home" evidence, regardless of who else also
-            # qualifies.
-            own_attested = True
-            continue
-
-        if segment_slug in _US_STATE_AND_TERRITORY_SLUGS:
-            # MYS-660 r8 (Codex P1): this segment is administrative, not a
-            # locality -- it says which STATE the address is in, nothing
-            # about which CITY. It can still attest "still home" above (an
-            # own-city match there is unrestricted and fail-safe), but it
-            # must never be the sole evidence that RE-FILES a stop into a
-            # different same-trip city just because a state name happens
-            # to collide with that city's name (Washington the state vs.
-            # Washington, D.C. the CityPlan).
-            continue
-
-        distinct_others = set(qualified) - {own_index}
-        if len(distinct_others) == 1:
-            matched_indices.add(next(iter(distinct_others)))
-        # else: zero (unreachable -- qualified is non-empty and own_index
-        # isn't in it) or multiple qualified candidates besides the
-        # (already ruled-out) own city -- still ambiguous, this segment
-        # yields no match.
-
-    if own_attested:
-        # Own-city evidence anywhere in the address beats a different-city
-        # match found in another segment of the SAME address (MYS-660 r4) --
-        # never re-file a stop the address also positively confirms is
-        # still home.
+    if any(own_index in fitting(slug(segment)) for segment in place.segments):
         return None
-    if len(matched_indices) == 1:
-        return next(iter(matched_indices))
-    # Zero, or more than one, distinct different-city match across every
-    # segment -- no single unambiguous signal. Fail open.
+    for names in place.localities:
+        if not any(name in city_indices_by_slug for name in names):
+            continue
+        matches = {i for name in names for i in fitting(name)}
+        # The first candidate that names a city on the trip decides, also when it
+        # decides "not that one": the segment further back is weaker evidence.
+        return next(iter(matches)) if len(matches) == 1 and own_index not in matches else None
     return None
 
 
@@ -647,33 +460,21 @@ def job_known_cities(region_analysis: object, city_discovery: object) -> list:
 
 
 def _named_off_trip_city(address: object, off_trip: dict, home: dict) -> Optional[str]:
-    """The name of a known off-trip city this address names as a whole comma
-    segment, or None (no signal). Same reading as
-    ``_find_reconciliation_target``: own-city evidence anywhere in the address
-    wins, a trailing country segment is the country (not a locality) unless it
-    is itself a known city, US state names never count, and a candidate whose
-    country actively disagrees with the address's country is not a match (an
-    unresolvable country on either side is tolerated)."""
-    parts = _address_city_candidates(address)
-    if parts is None:
+    """The name of a known off-trip city this address names, or None (no signal).
+
+    Read as ``_find_reconciliation_target`` reads it: the city by its position,
+    own-city evidence anywhere wins, and a country that contradicts the address
+    rules a city out."""
+    place = read_address(address)
+    if place is None:
         return None
-    address_country = resolve_country_name(parts[-1])
     home_slug = slug(home.get("name")) if isinstance(home.get("name"), str) else ""
-    home_country = resolve_country_name(home.get("country"))
-    for segment in parts:
-        if home_slug and slug(segment) == home_slug and (
-            address_country is None or home_country is None or home_country == address_country
-        ):
-            return None
-    segments = parts if address_country is None or slug(parts[-1]) in off_trip else parts[:-1]
-    for segment in segments:
-        segment_slug = slug(segment)
-        if not segment_slug or segment_slug in _US_STATE_AND_TERRITORY_SLUGS:
-            continue
-        for city in off_trip.get(segment_slug, ()):
-            city_country = resolve_country_name(city.get("country"))
-            if address_country is None or city_country is None or city_country == address_country:
-                return city["name"]
+    if home_slug and place.allows(home.get("country")) and home_slug in map(slug, place.segments):
+        return None
+    for names in place.localities:
+        known = [city for name in names for city in off_trip.get(name, ())]
+        if known:
+            return next((c["name"] for c in known if place.allows(c.get("country"))), None)
     return None
 
 
@@ -724,6 +525,22 @@ def drop_off_trip_expansion_places(
             named_city=named,
             path="expansion",
         )
+    return kept, dropped
+
+
+def drop_places_in_other_countries(cities: list, places: list) -> Tuple[list, list]:
+    """ai-private#176: the places whose address ends in a country that no city of the
+    journey is in. ``(kept, dropped)`` in order; an address that names no country, or a
+    journey with a city whose country is unknown, is no evidence, so the place stays.
+    """
+    countries = [c.get("country") for c in cities or [] if isinstance(c, dict)]
+    kept, dropped = [], []
+    for place in places or []:
+        where = read_address(place.get("address")) if isinstance(place, dict) else None
+        away = where is not None and where.countries and not any(where.allows(c) for c in countries)
+        (dropped if away else kept).append(place)
+    if dropped:
+        logger.warning("expansion_places_in_other_country_dropped", count=len(dropped))
     return kept, dropped
 
 
@@ -818,6 +635,27 @@ def _matches_city_as_standalone_word(
         return True
     return False
 
+
+
+def _names_city_explicitly(city_name: str, action_prompt: str, other_city_names: set) -> bool:
+    """Does the prompt name this city, or only use a word that looks like it?
+
+    "Find nice restaurants near the stops" does not name Nice, and "bathhouse" does
+    not name Bath (ai-private#16). A mention is a whole word that starts with a
+    capital. In a prompt written with no capitals at all the case says nothing, so
+    there any whole word counts: a chip for a city that is gone adds places to the
+    wrong city, which is worse than a lost chip.
+    """
+    if action_prompt == action_prompt.lower():
+        return _matches_city_as_standalone_word(city_name, action_prompt, other_city_names)
+    capitalized = "".join(
+        word if word[:1].isupper() else re.sub(r"\w", "_", word)
+        for word in re.split(r"(\W+)", action_prompt)
+    )
+    first, *rest = re.split(r"(\W+)", city_name)
+    return _matches_city_as_standalone_word(city_name, capitalized if not rest else action_prompt, other_city_names)
+
+
 def _drop_suggestions_naming_removed_cities(
     suggestions: list, removed_identities: set, surviving_identities: set
 ) -> list:
@@ -877,11 +715,12 @@ def _drop_suggestions_naming_removed_cities(
     orphaned-fallback defect this whole filter exists to prevent, just
     reached via a different door. Condition (b) now calls the SAME
     predicate `expand()` calls, so "this filter says it resolves" and
-    "`expand()` actually resolves it" can no longer disagree. Condition
-    (a) is deliberately left as plain substring -- it only decides whether
-    to evaluate (b) at all, not whether a chip survives, and over-firing
-    there (Nice/nice-restaurants) just means an unnecessary (b) check, not
-    a wrong drop.
+    "`expand()` actually resolves it" can no longer disagree.
+
+    ai-private#16: condition (a) is an explicit mention of the city now
+    (`_names_city_explicitly`), not a substring. It did decide whether a chip
+    survives: "Find nice restaurants near the existing stops" names no city at
+    all, so (b) never saved it, and it was dropped once Nice was removed.
     """
     if not removed_identities or not isinstance(suggestions, list):
         return suggestions
@@ -900,7 +739,10 @@ def _drop_suggestions_naming_removed_cities(
             continue
         prompt = chip.get("action_prompt")
         prompt_lower = prompt.lower() if isinstance(prompt, str) else ""
-        matched_removed = {name for name in removed_names if name in prompt_lower} if prompt_lower else set()
+        matched_removed = {
+            name for name in removed_names
+            if _names_city_explicitly(name, prompt, surviving_names | removed_names)
+        } if prompt_lower else set()
         if not matched_removed:
             # Either city-agnostic (empty prompt, intentionally resolves via
             # expand()'s own cities[0] fallback) or doesn't name anything
@@ -919,7 +761,7 @@ def _drop_suggestions_naming_removed_cities(
             )
         } if isinstance(prompt, str) else set()
         if matched_surviving:
-            # Names a removed city by substring, but the prompt ALSO still
+            # Names a removed city, but the prompt ALSO still
             # resolves (standalone-word) to a surviving city's name --
             # expand() will resolve it to that survivor, same as it
             # always has. Not the orphaned-fallback-to-cities[0] defect
@@ -1015,6 +857,27 @@ def clear_screen_claims_unless_screen_work(
     return stops_holder
 
 
+def _without_unsupported_writing_claims(itinerary_dict: Optional[dict], state_accessor) -> Optional[dict]:
+    """``weaken_unsupported_writing_claims`` on this job's research. A fault in the
+    check keeps the journey as it is."""
+    unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
+    payloads = [
+        getattr(state_accessor, key, None)
+        for key in ("book_context", "landmark_discovery", "author_sites", "city_discovery")
+        if key not in unverified
+    ]
+    try:
+        return weaken_unsupported_writing_claims(
+            itinerary_dict,
+            payloads,
+            getattr(state_accessor, "author", "") or "",
+            getattr(state_accessor, "book_title", "") or "",
+        )
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.error("writing_claim_check_failed", error=str(exc), error_type=type(exc).__name__)
+        return itinerary_dict
+
+
 def extract_itinerary_from_response(
     final_response, state_accessor, *, flow: str = "compose"
 ) -> Optional[Tuple[dict, list]]:
@@ -1064,6 +927,8 @@ def extract_itinerary_from_response(
                 landmark_discovery,
                 preferences=getattr(state_accessor, "user_preferences", None),
                 author=getattr(state_accessor, "author", "") or "",
+                regions=getattr(state_accessor, "regions", None),
+                selected_regions=getattr(state_accessor, "selected_regions", None),
             )
         # QA 2026-12-09: a visitor centre or author site is never "in the
         # book" (Rebecca: the Daphne du Maurier Literary Centre was literal).
@@ -1106,6 +971,9 @@ def extract_itinerary_from_response(
             itinerary_dict, grounding_text, evidence_disqualified
         )
         demote_set_here_that_lost_grounding(strong_set_here)
+        # ai-private#170: "wrote the novel here" needs research that says so.
+        if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
+            itinerary_dict = _without_unsupported_writing_claims(itinerary_dict, state_accessor)
         # Taken before the screen drops below, which can empty a city too
         # (Codex P2 on #336): its chips must go with it.
         identities_before = _city_names(itinerary_dict)
@@ -1245,14 +1113,48 @@ def extract_itinerary_from_response(
     return None
 
 
-def extract_expansion_from_state(state_accessor) -> Optional[dict]:
-    """Extract and validate the last expansion result from session state."""
+def _downgrade_ungrounded_expansion(
+    expansion: Optional[dict], state_accessor, researcher_text: str, searched: Optional[bool]
+) -> Optional[dict]:
+    """The compose path's grounding check, for the places an expansion adds (ai-private#17).
+
+    Two texts can support a place's name: this job's discovery research, as on the
+    compose path, and the expansion researcher's own findings when it searched.
+    What it wrote without a search is model memory and supports nothing. With no
+    search and no discovery research there is nothing to stand on, so every strong
+    claim is weakened. It only ever weakens a claim.
+    """
+    if not expansion:
+        return expansion
+    support = state_accessor.grounding_research_text
+    if searched is not False:
+        support = f"{support}\n{researcher_text or ''}"
+    places = {"cities": [{"stops": [p for p in expansion.get("places") or [] if isinstance(p, dict)]}]}
+    strong_set_here = strong_set_here_stops(places, state_accessor.work_kind)
+    downgrade_ungrounded_match_types(
+        places, support, evidence_disqualified=searched is False and not support.strip()
+    )
+    demote_set_here_that_lost_grounding(strong_set_here)
+    return expansion
+
+
+def extract_expansion_from_state(
+    state_accessor, researcher_text: str = "", searched: Optional[bool] = None
+) -> Optional[dict]:
+    """Extract, validate and guard the last expansion result from session state.
+
+    ``researcher_text`` is what the expansion's own researcher wrote, and
+    ``searched`` whether it left a search receipt (None: not known).
+    """
     expansion = downgrade_unsupported_set_here_claims(
         sanitize_expansion_explanations(
             validate_expansion_result(state_accessor.last_expansion)
         ),
         state_accessor.work_kind,
         stops_path="expansion",
+    )
+    expansion = _downgrade_ungrounded_expansion(
+        expansion, state_accessor, researcher_text, searched
     )
     expansion = drop_filmed_here_without_filming_scene(
         expansion, state_accessor.work_kind, stops_path="expansion"
@@ -1431,6 +1333,9 @@ def filter_grounded_recommendations(
     result = dict(rec_data)
     result["recommendations"] = grounded
     result["limited_matches"] = True
+    for rec in recs:
+        if rec not in grounded:
+            note(TITLES_DROPPED, rec.get("title"))
     logger.info(
         "book_recommendations_grounding_filtered",
         kept=len(grounded),

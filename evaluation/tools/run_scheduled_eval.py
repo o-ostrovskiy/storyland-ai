@@ -21,6 +21,7 @@ from common.logging import get_logger, configure_logging
 from common.config import load_config
 from common.control_chars import count_control_chars
 from core.extraction import downgrade_ungrounded_match_types, validate_composer_envelope
+from core.guard_counts import record_guard_counts
 from core.reading_highlights import apply_reading_highlights, known_names
 from core.prompts import build_composition_prompt
 from core.retry import build_retry_options
@@ -61,6 +62,12 @@ from evaluation.tools.judge_prompts import judge_prompt_versions
 JUDGES_USED = ("itinerary_quality", "criteria_coverage")
 from evaluation.tools.experiment_run import link_experiment_item
 from evaluation.tools.research_source import LIVE, research_model_meta
+from evaluation.tools.grounding_guard import (
+    aggregate_grounding_guard,
+    grounding_guard_report_lines,
+    probe_adversarial_stops,
+    summarize_grounding_guard,
+)
 from evaluation.tools.invented_reason import aggregate_invented_reasons, summarize_invented_reasons
 
 try:
@@ -973,6 +980,7 @@ async def run_evaluation_on_dataset(
         # case reached discovery, so an all-zero block never reads as "nothing
         # was grounded". No pass rule yet — see summarize_search_grounding.
         "search_grounding": aggregate_search_grounding(case_results),
+        "grounding_guard": aggregate_grounding_guard(case_results),
         # Deterministic reading-highlight roll-up (prompt v7): are the
         # composer's bold picks found verbatim, within the cap, and present?
         "reading_highlights": aggregate_reading_highlights(case_results),
@@ -1288,8 +1296,17 @@ Find cities, landmarks, and author-related sites, then group them into practical
             # Score what production would have SHIPPED, not what the composer
             # said (MYS-817). This is the one place the eval can diverge from
             # the deployed pipeline without anything going red.
-            itinerary_data = apply_production_grounding_downgrade(
-                itinerary_data, grounding_state
+            with record_guard_counts() as guard_counts:
+                itinerary_data = apply_production_grounding_downgrade(
+                    itinerary_data, grounding_state
+                )
+            grounding_guard = summarize_grounding_guard(
+                guard_counts,
+                probe_adversarial_stops(
+                    item_metadata.get("adversarial_stops"),
+                    grounding_state.grounding_research_text,
+                    grounding_state.all_discovery_unverified,
+                ),
             )
             # ...and the same code-picked reading highlights production adds
             # in core.extraction._finalize (prompt v7).
@@ -1458,6 +1475,9 @@ Find cities, landmarks, and author-related sites, then group them into practical
             "token_usage": token_stats,
             # Deterministic, not judged — see summarize_search_grounding.
             "search_grounding": search_grounding,
+            # Deterministic (ai-private#30): what the grounding guard weakened,
+            # and whether it catches this case's invented stops.
+            "grounding_guard": grounding_guard,
             "reading_highlights": summarize_reading_highlights(itinerary_data),
             # Deterministic (ai-private#75): sentences that give a judgement of
             # the writing as the cause of a real-world event (the Porto medal).
@@ -2063,6 +2083,9 @@ def main(argv: Optional[List[str]] = None):
             )
 
         for line in invented_reason_report_lines(result.get("invented_reasons")):
+            print(line)
+
+        for line in grounding_guard_report_lines(result.get("grounding_guard")):
             print(line)
 
         # Deterministic (not judged): did the researchers actually search?
