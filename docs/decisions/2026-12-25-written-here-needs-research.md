@@ -40,3 +40,10 @@ its own decision for Olga.
 
 A false claim passes when the research itself makes it and gives no dates. The log line `writing_claims_weakened` names
 the stops that lost a claim.
+
+**Addendum, 2026-12-26 (prompt v20): the researchers record the years.** `author_years` and `written_here` belong to a
+place, `book_published` to the book. The check reads them next to the sentences, under both settings: years that start
+after the book came out take the claim out even when the research repeats it, and years that cover it support the claim.
+The year of a museum or of the author's birth in that field is ignored. The publication year is asked of
+`author_researcher` and not of the book-context step, because that step also serves the near-me flow, whose saved
+answers would refill for nothing. The default stays `research` until a live run shows how often the years are filled.

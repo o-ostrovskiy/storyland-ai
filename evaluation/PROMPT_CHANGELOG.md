@@ -15,6 +15,9 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 | `landmark_researcher`, `landmark_formatter` | ai-private#85 | New label FILMED_ONLY (`filmed_only`), with the scene that was shot. No extra searches for filming spots. |
 | `region_analyzer` | ai-private#85 | `highlights` never describe a filming-only place as part of the story. |
 | `trip_composer` | ai-private#85 | New Step 2c: a filming-only stop is typed `filming_location`, names its filmed scene, and is never `literal` or `historical`. `filmed_only` places rank after `scenic_stop` and before `mood_only`. |
+| `author_researcher`, `author_formatter` | ai-private#170 | The years the author had each place (`author_years`), what was written there by title (`written_here`), and the year the book came out (`book_published`). |
+| `landmark_researcher`, `landmark_formatter` | ai-private#170 | `author_years` for a landmark where the author lived or worked. |
+| `trip_composer` | ai-private#170 | "Wrote this book here" only when the research says so and the years fit. |
 
 ---
 

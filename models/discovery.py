@@ -72,6 +72,12 @@ class LandmarkInfo(BaseModel):
         )
     )
 
+    # ai-private#170: what the "author wrote it here" check compares (core/guardrails/written_here.py).
+    author_years: Optional[str] = Field(
+        default=None,
+        description="Years the author lived, stayed or worked here, as the research states them ('1864 to 1870'). Null if not stated.",
+    )
+
     # ai-private#46: with neither, the place cannot be put on a map or in a day.
     # A region alone is enough (a trailhead, a stop on a route).
     @model_validator(mode="after")
@@ -111,6 +117,13 @@ class AuthorSiteInfo(BaseModel):
     name: str = Field(description="Site name")
     type: str = Field(description="Type of site (museum, birthplace, etc.)")
     city: str = Field(description="City where site is located")
+    author_years: Optional[str] = Field(
+        default=None,
+        description="Years the author lived, stayed or worked here, as the research states them ('1864 to 1870'). Null if not stated.",
+    )
+    written_here: Optional[str] = Field(
+        default=None, description="What the author wrote at this site, one sentence with titles. Null if the research does not say."
+    )
 
 
 class AuthorSites(BaseModel):
@@ -119,6 +132,15 @@ class AuthorSites(BaseModel):
     author_sites: List[AuthorSiteInfo] = Field(
         description="List of author-related sites"
     )
+    book_published: Optional[str] = Field(
+        default=None, description="Year the book first came out, as the research states it. Null if not stated, or for a film or series."
+    )
+
+    # A model may answer 1859 as a number, and one such field must not fail the discovery.
+    @field_validator("book_published", mode="before")
+    @classmethod
+    def _year_as_text(cls, value: Any) -> Any:
+        return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
 
 
 class RegionCity(BaseModel):
