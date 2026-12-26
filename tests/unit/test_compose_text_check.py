@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from agents.prompts import load_prompts
 from core.executor import WorkflowExecutor
+from core.journey_rewrite import text_problem
 from core.types import ExecutorConfig
 
 BAD = {
@@ -89,3 +91,87 @@ async def test_the_composer_rewrite_asks_for_no_travel_note_and_ignores_one():
                                                      "Harry Potter", "J.K. Rowling", "book", "job-1234")
     assert out["summary_text"].startswith("Harry rides") and len(calls) == 1
     assert '"travel_note"' not in calls[0] and "travel_note, headline" not in calls[0]
+
+
+# --- ai-private#183: no text says that a story is "set in" a place ---------------------------
+
+SET_IN = [
+    "Prague serves as the location for the scenes set in Zurich.",  # prod, 2026-12-24
+    "The novel is set in the Dublin suburbs.", "The story, set in Paris, begins with a letter.",
+    "This is the chapter that is mostly set on Capri.", "Emma is set in a small English town.",
+    "Set in 1920s Paris, the book follows two friends.", "She sets her novel in Naples.", "The final scenes are set at the harbor.",
+]
+NOT_SET_IN = [
+    "The chess set in the window is the one from the film.", "They set off at dawn.", "Harry and Ron set out for the lake.",
+    "Visit the film set in Malta.", "A plaque set in the wall names the author.", "The scene set him on edge.",
+    "The books set in motion a long quarrel.", "The table is set in the garden.", "The sun sets in the west.",
+    "The story opens in Zurich.", "A tea set in the museum belonged to the author.", "Look for the stone set in gold.",
+]
+
+
+def _journey(where, text):
+    out = json.loads(json.dumps(GOOD_ANSWER))
+    city = out["cities"][0]
+    {"headline": out, "summary_text": out, "overview": city}.get(where, city["stops"][0])[where] = text
+    return out
+
+
+@pytest.mark.parametrize("text", SET_IN)
+@pytest.mark.parametrize("where", ["headline", "summary_text", "overview", "reason", "book_hook", "notes"])
+def test_set_in_is_refused_in_every_text(text, where):
+    problem = text_problem(_journey(where, text), title="Emma")
+    assert problem and "set" in problem.lower() and "takes place in" in problem
+
+
+@pytest.mark.parametrize("text", NOT_SET_IN)
+def test_other_sets_stay(text):
+    assert text_problem(_journey("reason", text)) is None
+
+
+def test_the_travel_note_is_checked_and_a_title_is_not():
+    assert text_problem(_journey("reason", "The train crosses here."), "The scenes set in Zurich come first.")
+    assert text_problem(_journey("reason", "The Scenes Set in Stone happens here."), title="The Scenes Set in Stone") is None
+
+
+# --- ai-private#186: "trips" and an opening that is a command ---------------------------------
+
+GROWN_UPS = "In Grown Ups, Jessie Casey organizes and pays for most of the family's trips."
+
+
+@pytest.mark.parametrize("where", ["headline", "summary_text", "overview"])
+async def test_a_composed_text_with_trips_is_written_again(where):
+    generate, calls = _gen(GOOD_ANSWER)
+    out = await WorkflowExecutor._clean_journey_text(
+        _executor(generate), _composed(where, GROWN_UPS), "Grown Ups", "Marian Keyes", "book", "job-1234")
+    assert len(calls) == 1 and "'trips'" in calls[0]
+    assert "trip" not in json.dumps(out)
+
+
+@pytest.mark.parametrize("command", ["Start in the Dublin suburb.", "Begin in Foxrock.", "Jessie pays for all. Start in Foxrock."])
+async def test_an_opening_that_tells_the_reader_to_start_is_written_again(command):
+    generate, calls = _gen(GOOD_ANSWER)
+    out = await WorkflowExecutor._clean_journey_text(
+        _executor(generate), _composed("summary_text", command), "Grown Ups", "Marian Keyes", "book", "job-1234")
+    assert len(calls) == 1 and out["summary_text"] == GOOD_ANSWER["summary_text"]
+
+
+def test_start_and_begin_inside_a_sentence_stay():
+    assert text_problem(_journey("summary_text", "Jessie Casey starts in Foxrock. The quarrels begin in Killarney.")) is None
+
+
+def _composed(where, text):
+    """A composition as the model returns it: ``days_suggested``, no travel note."""
+    out = _journey(where, text)
+    out.pop("travel_note")
+    out["cities"][0].update(days_suggested=1, country="Ireland")
+    return out
+
+
+def test_the_composer_is_told_both_rules():
+    composer = load_prompts("v20").trip_composer
+    for rule in ('is "set in" a place, in any text', 'Never write "trip" or "trips" in any text',
+                 'never a command to the reader (not "Follow…", "Start in…"'):
+        assert rule in composer
+        assert rule not in load_prompts("v19").trip_composer
+    assert "book set on" not in composer and "books set on" not in composer, "the prompt keeps its own rule"
+    assert 'the story is "set in" a place' in load_prompts("v20").region_analyzer

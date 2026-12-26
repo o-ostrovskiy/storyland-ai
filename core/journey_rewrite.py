@@ -73,6 +73,15 @@ STOCK_OPENING = re.compile(
 #: all. Told only "no sentence starts with This journey", the model wrote it in
 #: the second sentence eight times out of nine, three tries each.
 FRAME_WORD = re.compile(r"\b(?:journey|journeys|trip|trips|route|routes|itinerary|tour)\b", re.IGNORECASE)
+#: ai-private#183 (Olga's rule): no text says that a story is "set in" a place. "Prague
+#: serves as the location for the scenes set in Zurich" was on prod. A chess set, a film set
+#: in Malta, a stone set in the wall and events set in motion are none of that, so the
+#: words of a story have to stand next to it (``_story_set_in``).
+_STORY = (
+    r"(?:scenes?|stor(?:y|ies)|novels?|novellas?|books?|films?|movies?|series|chapters?|episodes?|plots?|memoirs?|"
+    r"plays?|poems?|tales?|sagas?|sequences?|finale|opening|adaptation)"
+)
+_WHERE = r"(?:in|on|at|around|along|near|against|during)\b(?!\s+(?:motion|stone|type|fire|place|gold|silver|course)\b)"
 #: QA 167 (design review round 8): stock travel words and the AI fingerprints
 #: from storyland_marketing's ANTI-AI-WRITING-GUIDE §1, §1b ("real" and its
 #: family) and §1c (travel-copy clichés). "Towering peaks echo the isolation and
@@ -108,9 +117,9 @@ VAGUE_SOURCE = re.compile(
 )
 #: QA 169: an opening made of commands to the reader ("Follow the film
 #: production… See the sites…") instead of the story. Headlines may still
-#: start with a plain verb.
+#: start with a plain verb. "Start in the Dublin suburb…" (ai-private#186).
 IMPERATIVE = re.compile(
-    r"(?:^|[.!?]\s+)(follow|see|visit|walk|explore|discover|ride|take|stroll|head|tour|trace|step|stop)\b",
+    r"(?:^|[.!?]\s+)(follow|see|visit|walk|explore|discover|ride|take|stroll|head|tour|trace|step|stop|start|begin)\b",
     re.IGNORECASE,
 )
 #: QA 169 point 5: "These locations served as the physical model for Galt's
@@ -168,6 +177,26 @@ def _shape(itinerary: dict) -> list:
     ]
 
 
+@lru_cache(maxsize=64)
+def _set_in(title: str) -> re.Pattern:
+    story = rf"(?:{_STORY}|{re.escape(title)})" if title else _STORY
+    is_ = r"(?:is|are|was|were|be|been)\s+(?:\w+\s+)?"
+    return re.compile(
+        # "scenes set in", "the novel, set in", "the story of the war is mostly set on"
+        rf"\b(?!(?:films?|movies?|series)\s+set\b){story}\b(?:,|\s+(?:that|which))?(?:[^.!?;,]{{0,30}}?\s{is_}|\s+(?:\w+ly\s+)?)set\s+{_WHERE}"
+        # "Set in Paris, the novel follows"
+        rf"|(?:^|(?<=[.!?]\s))set\s+{_WHERE}(?=[^.!?]*\b{story}\b)"
+        # "sets her story in"
+        rf"|\bset(?:s|ting)?\s+(?:his|her|its|their|the|this|that|most of the|much of the)\s+(?:\w+\s+)?{story}\s+{_WHERE}",
+        re.IGNORECASE,
+    )
+
+
+def _story_set_in(text: str, title: str = "") -> Optional[re.Match]:
+    """Where ``text`` says "set in" for the place of a story, or None."""
+    return _set_in(title.strip()).search(text)
+
+
 def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list[str]:
     """The banned phrases the old text itself uses, so the prompt can name them.
     Told only the rules, the model copied "the real places that inspired…" and a
@@ -182,6 +211,8 @@ def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list
                 phrase = hit.group(0).strip(" .!?:;").lower()
                 if phrase and phrase not in found:
                     found.append(phrase)
+        if (hit := _story_set_in(text, title)) and (phrase := hit.group(0).strip().lower()) not in found:
+            found.append(phrase)
     return found
 
 
@@ -333,6 +364,11 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
             )
         if OLD_LANGUAGE.search(text):
             raise RewriteError(f"old language left: {OLD_LANGUAGE.search(text).group(0)!r}")
+        if hit := _story_set_in(text, title):
+            raise RewriteError(
+                f"old language left: {hit.group(0).strip()[:60]!r}; for where the story happens write "
+                "\"happens in\" or \"takes place in\""
+            )
         if _BROKEN.search(text):
             raise RewriteError("broken characters in the text")
     framing = [("summary_text", itinerary.get("summary_text")), ("headline", itinerary.get("headline")),
