@@ -18,16 +18,19 @@ NOW = datetime(2026, 12, 25, tzinfo=timezone.utc)
 SWENY, TOWER = "https://redirect.example/sweny", "https://redirect.example/tower"
 
 
-def _place(name, *uris, city="Dublin", kind="landmark", found_at="2026-12-20T10:00:00Z"):
+def _place(name, *uris, city="Dublin", kind="landmark", found_at="2026-12-20T10:00:00Z", country=None):
     return PlaceEntity(
         id=name, finding_key="f", work_id="w", work_kind="book", work_title="Ulysses", work_creator="James Joyce",
-        name=name, kind=kind, city=city, sources=[ResearchSource(title="t", uri=u) for u in uris],
+        name=name, kind=kind, city=city, country=country, sources=[ResearchSource(title="t", uri=u) for u in uris],
         agent="landmark_researcher", model="m", found_at=found_at,
     )
 
 
-def _journey(name, match_type="literal", source="Chapter 5", city="Dublin"):
-    return {"cities": [{"name": city, "stops": [{"name": name, "match_type": match_type, "grounding_source": source}]}]}
+def _journey(name, match_type="literal", source="Chapter 5", city="Dublin", country=None):
+    town = {"name": city, "stops": [{"name": name, "match_type": match_type, "grounding_source": source}]}
+    if country is not None:
+        town["country"] = country
+    return {"cities": [town]}
 
 
 def _source_after(journey, *places, days=30):
@@ -53,6 +56,20 @@ def test_a_stop_gets_the_first_page_of_the_place_it_names(stop, place):
 def test_a_stop_without_mapped_support_keeps_its_line(places):
     assert _source_after(_journey("Sweny's Pharmacy"), *places) == "Chapter 5"
     assert _source_after(_journey("Sweny's Pharmacy", source=None), *places) is None
+
+
+def test_a_place_of_the_same_name_in_another_country_gives_no_link():
+    """City Hall in London, United Kingdom is not City Hall in London, Canada (Codex on PR 400)."""
+    british = _place("City Hall", SWENY, city="London", country="United Kingdom")
+    assert _source_after(_journey("City Hall", city="London", country="Canada"), british) == "Chapter 5"
+
+
+@pytest.mark.parametrize("stop_country, place_country", [
+    ("United Kingdom", "England"), ("UK", "United Kingdom"), ("Ireland", None), (None, "Ireland"), ("Narnia", "Ireland"),
+], ids=["two names of one country", "a short name", "the place has none", "the journey has none", "a country we cannot read"])
+def test_the_same_or_an_unknown_country_is_no_contradiction(stop_country, place_country):
+    place = _place("City Hall", SWENY, city="London", country=place_country)
+    assert _source_after(_journey("City Hall", city="London", country=stop_country), place) == SWENY
 
 
 @pytest.mark.parametrize("match_type", ["thematic", "vibe", None])

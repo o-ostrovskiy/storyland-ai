@@ -10,7 +10,9 @@ matched with the saved place of the same work that it names, and gets that place
 best-supported page. The rules, all of them against a wrong link:
 
 * The names must be the same name (case, accents, a leading article and a bracketed
-  second name aside), and the towns must not differ. A similar name is no match.
+  second name aside), and neither the towns nor the countries may differ. A similar
+  name is no match, and a place of that name in a same-named town of another country
+  is none either.
 * A stop with no such place, or whose place has no page of its own, keeps the line it
   has. It never gets a page of another place, or of "the same researcher".
 * ``thematic`` and ``vibe`` stops get none: they claim no link to the book, and a
@@ -30,6 +32,7 @@ from typing import Iterable, List, Optional, Set
 
 from common.logging import get_logger
 from core.route_backfill import _PARENS, _fold, _same_city
+from models.place_key import resolve_country_name
 from models.research import PlaceEntity
 
 logger = get_logger("storyland.core.source_links")
@@ -64,8 +67,17 @@ def _link(place: PlaceEntity, oldest: datetime) -> Optional[str]:
     return next((s.uri for s in place.sources if s.uri.startswith(("https://", "http://"))), None)
 
 
-def _is_the_place(place: PlaceEntity, names: Set[str], city: object) -> bool:
+def _another_country(a: object, b: object) -> bool:
+    """Both countries are known and they differ. "England" and "United Kingdom" are one country."""
+    one, other = resolve_country_name(a), resolve_country_name(b)
+    return one is not None and other is not None and one != other
+
+
+def _is_the_place(place: PlaceEntity, names: Set[str], city: object, country: object = None) -> bool:
     if place.kind not in _PLACE_KINDS or not names & _names(place.name):
+        return False
+    # City Hall in London, United Kingdom is not City Hall in London, Canada.
+    if _another_country(place.country, country):
         return False
     # Unknown on either side is no contradiction: a trailhead has no town.
     return not place.city or not _fold(city) or _same_city(place.city, city)
@@ -86,7 +98,7 @@ def attach_source_links(
             names = _names(stop.get("name"))
             links: List[str] = [
                 link for place in places
-                if _is_the_place(place, names, city.get("name")) and (link := _link(place, oldest))
+                if _is_the_place(place, names, city.get("name"), city.get("country")) and (link := _link(place, oldest))
             ]
             if links:
                 stop["grounding_source"] = links[0]
