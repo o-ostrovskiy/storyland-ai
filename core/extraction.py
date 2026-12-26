@@ -1070,14 +1070,48 @@ def extract_itinerary_from_response(
     return None
 
 
-def extract_expansion_from_state(state_accessor) -> Optional[dict]:
-    """Extract and validate the last expansion result from session state."""
+def _downgrade_ungrounded_expansion(
+    expansion: Optional[dict], state_accessor, researcher_text: str, searched: Optional[bool]
+) -> Optional[dict]:
+    """The compose path's grounding check, for the places an expansion adds (ai-private#17).
+
+    Two texts can support a place's name: this job's discovery research, as on the
+    compose path, and the expansion researcher's own findings when it searched.
+    What it wrote without a search is model memory and supports nothing. With no
+    search and no discovery research there is nothing to stand on, so every strong
+    claim is weakened. It only ever weakens a claim.
+    """
+    if not expansion:
+        return expansion
+    support = state_accessor.grounding_research_text
+    if searched is not False:
+        support = f"{support}\n{researcher_text or ''}"
+    places = {"cities": [{"stops": [p for p in expansion.get("places") or [] if isinstance(p, dict)]}]}
+    strong_set_here = strong_set_here_stops(places, state_accessor.work_kind)
+    downgrade_ungrounded_match_types(
+        places, support, evidence_disqualified=searched is False and not support.strip()
+    )
+    demote_set_here_that_lost_grounding(strong_set_here)
+    return expansion
+
+
+def extract_expansion_from_state(
+    state_accessor, researcher_text: str = "", searched: Optional[bool] = None
+) -> Optional[dict]:
+    """Extract, validate and guard the last expansion result from session state.
+
+    ``researcher_text`` is what the expansion's own researcher wrote, and
+    ``searched`` whether it left a search receipt (None: not known).
+    """
     expansion = downgrade_unsupported_set_here_claims(
         sanitize_expansion_explanations(
             validate_expansion_result(state_accessor.last_expansion)
         ),
         state_accessor.work_kind,
         stops_path="expansion",
+    )
+    expansion = _downgrade_ungrounded_expansion(
+        expansion, state_accessor, researcher_text, searched
     )
     expansion = drop_filmed_here_without_filming_scene(
         expansion, state_accessor.work_kind, stops_path="expansion"

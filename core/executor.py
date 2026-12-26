@@ -2285,13 +2285,18 @@ class WorkflowExecutor:
         itinerary: dict,
         existing_names: list[str],
         parent_city: str,
+        researcher_text: str,
+        searched: bool,
     ) -> Optional[_ExpansionMerge]:
         """Guard the expansion in ``run_state`` and merge it into ``itinerary``.
 
         Runs on a fresh answer and on a saved one (ADR #54), so a guard fix
         applies to saved answers at once. None when there is no valid expansion.
+        ``researcher_text`` and ``searched`` are the expansion researcher's findings
+        and receipt: with the job's discovery research, what a new place's claim
+        may stand on (ai-private#17).
         """
-        expansion_data = extract_expansion_from_state(run_state)
+        expansion_data = extract_expansion_from_state(run_state, researcher_text, searched)
         if expansion_data is None:
             return None
         cities = itinerary.get("cities", [])
@@ -2575,7 +2580,11 @@ class WorkflowExecutor:
             if saved is not None:
                 active_session = await self._write_state(job_id, user_id, saved["state"])
                 run_state = SessionStateAccessor(active_session.state)
-                merge = self._merge_expansion(run_state, itinerary, existing_names, parent_city)
+                merge = self._merge_expansion(
+                    run_state, itinerary, existing_names, parent_city,
+                    # Only an answer whose researcher searched is ever saved.
+                    saved.get("researcher_text") or "", True,
+                )
                 if merge is not None and merge.places and merge.itinerary is not None:
                     logger.info("expand_cache_hit", job_id=job_id[:8])
                 else:
@@ -2620,7 +2629,10 @@ class WorkflowExecutor:
                 active_session = refreshed if refreshed is not None else lock_session
 
                 run_state = SessionStateAccessor(active_session.state)
-                merge = self._merge_expansion(run_state, itinerary, existing_names, parent_city)
+                merge = self._merge_expansion(
+                    run_state, itinerary, existing_names, parent_city,
+                    capture.text_for("expansion_researcher"), capture.searched("expansion_researcher"),
+                )
                 if merge is not None and merge.places and merge.itinerary is not None:
                     await self._store_side_flow_answer(
                         "expand", cache_key, job_id, capture, "expansion_researcher",
