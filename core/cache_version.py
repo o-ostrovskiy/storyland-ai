@@ -192,7 +192,10 @@ FLOW_TEXTS["place_to_book_wikidata"] = replace(
 # Place answers saved before ai-private#187 sit under the version number. While the
 # texts are the ones that number stood for, the key keeps it, so the change of keys
 # itself refills nothing. Any edit of those texts gives another digest and a new key.
-_SAVED_UNDER_VERSION = {"296adc0d7e4d": "v18"}
+_SAVED_UNDER_VERSION = {
+    "296adc0d7e4d": "v18",  # place_to_book
+    "501624e3f50e": "v18",  # place_to_story
+}
 
 
 def _prompt_data(texts: FlowTexts, flow: str) -> str:

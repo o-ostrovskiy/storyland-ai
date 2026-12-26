@@ -10,6 +10,7 @@ import json
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 import api.dependencies as deps
 import core.executor as ex
@@ -58,6 +59,19 @@ async def test_with_a_saved_discovery_only_the_expansion_is_paid_for(monkeypatch
     assert expansion.parent_city == "Dublin" and [p["name"] for p in expansion.places] == ["Davy Byrne's"]
     state = await desk.state(ready(events, WorkflowComplete).job_id)
     assert state[Keys.CITY_DISCOVERY] and state[Keys.REGION_ANALYSIS]["regions"], "its guards can use the research"
+
+
+async def test_its_read_of_the_discovery_cache_is_not_counted_as_a_discovery_hit(monkeypatch):
+    """``discovery_cache_hit`` is the rate of readers who got a book's discovery for free."""
+    desk = FlowDesk(monkeypatch)
+    await desk.run("discover", "Ulysses", "James Joyce")
+    with capture_logs() as logs:
+        await _expand(desk)
+    names = [e["event"] for e in logs]
+    assert "expand_stored_discovery_found" in names and "discovery_cache_hit" not in names
+    with capture_logs() as logs:
+        await desk.run("discover", "Ulysses", "James Joyce")
+    assert "discovery_cache_hit" in [e["event"] for e in logs]
 
 
 async def test_without_one_nothing_is_discovered_or_composed(monkeypatch):

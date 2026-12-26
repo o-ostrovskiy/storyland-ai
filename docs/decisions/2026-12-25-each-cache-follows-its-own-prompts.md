@@ -18,8 +18,8 @@ saved place answer be searched, and paid for, again.
    of `core/prompts.py` and `agents/prompts.py` no longer counts.
 3. The compose key no longer includes the Discovery inputs. It already holds a digest of the whole composer message, so
    a discovery that found something else gives another key.
-4. Place answers saved under `place2book:v3:v18:` stay readable while the place texts are the ones v18 stood for
-   (`_SAVED_UNDER_VERSION`), so the change of keys refills no place answer.
+4. Place answers saved under `place2book:v3:v18:`, and film answers under `place2story:v2:v18:`, stay readable while
+   those flows' texts are the ones v18 stood for (`_SAVED_UNDER_VERSION`), so the change of keys refills neither.
 5. `tests/unit/test_flow_cache_keys.py` edits every text of the version file, one at a time, and renders what each flow
    sends. A key must move exactly when its flow sends something else. A flow that starts to use an unlisted text fails.
 

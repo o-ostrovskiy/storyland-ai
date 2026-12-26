@@ -976,9 +976,10 @@ class WorkflowExecutor:
                 seat.leave()
 
     async def _read_discovery_cache(
-        self, cache_key: str, job_id: str, work: Optional[WorkRef]
+        self, cache_key: str, job_id: str, work: Optional[WorkRef], found_event: str = "discovery_cache_hit"
     ) -> Optional[dict]:
         """The cached bundle this request may be answered with, or None.
+        ``found_event`` is the log name of a hit: only a discover counts as one.
 
         Only non-empty, validated region sets are ever cached, so a hit makes
         zero Gemini calls and cannot introduce a new fabrication; staleness is
@@ -998,7 +999,7 @@ class WorkflowExecutor:
         if _screen_places_unverified(_work_kind(work), cached.get("unverified_discovery")):
             logger.info("discovery_cache_skipped", job_id=job_id[:8], reason="screen_places_unverified")
             return None
-        logger.info("discovery_cache_hit", job_id=job_id[:8])
+        logger.info(found_event, job_id=job_id[:8])
         return cached
 
     async def _discover_in_seat(
@@ -2869,7 +2870,9 @@ class WorkflowExecutor:
         cache_key = self._versioned_key(
             self._discovery_cache_key(book_title, author, None, kind=_work_kind(work))
         )
-        cached = await self._read_discovery_cache(cache_key, job_id, work)
+        cached = await self._read_discovery_cache(
+            cache_key, job_id, work, found_event="expand_stored_discovery_found"
+        )
         state = {
             SessionStateKeys.BOOK_TITLE: book_title,
             SessionStateKeys.AUTHOR: author,

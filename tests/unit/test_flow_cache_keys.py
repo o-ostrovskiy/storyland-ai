@@ -5,12 +5,15 @@ the prompt version file, one at a time, renders everything each flow sends, and 
 that the flow's key moves exactly when what it sends has changed.
 """
 
+import inspect
 import json
 
 import pytest
 from google.adk.tools import google_search
 
 import agents.prompts as prompts_module
+import core.cache_version as cv
+import core.prompts as core_prompts
 from agents.orchestrator import (
     create_book_to_place_composition_workflow,
     create_book_to_place_discovery_workflow,
@@ -134,11 +137,19 @@ def test_a_new_version_number_alone_moves_no_key(version_file, monkeypatch, tmp_
     (tmp_path / "v999.json").write_text(json.dumps(REAL), encoding="utf-8")
     monkeypatch.setattr(prompts_module, "CURRENT_PROMPT_VERSION", "v999")
     monkeypatch.setattr(prompts_module, "load_prompts", lambda version="v999": real(version))
-    import core.cache_version as cv
-
-    source = cv._module_source
-    monkeypatch.setattr(cv, "_module_source", lambda name: source(name) + "#edit" * (name == "agents.prompts"))
+    # The number and its history are module text, so every read of a whole prompt
+    # module now looks edited, and a read of one function in it does not.
+    source = inspect.getsource
+    edited = (prompts_module, core_prompts)
+    monkeypatch.setattr(cv.inspect, "getsource", lambda thing: source(thing) + "#edit" * (thing in edited))
     assert {flow: key() for flow, key in KEYS.items()} == before
+    # Control: a key that hashed a whole prompt module again would move here.
+    for module in ("agents.prompts", "core.prompts"):
+        whole = (*cv._PROMPT_MODULES, module)
+        now = compute_cache_version("m", prompt_modules=whole)
+        with monkeypatch.context() as patch:
+            patch.setattr(cv.inspect, "getsource", source)
+            assert compute_cache_version("m", prompt_modules=whole) != now, module
 
 
 def test_the_wikidata_texts_move_only_the_wikidata_runs(version_file):
@@ -149,6 +160,7 @@ def test_the_wikidata_texts_move_only_the_wikidata_runs(version_file):
 
 
 def test_place_answers_saved_under_the_version_number_are_still_read():
-    """The change of keys refills nothing by itself. When this goes red, the texts of the
-    place flow changed: the saved answers must refill, and this test can go."""
+    """The change of keys refills nothing by itself. When one of these goes red, the texts
+    of that flow changed: its saved answers must refill, and its line here can go."""
     assert cache_key("Lisbon") == "place2book:v3:v18:lisbon"
+    assert story_cache_key("Lisbon") == "place2story:v2:v18:lisbon"
