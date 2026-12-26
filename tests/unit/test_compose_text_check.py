@@ -7,7 +7,7 @@ import pytest
 
 from agents.prompts import load_prompts
 from core.executor import WorkflowExecutor
-from core.journey_rewrite import text_problem
+from core.journey_rewrite import _checked_texts, merge, text_problem
 from core.types import ExecutorConfig
 
 BAD = {
@@ -190,3 +190,37 @@ def test_the_composer_is_told_both_rules():
         assert rule not in load_prompts("v19").trip_composer
     assert "book set on" not in composer and "books set on" not in composer, "the prompt keeps its own rule"
     assert 'the story is "set in" a place' in load_prompts("v20").region_analyzer
+
+
+# --- a text that the rewrite cannot change (Codex on ai#401) -----------------------------------------
+
+
+@pytest.mark.parametrize("scene", ["The scenes set in Zurich were filmed here.", "The iconic chase was filmed here.", "A trip%20to the bank."])
+async def test_the_filming_scene_never_pays_for_a_rewrite(scene):
+    """The rewrite keeps ``filming_scene`` as it is, so a word in it was refused three times."""
+    generate, calls = _gen(GOOD_ANSWER)
+    journey = _composed("reason", "Bourne opens his safe deposit box.")
+    journey["cities"][0]["stops"][0]["filming_scene"] = scene
+    out = await WorkflowExecutor._clean_journey_text(_executor(generate), journey, "The Bourne Identity", "Doug Liman", "film", "job-1234")
+    assert out is journey and calls == []
+
+
+async def test_a_bad_reason_beside_such_a_scene_is_rewritten_once():
+    generate, calls = _gen(GOOD_ANSWER)
+    journey = _composed("reason", "The towering bank.")
+    journey["cities"][0]["stops"][0]["filming_scene"] = "The scenes set in Zurich were filmed here."
+    out = await WorkflowExecutor._clean_journey_text(_executor(generate), journey, "The Bourne Identity", "Doug Liman", "film", "job-1234")
+    stop = out["cities"][0]["stops"][0]
+    assert len(calls) == 1 and stop["reason"] == GOOD_ANSWER["cities"][0]["stops"][0]["reason"]
+    assert stop["filming_scene"] == "The scenes set in Zurich were filmed here."
+
+
+def test_every_text_the_rewrite_can_change_is_checked_and_no_other():
+    """What ``merge`` writes back and what ``check`` reads stay the same list."""
+    answer = {"headline": "H", "summary_text": "S", "cities": [{"name": "Glenfinnan", "overview": "O", "stops": [
+        {"name": "Glenfinnan Viaduct", "reason": "R", "book_hook": "B", "notes": "N", "filming_scene": "F"}]}]}
+    old = _composed("reason", "x")
+    old["cities"][0]["stops"][0].update(book_hook="b", notes="n", filming_scene="f")
+    old["world_name"] = "w"
+    new, _note = merge(old, answer)
+    assert sorted(_checked_texts(new)) == ["B", "H", "N", "O", "R", "S"]

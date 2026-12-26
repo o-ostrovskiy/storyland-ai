@@ -170,6 +170,10 @@ def new_years(old: dict, old_note: str, new: dict, new_note: str) -> list[str]:
 #: Stop fields that hold a place's identity, not prose: never checked for old language.
 _NOT_PROSE = {"name", "address", "country", "type", "source", "match_type", "grounding_source",
               "time_of_day", "screen_claim", "url", "image_url", "place_id"}
+#: Prose that the rewrite sends along and never changes (``merge``). A word in it is no
+#: reason to ask for a rewrite: the answer would be refused three times for a text it may
+#: not touch, and the reader would lose the good new texts too (Codex on ai#401).
+_KEPT_AS_IS = {"filming_scene", "world_name"}
 _BROKEN = re.compile(r"%[0-9a-fA-F]{2}|�|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -360,6 +364,16 @@ def _texts(value: Any, key: str = "") -> list[str]:
     return []
 
 
+def _checked_texts(itinerary: dict) -> list[str]:
+    """The texts that the rewrite can change, which are the ones that ``check`` reads."""
+    def kept(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: kept(v) for k, v in value.items() if k not in _KEPT_AS_IS}
+        return [kept(v) for v in value] if isinstance(value, list) else value
+
+    return _texts(kept(itinerary))
+
+
 def _linked(stop: dict) -> bool:
     return isinstance(stop.get("grounding_source"), str) and stop["grounding_source"].strip().lower().startswith("http")
 
@@ -382,7 +396,7 @@ def clear_vague_sources(itinerary: dict) -> None:
 
 def check(itinerary: dict, travel_note: str, title: str = "") -> None:
     titled = re.compile(rf"\b{re.escape(title.strip())}\b", re.IGNORECASE) if title.strip() else None
-    for text in _texts(itinerary) + _texts(travel_note):
+    for text in _checked_texts(itinerary) + _texts(travel_note):
         plain = titled.sub(" ", text) if titled else text  # "The Enchanted April" is a title, not a cliché
         stock = STOCK_WORDS.search(plain) or MIRROR.search(plain)
         if stock:
