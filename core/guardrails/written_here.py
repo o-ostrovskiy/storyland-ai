@@ -1,25 +1,29 @@
-"""An "the author wrote it here" claim needs dates that fit (storyland-ai-private#170).
+"""An "the author wrote it here" claim needs research that says so (storyland-ai-private#170).
 
 A journey through A Tale of Two Cities said of Dickens's Swiss chalet that he "wrote
 segments of the novel while working inside this structure". The chalet was a gift
 of 1864; the novel came out in 1859. Nothing compared the two.
 
-``weaken_undated_writing_claims`` finds a sentence that says the author wrote this
-work at the stop, and looks in this discovery's research on that very place for
-dates that cover the writing:
+``weaken_unsupported_writing_claims`` finds a sentence that says the author wrote this
+work at the stop, and looks for support in this discovery's research on that very
+place:
 
-* the research says that this work was written there, with a year; or
+* the research says that this work was written there; or
 * it gives the years the author had the place ("1809 to 1817") and they cover the
   year the book came out, when the research states that year.
 
-A year after the book came out never fits. Without dates that fit, the sentence is
-taken out. The rest of the text stays; when nothing is left, the research's own line
-about the place is used, or the sentence without its place ("Charles Dickens wrote
-segments of the novel"), and the stop drops to ``vibe``, because the claim was all it
-stood on. Nothing is added and no stop is removed.
+A place whose years all come after the book came out is never supported, whatever else
+the research says. Another work by name ("his novel The Mystery of Edwin Drood") is no
+support for this one.
 
-``WRITTEN_HERE_CHECK``: ``dates`` (default) is the rule above; ``research`` also accepts
-research that says the work was written there and gives no year; ``off`` checks nothing.
+Without support, the sentence is taken out. The rest of the text stays; when nothing is
+left, the research's own line about the place is used, or the sentence without its place
+("Charles Dickens wrote segments of the novel"), and the stop drops to ``vibe``, because
+the claim was all it stood on. Nothing is added and no stop is removed.
+
+``WRITTEN_HERE_CHECK``: ``research`` (default; Olga, 2026-12-25: "softer first") is the
+rule above; ``dates`` also asks for a year where the research says that the work was
+written there; ``off`` checks nothing. Any other value counts as the default.
 """
 
 from __future__ import annotations
@@ -45,6 +49,8 @@ _AT_THE_STOP = re.compile(_PLACE_CLAUSE + r"|^\s*(?:the\s+\w+\s+)?where\b", re.I
 _CUT_PLACE = re.compile(r",?\s*" + _PLACE_CLAUSE + r".*$", re.IGNORECASE)
 _OTHER_TEXT = re.compile(r"\b(?:letters?|diary|diaries|journals?|notes?|postcards?|a\s+will)\b", re.IGNORECASE)
 _THE_WORK = re.compile(r"\b(?:the|this|his|her)\s+(?:novel|book|story|play|memoir|manuscript|poem|tale)s?\b", re.IGNORECASE)
+#: "the novel “Great Expectations”": a capital right behind the word is a name.
+_NAME_BEHIND = re.compile(r"""\s+["“'‘*_]*([A-Z]\w*)""")
 _THE_AUTHOR = re.compile(r"\bthe\s+(?:author|novelist|writer|playwright|poet)\b", re.IGNORECASE)
 _YEAR = re.compile(r"\b(1[4-9]\d\d|20\d\d)\b")
 _CAME_OUT = re.compile(
@@ -60,8 +66,14 @@ def _names_the_author(text: str, author: str) -> bool:
     return bool(_THE_AUTHOR.search(text)) or holds(words(text), surname)
 
 
-def _names_the_work(text: str, title: str) -> bool:
-    return bool(_THE_WORK.search(text)) or holds(words(text), words(title))
+def _names_the_work(text: str, title: str, author: str) -> bool:
+    """This work by its title, or as "the novel" with no other work's name behind it."""
+    if holds(words(text), words(title.split(":")[0])):
+        return True
+    return any(
+        not (name := _NAME_BEHIND.match(text, match.end())) or name.group(1).lower() in words(author)
+        for match in _THE_WORK.finditer(text)
+    )
 
 
 def is_writing_claim(sentence: str, author: str, title: str = "") -> bool:
@@ -70,7 +82,7 @@ def is_writing_claim(sentence: str, author: str, title: str = "") -> bool:
         _WROTE.search(sentence)
         and _AT_THE_STOP.search(sentence)
         and _names_the_author(sentence, author)
-        and (_names_the_work(sentence, title) or not _OTHER_TEXT.search(sentence))
+        and (_names_the_work(sentence, title, author) or not _OTHER_TEXT.search(sentence))
     )
 
 
@@ -91,7 +103,7 @@ def _supported(place_texts: List[str], came_out: Optional[int], author: str, tit
             return False
     for text in place_texts:
         years = _years(_CAME_OUT.sub(" ", text))
-        if _WROTE.search(text) and _names_the_work(text, title) and (years or not need_dates):
+        if _WROTE.search(text) and _names_the_work(text, title, author) and (years or not need_dates):
             return True
         if came_out is not None and len(years) > 1 and min(years) <= came_out <= max(years) + _WRITING_YEARS:
             return True
@@ -108,11 +120,11 @@ def _records(payloads: Iterable[object]) -> List[dict]:
     return out
 
 
-def weaken_undated_writing_claims(
+def weaken_unsupported_writing_claims(
     itinerary: Optional[dict], payloads: Iterable[object], author: str, title: str
 ) -> Optional[dict]:
-    """Take out every writing claim that the research does not date. Mutates and returns ``itinerary``."""
-    mode = (os.getenv("WRITTEN_HERE_CHECK") or "dates").strip().lower()
+    """Take out every writing claim that the research does not support. Mutates and returns ``itinerary``."""
+    mode = (os.getenv("WRITTEN_HERE_CHECK") or "research").strip().lower()
     payloads = [p for p in payloads if p]
     if mode == "off" or not payloads or not isinstance(itinerary, dict) or not words(author):
         return itinerary
@@ -132,7 +144,7 @@ def weaken_undated_writing_claims(
                 continue
             own = [r for r in records if names_match(stop.get("name"), r.get("name"), author.split())]
             about = [str(r.get("connection") or r.get("type") or "") for r in own]
-            if _supported(about, came_out, author, title, need_dates=mode != "research"):
+            if _supported(about, came_out, author, title, need_dates=mode == "dates"):
                 continue
             for field, found in claims.items():
                 if found:

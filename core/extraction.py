@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from common.control_chars import strip_control_chars
 from common.logging import get_logger
 from core.address_locality import read_address
-from core.guardrails.written_here import weaken_undated_writing_claims
+from core.guardrails.written_here import weaken_unsupported_writing_claims
 from core.guard_counts import STOPS_DOWNGRADED, TITLES_DROPPED, note
 from core.reading_highlights import (
     apply_reading_highlights,
@@ -857,8 +857,8 @@ def clear_screen_claims_unless_screen_work(
     return stops_holder
 
 
-def _without_undated_writing_claims(itinerary_dict: Optional[dict], state_accessor) -> Optional[dict]:
-    """``weaken_undated_writing_claims`` on this job's research. A fault in the
+def _without_unsupported_writing_claims(itinerary_dict: Optional[dict], state_accessor) -> Optional[dict]:
+    """``weaken_unsupported_writing_claims`` on this job's research. A fault in the
     check keeps the journey as it is."""
     unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
     payloads = [
@@ -867,7 +867,7 @@ def _without_undated_writing_claims(itinerary_dict: Optional[dict], state_access
         if key not in unverified
     ]
     try:
-        return weaken_undated_writing_claims(
+        return weaken_unsupported_writing_claims(
             itinerary_dict,
             payloads,
             getattr(state_accessor, "author", "") or "",
@@ -971,9 +971,9 @@ def extract_itinerary_from_response(
             itinerary_dict, grounding_text, evidence_disqualified
         )
         demote_set_here_that_lost_grounding(strong_set_here)
-        # ai-private#170: "wrote the novel here" needs dates in the research.
+        # ai-private#170: "wrote the novel here" needs research that says so.
         if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
-            itinerary_dict = _without_undated_writing_claims(itinerary_dict, state_accessor)
+            itinerary_dict = _without_unsupported_writing_claims(itinerary_dict, state_accessor)
         # Taken before the screen drops below, which can empty a city too
         # (Codex P2 on #336): its chips must go with it.
         identities_before = _city_names(itinerary_dict)

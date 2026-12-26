@@ -5,10 +5,17 @@ import copy
 import pytest
 
 from core.events import ItineraryReady
-from core.guardrails.written_here import is_writing_claim, weaken_undated_writing_claims
+from core.guardrails.written_here import is_writing_claim, weaken_unsupported_writing_claims
 from tests.unit.test_side_flow_cache import FlowDesk, errors, job_of, ready
 
 AUTHOR, TITLE = "Charles Dickens", "A Tale of Two Cities"
+
+
+@pytest.fixture(autouse=True)
+def _no_setting(monkeypatch):
+    monkeypatch.delenv("WRITTEN_HERE_CHECK", raising=False)
+
+
 # The stop as it was on the site, 2026-12-20.
 SENTENCE = "Charles Dickens wrote segments of the novel while working inside this structure."
 CHALET = {"name": "Dickens's Swiss Chalet at Eastgate House", "reason": SENTENCE, "match_type": "historical",
@@ -19,19 +26,23 @@ def _checked(stop, *about, book="", author=AUTHOR, title=TITLE, name=None):
     stop = copy.deepcopy(stop)
     landmarks = {"landmarks": [{"name": name or stop["name"], "city": "Rochester", "connection": a} for a in about]}
     context = {"primary_locations": ["London"], "themes": ["sacrifice"], "time_period": book or None}
-    weaken_undated_writing_claims({"cities": [{"stops": [stop]}]}, [context, landmarks], author, title)
+    weaken_unsupported_writing_claims({"cities": [{"stops": [stop]}]}, [context, landmarks], author, title)
     return stop
 
 
+@pytest.mark.parametrize("mode", ["research", "dates"])
 @pytest.mark.parametrize("about, book", [
     # The gift of 1864 against the novel of 1859.
     ("The chalet was a gift to Dickens in 1864, and he wrote the novel in it.", "The novel was published in 1859."),
     ("Dickens had his writing desk in the chalet.", ""),  # no dates, and nothing about this novel
-    ("Dickens wrote the novel in the chalet.", ""),  # says so, with no date
+    # What he did write there: another novel is no support for this one.
+    ("Dickens wrote his novel The Mystery of Edwin Drood in the chalet.", ""),
+    ("Dickens wrote the novel “Great Expectations” here in 1860.", ""),
     ("Dickens kept the chalet from 1864 to 1870.", "Published in 1859."),
     ("Dickens rented the house from 1830 to 1835.", "Published in 1859."),
 ])
-def test_the_chalet_claim_is_taken_out(about, book):
+def test_the_chalet_claim_is_taken_out_in_both_settings(monkeypatch, mode, about, book):
+    monkeypatch.setenv("WRITTEN_HERE_CHECK", mode)
     out = _checked(CHALET, about, book=book)
     assert "while working inside" not in out["reason"] and out["book_hook"] is None
     assert (out["match_type"], out["grounding_source"]) == ("vibe", None)
@@ -41,12 +52,26 @@ def test_with_no_research_line_the_sentence_loses_its_place():
     assert _checked(CHALET, "")["reason"] == "Charles Dickens wrote segments of the novel."
 
 
+def test_a_claim_the_research_makes_without_a_year(monkeypatch):
+    """Olga, 2026-12-25: "Yes, softer first". Kept by default, dropped under ``dates``."""
+    sentence = "Jane Austen wrote Emma in this house."
+    stop = {**CHALET, "name": "Jane Austen's House", "reason": sentence, "book_hook": None}
+    for title in ("Emma", "Emma: A Novel"):
+        assert _checked(stop, sentence, author="Jane Austen", title=title) == stop
+        monkeypatch.setenv("WRITTEN_HERE_CHECK", "dates")
+        out = _checked(stop, sentence, author="Jane Austen", title=title)
+        assert (out["reason"], out["match_type"]) == ("Jane Austen wrote Emma.", "vibe")
+        monkeypatch.delenv("WRITTEN_HERE_CHECK")
+
+
+@pytest.mark.parametrize("mode", ["research", "dates"])
 @pytest.mark.parametrize("about, book", [
     ("Dickens wrote the novel here in 1859.", ""),
     ("Dickens wrote A Tale of Two Cities here between 1858 and 1859.", "Published in 1859."),
     ("Dickens lived in the house from 1856 to 1870.", "The 1859 novel is about sacrifice."),
 ])
-def test_dates_that_fit_keep_the_claim(about, book):
+def test_dates_that_fit_keep_the_claim_in_both_settings(monkeypatch, mode, about, book):
+    monkeypatch.setenv("WRITTEN_HERE_CHECK", mode)
     assert _checked(CHALET, about, book=book) == CHALET
 
 
@@ -74,10 +99,12 @@ def test_what_counts_as_the_claim(sentence, claim):
 
 def test_the_settings(monkeypatch):
     undated = "Dickens wrote the novel in the chalet."
-    monkeypatch.setenv("WRITTEN_HERE_CHECK", "research")
-    assert _checked(CHALET, undated) == CHALET
     late = "Dickens got the chalet in 1864 and wrote the novel in it."
-    assert _checked(CHALET, late, book="Published in 1859.")["match_type"] == "vibe"
+    for mode, undated_kept in ((None, True), ("research", True), ("a typo", True), ("dates", False)):
+        if mode:
+            monkeypatch.setenv("WRITTEN_HERE_CHECK", mode)
+        assert (_checked(CHALET, undated) == CHALET) is undated_kept, mode
+        assert _checked(CHALET, late, book="Published in 1859.")["match_type"] == "vibe", mode
     monkeypatch.setenv("WRITTEN_HERE_CHECK", "off")
     assert _checked(CHALET, late, book="Published in 1859.") == CHALET
 
