@@ -23,7 +23,7 @@ nothing. It moves no town, drops none and changes nothing else in the region.
 from __future__ import annotations
 
 import re
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from common.logging import get_logger
 from core.address_locality import CANADIAN_PROVINCES, US_STATES
@@ -38,6 +38,9 @@ _AUSTRALIAN_STATES = {
     "ACT": "Australian Capital Territory",
 }
 _STATES = {"AU": _AUSTRALIAN_STATES, "US": US_STATES, "CA": CANADIAN_PROVINCES}
+_STATE_BY_WORDS = {country: {tuple(words(n)): c for c, n in states.items()} for country, states in _STATES.items()}
+#: Research read per check. A large discovery holds about 40,000 characters.
+_MAX_RESEARCH_CHARS = 400_000
 
 # Parts of one Australian state that a region is named after.
 _PART_OF = {"AU": {
@@ -77,7 +80,7 @@ _TOWNS = {"AU": {
     "NT": ("Darwin", "Alice Springs", "Katherine", "Tennant Creek"),
 }}
 _TOWN_STATE = {
-    country: {" ".join(words(town)): state for state, towns in by_state.items() for town in towns}
+    country: {tuple(words(town)): state for state, towns in by_state.items() for town in towns}
     for country, by_state in _TOWNS.items()
 }
 
@@ -101,7 +104,7 @@ def _towns(region: dict) -> List[dict]:
 
 
 def _states_in(name: List[str], country: str) -> Set[str]:
-    found = {code for code, state in _STATES[country].items() if holds(name, words(state))}
+    found = {code for state, code in _STATE_BY_WORDS[country].items() if holds(name, list(state))}
     return found | {code for part, code in _PART_OF.get(country, {}).items() if holds(name, words(part))}
 
 
@@ -121,28 +124,45 @@ def _claimed_states(region: dict, country: str) -> Set[str]:
     return claimed - ({"VA"} if "WV" in claimed and name.count("virginia") == 1 else set())
 
 
-def _stated_in(town: List[str], texts: List[str], country: str) -> Set[str]:
-    """States the research puts this town in: "Geelong, Victoria", "Geelong VIC 3220"."""
-    found = set()
-    for text in texts:
-        segments = [s.strip() for s in text.split(",")]
-        for i, segment in enumerate(segments):
-            here = words(segment)
-            for code, state in _STATES[country].items():
-                if words(state) == town:
+def _state_index(towns: Set[Tuple[str, ...]], texts: Iterable[str], country: str) -> Dict[Tuple[str, ...], Set[str]]:
+    """The states the research puts each town in: "Geelong, Victoria", "Geelong VIC 3220".
+
+    One pass over the research for all the towns together, with lookups instead of a
+    loop over the states: this runs for every reader, on fresh and on saved discoveries.
+    """
+    found: Dict[Tuple[str, ...], Set[str]] = {}
+    names, codes = _STATE_BY_WORDS[country], _STATES[country]
+    town_lengths = {len(t) for t in towns}
+    name_lengths = {len(n) for n in names}
+    left = _MAX_RESEARCH_CHARS
+    for text in dict.fromkeys(texts):
+        left -= len(text)
+        if left < 0:
+            logger.info("region_name_research_cut", count=_MAX_RESEARCH_CHARS)
+            break  # less evidence means fewer corrections, never a wrong one
+        segments = text.split(",")
+        in_words = [tuple(words(s)) for s in segments]
+        for i, here in enumerate(in_words):
+            for n in town_lengths:
+                if len(here) < n:
                     continue
-                full, short = words(state), code.lower()
-                if here[: len(town)] == town and (
-                    here[len(town):] == full or (re.search(rf"\b{code}\b", segment) and here[len(town):][:1] == [short])
-                ):
-                    found.add(code)
-                after = words(segments[i + 1]) if i + 1 < len(segments) else []
-                if here[-len(town):] == town and (
-                    after[: len(full)] == full
-                    or (after[:1] == [short] and re.match(rf"\s*{code}\b", segments[i + 1]))
-                ):
-                    found.add(code)
-    return found
+                if (town := here[:n]) in towns:
+                    rest = here[n:]
+                    code = rest[0].upper() if rest else ""
+                    if rest in names:
+                        found.setdefault(town, set()).add(names[rest])
+                    elif code in codes and re.search(rf"\b{code}\b", segments[i]):
+                        found.setdefault(town, set()).add(code)
+                if (town := here[-n:]) in towns and i + 1 < len(segments):
+                    after = in_words[i + 1]
+                    code = after[0].upper() if after else ""
+                    for size in name_lengths:
+                        if after[:size] in names:
+                            found.setdefault(town, set()).add(names[after[:size]])
+                    if code in codes and re.match(rf"\s*{code}\b", segments[i + 1]):
+                        found.setdefault(town, set()).add(code)
+    # "New York, New York" says nothing about a town called like its state.
+    return {t: {c for c in states if tuple(words(codes[c])) != t} for t, states in found.items()}
 
 
 def _peoples_countries(name: object) -> List[List[str]]:
@@ -157,24 +177,31 @@ def _peoples_countries(name: object) -> List[List[str]]:
 
 def region_name_problems(region: object, payloads: Iterable[object] = ()) -> List[str]:
     """Why this region's name is not true of its towns; empty when nothing says so."""
+    return _problems(region, [text for payload in payloads for text in strings(payload)])
+
+
+def _problems(region: object, texts: List[str]) -> List[str]:
     if not isinstance(region, dict):
         return []
     country = _country(region)
     if country not in _STATES:
         return []
-    texts = [text for payload in payloads for text in strings(payload)]
-    problems = []
     claimed = _claimed_states(region, country)
+    peoples = _peoples_countries(region.get("region_name")) if country == "AU" else []
+    if not claimed and not peoples:
+        return []  # the name says nothing that could be false: no research to read
+    problems = []
     title = words(region.get("region_name"))
     # "New York and New Jersey" may mean the city or the state; either way a town in
     # the state of New York is no contradiction.
     allowed = _states_in(title, country)
-    peoples = _peoples_countries(region.get("region_name")) if country == "AU" else []
-    in_words = [words(t) for t in texts] if peoples else []
+    in_words = [words(t) for t in dict.fromkeys(texts)] if peoples else []
+    known = _TOWN_STATE.get(country, {})
+    towns = {tuple(words(c["name"])) for c in _towns(region)}
+    stated = _state_index({t for t in towns if t not in known}, texts, country) if claimed else {}
     for city in _towns(region):
         town = words(city["name"])
-        known: Dict[str, str] = _TOWN_STATE.get(country, {})
-        states = {known[" ".join(town)]} if " ".join(town) in known else _stated_in(town, texts, country)
+        states = {known[tuple(town)]} if tuple(town) in known else stated.get(tuple(town), set())
         if claimed and len(states) == 1 and not states & allowed and not holds(title, town):
             problems.append(f"{city['name']} is in {_STATES[country][next(iter(states))]}")
         for people in peoples:
@@ -201,9 +228,9 @@ def correct_region_names(region_analysis: Optional[dict], payloads: Iterable[obj
     regions = region_analysis.get("regions") if isinstance(region_analysis, dict) else None
     if not isinstance(regions, list):
         return region_analysis
-    payloads, changed, out = list(payloads), False, []
+    texts, changed, out = [text for payload in payloads for text in strings(payload)], False, []
     for region in regions:
-        problems = region_name_problems(region, payloads)
+        problems = _problems(region, texts)
         if problems:
             name = _name_from_towns(region)
             logger.warning("region_renamed", old=region.get("region_name"), new=name, problems=problems)

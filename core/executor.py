@@ -702,7 +702,7 @@ class WorkflowExecutor:
         """
         # Checked on every replay too (ai-private#47): a region saved before the
         # check existed must not stay in circulation until its entry expires.
-        region_analysis = self._guard_regions(
+        region_analysis = await self._guard_regions(
             cached.get("region_analysis") or {}, cached, job_id
         )
         # A cache HIT must never replay a region with no place_key: hits land
@@ -765,16 +765,23 @@ class WorkflowExecutor:
             state_delta[SessionStateKeys.UNVERIFIED_DISCOVERY] = replayed_verdict
         return state_delta
 
-    def _guard_regions(self, region_analysis: Optional[dict], bundle: dict, job_id: str) -> Optional[dict]:
+    async def _guard_regions(self, region_analysis: Optional[dict], bundle: dict, job_id: str) -> Optional[dict]:
         """The region options after their checks. ``bundle`` holds the discovery
         payloads under their session-state names (a cached bundle, or a job's
         state). Returns the same object when nothing changed. A fault in a check
-        lets the regions through: it must never cost a reader the journey."""
-        try:
-            payloads = [bundle.get(key) for key in RESEARCHER_PAYLOAD_KEYS.values()]
+        lets the regions through: it must never cost a reader the journey.
+
+        In a worker thread: it reads the whole research, and on the event loop
+        every other reader's stream and the health check would wait for it."""
+        payloads = [bundle.get(key) for key in RESEARCHER_PAYLOAD_KEYS.values()]
+
+        def check() -> Optional[dict]:
             checked = keep_discovered_cities(region_analysis, payloads)
             # After the cities: a name is checked against the towns that stay (ai-private#171).
             return correct_region_names(checked, payloads) if self._config.region_name_check else checked
+
+        try:
+            return await asyncio.to_thread(check)
         except Exception as exc:  # noqa: BLE001 - see the docstring
             logger.error(
                 "region_guard_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__
@@ -1270,7 +1277,7 @@ class WorkflowExecutor:
             screen_regions, dropped_regions = keep_evidenced_screen_regions(
                 run_state.region_analysis, _work_kind(work), run_state.book_context
             )
-            checked_regions = self._guard_regions(screen_regions, session.state, job_id)
+            checked_regions = await self._guard_regions(screen_regions, session.state, job_id)
             if dropped_regions or checked_regions is not screen_regions:
                 await self._session_service.append_event(
                     session,
@@ -2872,7 +2879,7 @@ class WorkflowExecutor:
             SessionStateKeys.LAST_SUGGESTIONS: [chip],
         }
         if cached is not None:
-            regions = self._guard_regions(cached.get("region_analysis") or {}, cached, job_id)
+            regions = await self._guard_regions(cached.get("region_analysis") or {}, cached, job_id)
             state.update(self._replayed_discovery(cached, regions))
         if request_source is not None:
             state[SessionStateKeys.REQUEST_SOURCE] = request_source.to_state()
