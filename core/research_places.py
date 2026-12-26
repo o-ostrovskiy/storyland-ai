@@ -47,6 +47,8 @@ def _landmark_role(label: Optional[str], kind: str) -> Optional[str]:
     role = "_".join(label.strip().lower().split())
     if role in ("in_book", "mentioned_in_book"):
         return "in_book" if kind == DEFAULT_WORK_KIND else "in_work"
+    if role in ("filmed", "set", "filmed_and_set"):  # screen_v6; ``label`` keeps which one
+        return "in_work"
     if role == "suggested_for_atmosphere":
         return "mood_only"
     return role

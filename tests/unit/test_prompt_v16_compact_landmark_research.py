@@ -66,6 +66,5 @@ def test_films_and_series_keep_their_own_landmark_researcher():
     """The screen overlay replaces this agent, so v16 does not reach films."""
     for kind in ("film", "series"):
         assert for_kind(kind, "v16").landmark_researcher == for_kind(kind, "v15").landmark_researcher
-        assert _FORMAT_START not in for_kind(kind, "v16").landmark_researcher
     book15, book16 = dataclasses.asdict(for_kind("book", "v15")), dataclasses.asdict(for_kind("book", "v16"))
     assert [k for k in book15 if book15[k] != book16[k]] == ["landmark_researcher"]

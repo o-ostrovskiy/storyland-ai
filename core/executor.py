@@ -131,7 +131,7 @@ from .cache_version import (
 )
 from .guardrails.filming_places import name_filming_only_cities
 from .guardrails.region_cities import keep_discovered_cities
-from .guardrails.region_names import correct_region_names
+from .guardrails.region_names import correct_region_names, name_film_regions_after_towns
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
 from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .research_places import build_places
@@ -786,7 +786,8 @@ class WorkflowExecutor:
             if self._config.region_name_check:
                 checked = correct_region_names(checked, payloads)
             if kind in SCREEN_WORK_KINDS:
-                return checked  # its own overlay says which places are filmed and which are story
+                # Its own overlay says which places are filmed and which are story.
+                return name_film_regions_after_towns(checked) if self._config.region_name_check else checked
             # ai-private#85. Without a search, "only filmed there" is model memory.
             unverified = bundle.get(SessionStateKeys.UNVERIFIED_DISCOVERY) or ()
             return name_filming_only_cities(

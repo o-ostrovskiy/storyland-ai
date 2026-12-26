@@ -157,6 +157,23 @@ def label_filming_only_stops(
     return holder
 
 
+def stops_shot_where_they_happen(itinerary: Optional[dict], landmark_discovery: object) -> List[dict]:
+    """A film's stops that the research labels ``filmed_and_set`` (ai-private#129).
+
+    The café where Amélie works is a place of the story and a filming place. Its text may
+    say so, and that is no reason to take the first claim away
+    (``screen_claims.demote_set_here_described_as_filming``).
+    """
+    both = [m for m in _entries(landmark_discovery, "landmarks") if _label(m.get("landmark_type")) == "filmed_and_set"]
+    found = []
+    for city in (itinerary or {}).get("cities") or [] if both else []:
+        town = str(city.get("name") or "").split() if isinstance(city, dict) else []
+        for stop in city.get("stops") or [] if isinstance(city, dict) else []:
+            if isinstance(stop, dict) and any(_is_place(stop.get("name"), m.get("name"), town) for m in both):
+                found.append(stop)
+    return found
+
+
 def _starts_with(sentence: str, names: Iterable[object]) -> bool:
     head = words(sentence)
     return any(n and n in (head[: len(n)], head[1 : len(n) + 1]) for n in map(words, names))

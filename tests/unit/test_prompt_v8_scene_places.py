@@ -111,10 +111,10 @@ def test_landmark_info_address_is_optional_so_v7_payloads_still_load():
     assert new.address == "Avinguda del Tibidabo 31"
 
 
-def test_films_and_series_keep_the_v7_landmark_formatter():
+def test_films_and_series_keep_their_own_landmark_formatter():
     """Eng Lead on ai#337: the screen overlay replaces the landmark researcher, so
     the v8 book formatter (in_book/model labels, mood_only last) must not reach a
-    film or series. The overlay pins v7's formatter for screen kinds."""
+    film or series. The overlay has its own formatter for screen kinds (v7's text until screen_v5)."""
     from agents import work_prompts
 
     work_prompts._cache.clear()
@@ -122,8 +122,7 @@ def test_films_and_series_keep_the_v7_landmark_formatter():
         assert work_prompts.for_kind("book", "v19").landmark_formatter == _current_block(load_prompts("v8").landmark_formatter)
         for kind in ("film", "series"):
             formatter = work_prompts.for_kind(kind).landmark_formatter
-            assert formatter == _current_block(load_prompts("v7").landmark_formatter), kind
-            assert '"mood_only"' not in formatter, kind
+            assert '"in_book"' not in formatter and '"filmed_and_set"' in formatter, kind
     finally:
         work_prompts._cache.clear()
 

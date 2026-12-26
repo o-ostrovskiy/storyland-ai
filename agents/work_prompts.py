@@ -6,18 +6,18 @@ path never reads the screen overlay, so its instructions are byte-identical
 (pinned in ``tests/unit/test_work_kind.py``).
 
 ``for_kind("film")`` / ``for_kind("series")`` return the book set with the
-screen overlay ``agents/prompts/screen_v5.json`` applied (ai-private#67 Part 2;
-screen_v5 since 2026-12-14, see ``evaluation/PROMPT_CHANGELOG.md``):
+screen overlay ``agents/prompts/screen_v6.json`` applied (ai-private#67 Part 2;
+screen_v6 since 2026-12-26, see ``evaluation/PROMPT_CHANGELOG.md``):
 ``replace`` swaps an agent's whole instruction (the context researcher and
 formatter, the city, landmark and creator researchers, and since prompt v8 the
-landmark formatter, pinned to v7's text), ``append`` adds a section to the book
+landmark formatter), ``append`` adds a section to the book
 text (the trip composer's Step 6 filmed_here / set_here rules, and the region
 analyzer's film rule). Until screen_v2 the trip composer was replaced too,
 pinned to v8's text; that kept v10's "no reader preferences" and v12's plain
 words and no-markdown rules away from films (QA 2026-12-09: "For the moderate
 budget traveller" on Notting Hill). Since screen_v3 films get the current book
-composer: it already reads the v7 labels a film's landmark formatter writes
-("mentioned in book" as in_book), and Step 6 says how to read the book terms.
+composer: Step 6 says how to read the book terms and the labels that a film's
+landmark formatter writes ("filmed", "set", "filmed_and_set" since screen_v6).
 The screen path adds no agents, only different instructions.
 
 Why the overlay is not in ``_PROMPT_MODULES`` (``core/cache_version.py``): that
@@ -44,7 +44,7 @@ from agents.prompts import (
 from models.work import DEFAULT_WORK_KIND, WorkKind
 
 _KNOWN_KINDS = frozenset(get_args(WorkKind))
-SCREEN_PROMPT_VERSION = "screen_v5"
+SCREEN_PROMPT_VERSION = "screen_v6"
 _SCREEN_OVERLAY = Path(__file__).parent / "prompts" / f"{SCREEN_PROMPT_VERSION}.json"
 _cache: dict[str, AgentPrompts] = {}
 
