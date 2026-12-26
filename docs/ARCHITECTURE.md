@@ -2,7 +2,9 @@
 
 This document explains key design decisions in the StoryLand AI project and the rationale behind them.
 
-> Reconciled against `main` on 2026-07-19 (MYS-554). Per engineering-standards §6, a PR that makes a new architecture decision appends a dated numbered entry here in the same PR.
+> Reconciled against `main` on 2026-07-19 (MYS-554). Per engineering-standards §6, a PR that makes a new architecture decision records it in the same PR.
+>
+> **A new decision does not go into this file.** Since 2026-12-25 each one is its own file in [`decisions/`](decisions/README.md), so two pull requests never take the same number or edit the same lines (storyland-ai-private#104). The numbered entries below stay as they are; a dated addendum to one of them still goes under it.
 
 ---
 

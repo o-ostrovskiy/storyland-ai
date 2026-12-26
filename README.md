@@ -564,7 +564,7 @@ cp storyland_sessions_v2.db backup_$(date +%Y%m%d).db  # Backup
 
 ## Documentation
 
-- **[Architecture Decisions](docs/ARCHITECTURE.md)** - ADRs explaining key design choices
+- **[Architecture Decisions](docs/ARCHITECTURE.md)** - ADRs explaining key design choices (1 to 61); newer ones are one file each in [`docs/decisions/`](docs/decisions/README.md)
 - **[Evaluation & Observability](evaluation/README.md)** - Quality evaluation pipeline and Langfuse token/cost tracking
 
 ---
