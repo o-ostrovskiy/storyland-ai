@@ -46,4 +46,5 @@ place, `book_published` to the book. The check reads them next to the sentences,
 after the book came out take the claim out even when the research repeats it, and years that cover it support the claim.
 The year of a museum or of the author's birth in that field is ignored. The publication year is asked of
 `author_researcher` and not of the book-context step, because that step also serves the near-me flow, whose saved
-answers would refill for nothing. The default stays `research` until a live run shows how often the years are filled.
+answers would refill for nothing. A title that stands for a series ("Harry Potter", "the last Harry Potter book", "Neapolitan Novels") has one year for
+several books, so no sentence about it is taken out. The default stays `research` until a live run shows how often the years are filled.

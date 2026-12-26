@@ -276,3 +276,40 @@ def test_the_researchers_are_asked_for_the_years():
         "trip_composer": ("author_years start after book_published",),
     }.items():
         assert all(w in getattr(prompts, agent) and w not in getattr(old, agent) for w in words), agent
+
+
+# --- a title that is a series (review of 2026-12-26) ---
+
+HOTEL = {"name": "The Balmoral", "match_type": "historical", "grounding_source": "x", "book_hook": None, "notes": None}
+LAST = "J.K. Rowling finished Harry Potter and the Deathly Hallows here in 2007."
+
+
+def _series(title, reason, written=LAST, published="1997", years="2007", author="J.K. Rowling"):
+    stop = {**HOTEL, "reason": reason}
+    site = {"name": "The Balmoral", "type": "hotel", "city": "Edinburgh", "author_years": years, "written_here": written}
+    weaken_unsupported_writing_claims({"cities": [{"stops": [stop]}]}, [{"author_sites": [site], "book_published": published}], author, title)
+    return stop["match_type"] == "historical"
+
+
+@pytest.mark.parametrize("mode", ["research", "dates"])
+@pytest.mark.parametrize("title, reason, written", [
+    # One year stands for seven books, so a later place contradicts nothing.
+    ("Harry Potter", "J.K. Rowling finished the last Harry Potter book in this hotel.", LAST),
+    ("Harry Potter", "J.K. Rowling finished Harry Potter here.", LAST),
+    ("The Harry Potter Series", "J.K. Rowling finished the story here.", LAST),
+    ("Neapolitan Novels", "Elena Ferrante wrote the third volume of the novel here.", "Ferrante wrote the third volume here in 2007."),
+])
+def test_a_later_place_does_not_contradict_a_series(monkeypatch, mode, title, reason, written):
+    monkeypatch.setenv("WRITTEN_HERE_CHECK", mode)
+    assert _series(title, reason, written, author="Elena Ferrante" if "Ferrante" in reason else "J.K. Rowling")
+
+
+@pytest.mark.parametrize("title, reason, written", [
+    # The first volume alone came out before she came there.
+    ("Harry Potter and the Philosopher's Stone", "J.K. Rowling wrote the book here.", LAST),
+    ("Harry Potter and the Philosopher's Stone", "J.K. Rowling wrote the book here.", "J.K. Rowling wrote the book here."),
+    # Nothing says that it is a series.
+    ("Emma", "J.K. Rowling wrote Emma here.", "J.K. Rowling wrote Emma here."),
+])
+def test_a_single_book_is_still_contradicted(title, reason, written):
+    assert not _series(title, reason, written)
