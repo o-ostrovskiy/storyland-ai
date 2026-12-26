@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
+import httpx
 import pytest
 
 from core import wikidata as wd
@@ -67,12 +70,27 @@ class FakeToolset:
         self.closed = True
 
 
+def _is_alias_query(args: dict[str, Any]) -> bool:
+    return "skos:altLabel" in args.get("sparql", "")
+
+
+def _no_aliases(args: dict[str, Any]) -> dict[str, Any]:
+    """The alias query's answer when no hit has an alias: one row per item."""
+    qids = re.findall(r"wd:(Q[0-9]+)", args["sparql"])
+    return _answer("\n".join([";item;aliases", *(f"{i};{q};" for i, q in enumerate(qids))]) + "\n")
+
+
 def _replaying(place: str) -> tuple[FakeToolset, list[FakeTool]]:
-    """A toolset that answers each recorded call with what the server said."""
+    """A toolset that answers each recorded call with what the server said.
+
+    The alias query came after the recordings (ai-private#101), so its answer is
+    written here, not recorded: no hit has an alias."""
     recorded = _recorded(place)
 
     def by_arguments(tool: str):
         def answer(args):
+            if _is_alias_query(args):
+                return _no_aliases(args)
             # K is compared on its own (test_every_sparql_sent_…): the
             # recordings were made with K=500, the source now sends the cap.
             sent = {k: v for k, v in args.items() if k != "K"}
@@ -102,8 +120,8 @@ async def test_the_lookup_runs_unchanged_on_the_servers_answers(place, qid, work
     assert lookup.place_qid == qid
     assert len(lookup.works) == works
     assert all(wd.is_qid(w.work_qid) and wd.is_qid(w.location_qid) for w in lookup.works)
-    # One search, then the three fixed templates; never the extra tool.
-    assert [len(t.calls) for t in tools] == [1, 3, 0]
+    # One search, then the four fixed templates; never the extra tool.
+    assert [len(t.calls) for t in tools] == [1, 4, 0]
     assert toolset.listed == 1
 
 
@@ -120,9 +138,12 @@ async def test_every_sparql_sent_is_one_of_the_fixed_templates():
     toolset, tools = _replaying("dublin")
     await lookup_works_set_in(McpWikidataSource(toolset), "Dublin")
     sparql = tools[1].calls
-    assert sparql[0]["sparql"].startswith("SELECT ?item ?sitelinks ?coord WHERE {")
-    assert sparql[1]["sparql"] == wd.works_by_location_query("Q1761")
-    assert sparql[2]["sparql"].startswith("SELECT ?work ?workLabel ?authorLabel")
+    assert sparql[0]["sparql"].startswith("SELECT ?item (GROUP_CONCAT(")
+    assert sparql[1]["sparql"].startswith("SELECT ?item ?sitelinks ?coord WHERE {")
+    assert sparql[2]["sparql"] == wd.works_by_location_query("Q1761")
+    assert sparql[3]["sparql"].startswith("SELECT ?work ?workLabel ?authorLabel")
+    # The name the reader typed is data for the search tool, never part of a query.
+    assert not any("Dublin" in call["sparql"] for call in sparql)
     # The server's row cap sits above the location template's LIMIT, so that
     # query is never cut; an answer that reaches it is refused (below).
     assert {call["K"] for call in sparql} == {wd._MCP_ROW_CAP}
@@ -145,6 +166,8 @@ async def test_an_answer_cut_at_the_row_cap_is_unavailable_not_found():
 
     def sparql(args):
         query = args["sparql"]
+        if _is_alias_query(args):
+            return _no_aliases(args)
         if query.startswith("SELECT ?item"):
             return _answer(";item;sitelinks;coord\n0;Q1761;239;Point(-6.26 53.35)\n")
         if "?loc" in query:
@@ -163,6 +186,88 @@ async def test_an_answer_one_row_under_the_cap_is_kept():
     toolset = FakeToolset([FakeTool("execute_sparql", _answer(_table(["work", "loc"], wd._MCP_ROW_CAP - 1)))])
     rows = await McpWikidataSource(toolset).sparql(wd.works_by_location_query("Q1761"))
     assert len(rows) == wd._MCP_ROW_CAP - 1
+
+
+# --- a place searched by an alias (ai-private#101) ----------------------------
+
+NYC_SEARCH = "Q60: New York City — most populous city in the United States\nQ990: NYC Ferry — ferry network\n"
+NYC_ALIASES = ";item;aliases\n0;Q60;The Big Apple\u241fNYC\n1;Q990;\n"
+
+
+def _nyc_toolset(aliases: Any, search: str = NYC_SEARCH) -> tuple[FakeToolset, FakeTool]:
+    def sparql(args):
+        query = args["sparql"]
+        if _is_alias_query(args):
+            return aliases
+        if query.startswith("SELECT ?item"):
+            return _answer(";item;sitelinks;coord\n0;Q60;420;Point(-74.0 40.7)\n")
+        if "?loc" in query:
+            return _answer(";work;loc\n0;Q465360;Q60\n")
+        return _answer(";work;workLabel;authorLabel\n0;Q465360;Washington Square;Henry James\n")
+
+    tool = FakeTool("execute_sparql", sparql)
+    return FakeToolset([FakeTool("search_items", _answer(search)), tool]), tool
+
+
+def _http_nyc() -> HttpWikidataSource:
+    """The HTTP transport's answers for the same place: its search keeps the alias."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"search": [
+                {"id": "Q60", "label": "New York City", "aliases": ["NYC"], "match": {"type": "alias", "text": "NYC"}},
+            ]})
+        query = parse_qs(request.content.decode())["query"][0]
+        cell = lambda v: {"type": "uri", "value": E + v} if wd.is_qid(v) else {"type": "literal", "value": v}  # noqa: E731
+        if "?sitelinks" in query:
+            row = {"item": "Q60", "sitelinks": "420", "coord": "Point(-74.0 40.7)"}
+        elif "?workLabel" in query:
+            row = {"work": "Q465360", "workLabel": "Washington Square", "authorLabel": "Henry James"}
+        else:
+            row = {"work": "Q465360", "loc": "Q60"}
+        return httpx.Response(200, json={"results": {"bindings": [{k: cell(v) for k, v in row.items()}]}})
+
+    return HttpWikidataSource(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+
+@pytest.mark.parametrize("name", ["NYC", "New York City"], ids=["alias", "label"])
+async def test_an_alias_resolves_to_the_same_place_on_both_transports(name):
+    toolset, _tool = _nyc_toolset(_answer(NYC_ALIASES))
+    over_mcp = await lookup_works_set_in(McpWikidataSource(toolset), name)
+    assert (over_mcp.status, over_mcp.place_qid) == ("found", "Q60")
+    if name == "NYC":
+        over_http = await lookup_works_set_in(_http_nyc(), name)
+        assert (over_http.status, over_http.place_qid) == ("found", "Q60")
+
+
+async def test_a_hit_whose_label_and_aliases_both_differ_is_still_dropped():
+    """The search is semantic, so the exact-name rule has to stay."""
+    toolset, _tool = _nyc_toolset(_answer(NYC_ALIASES))
+    lookup = await lookup_works_set_in(McpWikidataSource(toolset), "Gotham")
+    assert (lookup.status, lookup.reason) == ("not_found", "no entity with that name")
+
+
+@pytest.mark.parametrize(
+    "aliases",
+    [
+        {"error": "MCP tool execution failed: 503"},
+        _answer("SPARQL query returned no data.\nRe-discover QIDs with search tools, then retry."),
+        _answer("java.util.concurrent.ExecutionException: QueryTimeoutException"),
+    ],
+    ids=["error", "empty", "malformed"],
+)
+async def test_a_failed_alias_fetch_is_unavailable_never_no_aliases(aliases):
+    """The query answers one row per item, aliases or not, so an empty
+    answer is a failure too. Read as "no aliases" it would say not_found."""
+    toolset, _tool = _nyc_toolset(aliases)
+    assert (await lookup_works_set_in(McpWikidataSource(toolset), "NYC")).status == "unavailable"
+
+
+async def test_no_alias_query_is_sent_when_every_hit_already_has_the_name():
+    toolset, tool = _nyc_toolset(AssertionError("not needed"), search="Q60: New York City — city")
+    lookup = await lookup_works_set_in(McpWikidataSource(toolset), "New York City")
+    assert lookup.place_qid == "Q60"
+    assert not any(_is_alias_query(call) for call in tool.calls)
 
 
 # --- the allow-list -----------------------------------------------------------

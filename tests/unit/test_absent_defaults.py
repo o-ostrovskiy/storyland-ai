@@ -75,6 +75,7 @@ def test_a_config_that_has_the_field_is_read_as_is_and_logs_nothing():
         "cache_ttl_seconds", "cache_max_entries", "cache_backend", "cache_dir",
         "retry_exp_base", "retry_max_delay", "retry_attempts", "rec_min_results",
         "discovery_research_model_name", "discovery_research_thinking_level",
+        "region_name_check", "source_link_max_age_days",
     )}
     with structlog.testing.capture_logs() as logs:
         ec = ExecutorConfig.from_config(_legacy_config(cache_enabled=False, **full))
@@ -112,9 +113,10 @@ def test_an_unreadable_module_changes_the_cache_version(monkeypatch):
 def test_an_unreadable_prompt_hash_is_logged(monkeypatch):
     import agents.prompts as prompts
 
-    monkeypatch.setattr(prompts, "prompt_content_hash", lambda: (_ for _ in ()).throw(FileNotFoundError("v9.json")))
+    monkeypatch.setattr(prompts, "load_prompts", lambda: (_ for _ in ()).throw(FileNotFoundError("v9.json")))
     with structlog.testing.capture_logs() as logs:
-        assert cache_version._prompt_data_hash() == cache_version._UNREADABLE
+        texts = cache_version.FLOW_TEXTS["discovery"]
+        assert cache_version._prompt_data(texts, "discovery") == cache_version._UNREADABLE
     assert _warnings(logs, "cache_version_prompt_unreadable")
 
 

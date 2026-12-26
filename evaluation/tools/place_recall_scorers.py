@@ -180,7 +180,11 @@ def match_strength(gold: Dict[str, Any], stop: Dict[str, Any]) -> int:
     """
     if not _cities_compatible(gold.get("city", ""), stop.get("city", "")):
         return 0
-    haystack = set(tokens(f"{stop.get('name', '')} {stop.get('address', '')}"))
+    return _longest_name_in(gold, set(tokens(f"{stop.get('name', '')} {stop.get('address', '')}")))
+
+
+def _longest_name_in(gold: Dict[str, Any], haystack: set) -> int:
+    """Tokens in the longest name of ``gold`` whose every token is in ``haystack``."""
     if not haystack:
         return 0
     best = 0
@@ -204,14 +208,20 @@ def match_places(
 ) -> Dict[str, Optional[int]]:
     """Map each gold place name to the index of the stop that names it, or None."""
     # One-to-one: a returned stop counts for at most one gold place, so a single
-    # stop never inflates recall twice. Strongest (most specific) pairs first.
+    # stop never inflates recall twice. Strongest (most specific) pairs first; at
+    # equal strength, a stop whose own name holds the gold name goes before one
+    # that needs its address (ai-private#162: "The Moscow Kremlin" stands on "Red
+    # Square", and must not be used up by the gold place Red Square).
     matches: Dict[str, Optional[int]] = {g["name"]: None for g in gold_places}
-    pairs = sorted(
-        ((match_strength(g, stop), gi, si) for gi, g in enumerate(gold_places) for si, stop in enumerate(stops)),
-        key=lambda p: (-p[0], p[1], p[2]),
-    )
+    pairs = []
+    for gi, g in enumerate(gold_places):
+        for si, stop in enumerate(stops):
+            strength = match_strength(g, stop)
+            by_name = _longest_name_in(g, set(tokens(stop.get("name", "")))) == strength
+            pairs.append((strength, by_name, gi, si))
+    pairs.sort(key=lambda p: (-p[0], not p[1], p[2], p[3]))
     used: set = set()
-    for strength, gi, si in pairs:
+    for strength, _by_name, gi, si in pairs:
         name = gold_places[gi]["name"]
         if strength == 0:
             break

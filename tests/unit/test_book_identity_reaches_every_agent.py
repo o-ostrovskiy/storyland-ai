@@ -88,9 +88,9 @@ def test_a_plain_title_keeps_its_key_byte_for_byte():
 
 
 def test_the_identity_text_and_its_wiring_flip_the_cache_version():
-    # The block lives in agents.prompts, which the version fingerprints, so a
-    # text edit flips it; the discovery factories are fingerprinted too, so a
+    # The version fingerprints the function that builds the block, and the block's
+    # text (test_flow_cache_keys.py), so an edit of either flips it; the discovery factories are fingerprinted too, so a
     # wiring edit (an agent gaining or losing the block) flips it as well.
     assert prompts_module.book_identity_block.__module__ == "agents.prompts"
-    for module in ("agents.prompts", "agents.book_context_agent", "agents.discovery_agents", "agents.region_analyzer_agent"):
+    for module in ("agents.prompts:book_identity_block", "agents.book_context_agent", "agents.discovery_agents", "agents.region_analyzer_agent"):
         assert module in cache_version._PROMPT_MODULES, module

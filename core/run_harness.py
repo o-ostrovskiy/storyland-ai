@@ -52,6 +52,9 @@ class RunCapture:
     captured_queries: dict[str, list[str]] = field(default_factory=dict)
     # Authors with any search receipt. A receipt can name sources and no queries.
     searched_authors: set[str] = field(default_factory=set)
+    # Authors whose answer ended in an error (a refusal, an empty one): the run goes
+    # on without them, so its result can be thin (ai-private#157).
+    failed_authors: set[str] = field(default_factory=set)
     # The passages of an author's text that Gemini ties to a web page it found.
     cited_texts: dict[str, list[str]] = field(default_factory=dict)
 
@@ -92,7 +95,8 @@ async def pump_events(
         google_search queries they ran (either receipt channel, see
         ``common.search_grounding``) into ``capture.captured_queries``.
         An author with any receipt, sources-only included, is added to
-        ``capture.searched_authors``.
+        ``capture.searched_authors``, and one whose answer carries an error
+        code to ``capture.failed_authors``.
       * ``track_final_response``: the last event for which
         ``is_final_response()`` is true is stored on ``capture.final_response``.
     """
@@ -107,6 +111,8 @@ async def pump_events(
         ):
             author = getattr(event, "author", None)
             if capture is not None and author in capture_authors:
+                if getattr(event, "error_code", None):
+                    capture.failed_authors.add(author)
                 receipts = extract_search_metadata(event)
                 if receipts is not None and (receipts.queries or receipts.sources):
                     capture.searched_authors.add(author)

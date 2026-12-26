@@ -18,8 +18,13 @@ response carries no search receipt, the same request is sent once more:
   place cannot support a stop; every work uses it for the author and
   book-context researchers (storyland-ai-private#7).
 
+* always, when Gemini refused the answer (``RECITATION``: it was too close to a
+  published text) and sent no text. The refusal is a matter of one answer's
+  wording: *The Name of the Rose* was refused once and answered in full on the
+  next run (storyland-ai-private#157).
+
 The second response is used only if it is a complete answer and it did search, or if the first one was a
-written-out call. Nothing is relaxed downstream: a researcher that still has
+written-out call or a refusal. Nothing is relaxed downstream: a researcher that still has
 not searched is still unverified.
 
 There is one retry, never a loop. ``max_seconds`` limits what it can add to the
@@ -60,6 +65,13 @@ def is_written_out_search_call(response: LlmResponse) -> bool:
     return bool(_WRITTEN_OUT_CALL.search(text))
 
 
+def is_refused_recitation(response: LlmResponse) -> bool:
+    """True when Gemini stopped the answer as a recitation and sent no text."""
+    code = getattr(response, "error_code", None)
+    parts = getattr(getattr(response, "content", None), "parts", None) or []
+    return str(getattr(code, "value", code)) == "RECITATION" and not any(p.text for p in parts)
+
+
 class SearchRetryLlm(BaseLlm):
     """A researcher's model that repeats a request once if no search was run."""
 
@@ -86,7 +98,10 @@ class SearchRetryLlm(BaseLlm):
         first = [r async for r in self.inner.generate_content_async(llm_request)]
         took = time.monotonic() - started
         written_out = any(is_written_out_search_call(r) for r in first)
-        if _failed(first) or _searched(first) or not (written_out or self.any_unsearched):
+        refused = any(is_refused_recitation(r) for r in first)
+        if not refused and (
+            _failed(first) or _searched(first) or not (written_out or self.any_unsearched)
+        ):
             for response in first:
                 yield response
             return
@@ -110,10 +125,10 @@ class SearchRetryLlm(BaseLlm):
         logger.info(
             "researcher_search_retried",
             agent=self.agent_name,
-            reason="written_out_call" if written_out else "no_search",
+            reason="recitation" if refused else "written_out_call" if written_out else "no_search",
             status=status,
         )
-        use_second = searched or (written_out and usable)
+        use_second = searched or ((written_out or refused) and usable)
         for response in second if use_second else first:
             response.custom_metadata = {**(response.custom_metadata or {}), SEARCH_RETRY: status}
             yield response
