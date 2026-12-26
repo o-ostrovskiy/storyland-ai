@@ -344,6 +344,10 @@ async def test_the_second_reader_of_any_region_pays_for_nothing(monkeypatch, key
     first = copy.deepcopy(ANSWERS["region_analyzer"]["regions"][0])
     second = {**copy.deepcopy(first), "region_id": 2, "region_name": "Trieste, Italy", "country_code": "IT",
               "primary_locality": "Trieste", "cities": [{"name": "Trieste", "country": "Italy"}]}
+    desk.answers["city_formatter"] = {"cities": [
+        {"name": "Dublin", "country": "Ireland", "relevance": "Bloom walks it."},
+        {"name": "Trieste", "country": "Italy", "relevance": "Joyce lived there."},
+    ]}
     if keyless:  # a region with no place_key: null in a replay, absent in a fresh run
         del first["primary_locality"], second["primary_locality"]
     desk.answers["region_analyzer"] = {"regions": [first, second], "analysis_note": ""}
