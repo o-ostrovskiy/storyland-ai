@@ -144,7 +144,16 @@ from pathlib import Path
 # and place_to_story_formatter, find films and series for a place. They run in a
 # workflow of their own (core/place_stories.py), so every place_to_book
 # text is v17's.
-CURRENT_PROMPT_VERSION = "v18"
+# v19 (2026-12-25, storyland-ai-private#174): v18 + the near-me flow's location is
+# data, as v17 made the typed place. The two local_atmosphere agents quote the
+# reader's location label once, inside a <location> block declared as data, and
+# the rest of their text says LOCATION; the local_atmosphere user message no
+# longer carries the label (the executor keys the saved outing on it directly).
+# The label is cleaned like a typed place (common.place_text). Only those two
+# agents and that message changed. The saved outings refill, which this change
+# needs; the discovery and compose caches refill once, and the place2book key
+# moves to place2book:v3:v19:…, a flush that this change does not need.
+CURRENT_PROMPT_VERSION = "v19"
 
 _PROMPTS_DIR = Path(__file__).parent / "prompts"
 _cache: dict[str, "AgentPrompts"] = {}

@@ -26,10 +26,12 @@ from core.reading_highlights import (
 )
 
 
-def test_current_is_v18_which_keeps_the_v12_block():
+def test_current_is_v19_which_keeps_the_v12_block():
     # v15 renders exactly what v14 does (test_prompt_renders_unchanged.py); v16
-    # changes only landmark_researcher, which is not a writer.
-    assert CURRENT_PROMPT_VERSION == "v18"
+    # changes only landmark_researcher, which is not a writer. v19 changes only
+    # the near-me location lines (test_location_label_is_data.py); the block is
+    # added in code, so the local_atmosphere_formatter keeps it.
+    assert CURRENT_PROMPT_VERSION == "v19"
 
 
 def test_v12_json_is_v11_plus_the_composer_lines_only():

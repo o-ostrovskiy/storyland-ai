@@ -24,7 +24,7 @@ def test_v11_rules_are_still_current():
     # v12 (2026-12-09) adds the clarity block on top; v11's expansion rules carry over.
     # v13 changes only the book-recommendation formatter, v14 only place-to-book; v15
     # moves fixed text out of the code and changes no rendered prompt.
-    assert CURRENT_PROMPT_VERSION in ("v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18")
+    assert CURRENT_PROMPT_VERSION in ("v11", "v12", "v13", "v14", "v15", "v16", "v17", "v18", "v19")
 
 
 def test_v11_is_v10_plus_the_two_expansion_agents_only():
