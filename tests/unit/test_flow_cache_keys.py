@@ -63,6 +63,10 @@ SENDS = {
         *_instructions(create_place_to_book_workflow("m", google_search, "Dublin")),
         build_place_to_book_prompt("Dublin"), prompt_message("place_to_book_no_research"),
     ],
+    "place_to_book_mentions": lambda: [
+        *_instructions(create_place_to_book_workflow("m", google_search, "Dublin", mentions=True)),
+        build_place_to_book_prompt("Dublin"), prompt_message("place_to_book_no_research"),
+    ],
     "place_to_story": lambda: [
         *_instructions(create_place_to_story_workflow("m", google_search, "Dublin")),
         prompt_message("place_to_story"), prompt_message("place_to_story_again"),
@@ -81,6 +85,7 @@ KEYS = {
     "discovery": lambda: compute_cache_version("m"),
     "compose": lambda: compute_compose_cache_version("m", 100),
     "place_to_book": lambda: cache_key("Dublin"),
+    "place_to_book_mentions": lambda: cache_key("Dublin", mentions=True),
     "place_to_story": lambda: story_cache_key("Dublin"),
     "near_me": lambda: compute_side_flow_cache_version("local_atmosphere", "m"),
     "expand": lambda: compute_side_flow_cache_version("expand", "m"),
@@ -157,3 +162,10 @@ def test_the_wikidata_texts_move_only_the_wikidata_runs(version_file):
     for name in WIKIDATA_ONLY:
         version_file("messages", name)
         assert cache_key("Dublin") == production and cache_key("Dublin", "both") != both, name
+
+
+def test_place_answers_saved_under_the_version_number_are_still_read():
+    """The change of keys refills nothing by itself. When one of these goes red, the texts
+    of that flow changed: its saved answers must refill, and its line here can go."""
+    assert cache_key("Lisbon") == "place2book:v3:v18:lisbon"
+    assert story_cache_key("Lisbon") == "place2story:v2:v18:lisbon"

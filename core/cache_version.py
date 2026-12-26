@@ -174,20 +174,34 @@ FLOW_TEXTS = {
         messages=("place_to_book", "place_to_book_no_research"),
         blocks=(
             "place_to_book_crime_history_searches", "place_to_book_nonfiction_searches",
-            "place_to_book_love_family_searches", "no_tools",
+            "place_to_book_love_family_searches",
         ),
     ),
     "place_to_story": FlowTexts(
         agents=("place_to_story_researcher", "place_to_story_formatter"),
         messages=("place_to_story", "place_to_story_again"),
-        blocks=("place_to_story_searches", "no_tools"),
+        blocks=("place_to_story_searches",),
     ),
 }
+# What PLACE_MENTIONS_ENABLED adds to the place flow (ai-private#86). It is a part of the
+# key of its own, so the answers saved without it stay as they are.
+FLOW_TEXTS["place_to_book_mentions"] = FlowTexts(
+    agents=(), blocks=("place_to_book_mentions", "place_to_book_mentions_format")
+)
 # A Wikidata run also sends the records note; production runs without it.
 FLOW_TEXTS["place_to_book_wikidata"] = replace(
     FLOW_TEXTS["place_to_book"],
     messages=(*FLOW_TEXTS["place_to_book"].messages, "wikidata_records_note", "place_to_book_no_evidence"),
 )
+
+
+# Place answers saved before ai-private#187 sit under the version number. While the
+# texts are the ones that number stood for, the key keeps it, so the change of keys
+# itself refills nothing. Any edit of those texts gives another digest and a new key.
+_SAVED_UNDER_VERSION = {
+    "296adc0d7e4d": "v18",  # place_to_book
+    "501624e3f50e": "v18",  # place_to_story
+}
 
 
 def _prompt_data(texts: FlowTexts, flow: str) -> str:
@@ -207,7 +221,8 @@ def _prompt_data(texts: FlowTexts, flow: str) -> str:
 
 def flow_prompt_label(flow: str) -> str:
     """The part of a place key that moves when the flow's own prompt texts change."""
-    return hashlib.sha1(_prompt_data(FLOW_TEXTS[flow], flow).encode("utf-8")).hexdigest()[:12]
+    digest = hashlib.sha1(_prompt_data(FLOW_TEXTS[flow], flow).encode("utf-8")).hexdigest()[:12]
+    return _SAVED_UNDER_VERSION.get(digest, digest)
 
 
 def compute_cache_version(
@@ -287,7 +302,6 @@ SIDE_FLOWS = {
         modules=("agents.book_recommendation_agent", "models.book"),
         agents=("book_recommendation_researcher", "book_recommendation_formatter"),
         messages=("book_recommendation",),
-        blocks=("no_tools",),
     ),
 }
 

@@ -47,6 +47,31 @@ class PlaceBookCandidate(BaseModel):
     why_it_fits: str = Field(
         description="1-2 sentences on why this book suits a trip to the place"
     )
+    match_type: Literal["literal", "vibe"] = Field(
+        description=(
+            "'literal' = the story is set in the place | "
+            "'vibe' = it evokes the place's mood but is not set there"
+        )
+    )
+    maps_to: Optional[str] = Field(
+        default=None,
+        description=(
+            "Real location the story maps to (literal matches only). "
+            "MUST be null for vibe matches."
+        ),
+    )
+    kind: Optional[BookKind] = Field(
+        default=None, description="What kind of story it is; null when unknown"
+    )
+    classic: bool = Field(
+        default=False, description="True for a book that most readers already know"
+    )
+
+
+class PlaceBookCandidateWithMention(PlaceBookCandidate):
+    """The formatter's candidate when mentions are on (ai-private#86). A class of its own:
+    without the switch, the model's schema holds no word about them."""
+
     match_type: MatchType = Field(
         description=(
             "'literal' = the story is set in the place | "
@@ -65,18 +90,12 @@ class PlaceBookCandidate(BaseModel):
         default=None,
         description="Mentioned matches only: one sentence on where the book names the place; otherwise null",
     )
-    kind: Optional[BookKind] = Field(
-        default=None, description="What kind of story it is; null when unknown"
-    )
-    classic: bool = Field(
-        default=False, description="True for a book that most readers already know"
-    )
 
 
 CandidateSource = Literal["search", "wikidata"]
 
 
-class PlaceBookCandidateWithReceipts(PlaceBookCandidate):
+class PlaceBookCandidateWithReceipts(PlaceBookCandidateWithMention):
     """A resolver candidate with where it came from (ai-private#81).
 
     Kept apart from ``PlaceBookCandidate`` on purpose: that class is the
@@ -151,6 +170,18 @@ class PlaceToBookCandidates(BaseModel):
     )
     kind_lines: List[PlaceBookKindLine] = Field(
         default_factory=list, description="One line per kind that has 2 or more candidates"
+    )
+
+
+class PlaceToBookCandidatesWithMentions(PlaceToBookCandidates):
+    """Formatter output when mentions are on."""
+
+    candidates: List[PlaceBookCandidateWithMention] = Field(
+        default_factory=list,
+        description=(
+            "Grounded, labelled book candidates for the place; "
+            "empty when none can be grounded (never pad with invented books)"
+        ),
     )
 
 

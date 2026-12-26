@@ -17,8 +17,9 @@ that names the place while its story happens elsewhere fitted neither.
 - Only the general researcher looks for mentions, and only with fewer than 5 books that happen in the place. A longer
   prompt made the story researchers search less (prompt v14), so their text is unchanged.
 - `PLACE_MENTIONS_ENABLED` is off by default. The gateway turns a match type that it does not know into `vibe`, which the
-  site shows as "Read for the mood", and that would be false. Mentions are found and saved all the same, so turning them
-  on asks no model again.
+  site shows as "Read for the mood", and that would be false. Off, the request, its cost and its saved answers are those of
+  prompt v18: the rules for mentions are two prompt blocks, and the model's schema has a class of its own for them. On,
+  the answers are saved under their own key, so turning it on searches each place once more.
 
 ## Consequences
 

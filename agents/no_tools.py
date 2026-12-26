@@ -9,7 +9,9 @@ the run's limit of 500 for a model that insists.
 
 ``without_tools`` does three things to such an agent:
 
-* its prompt says that it has no tools (``blocks.no_tools``, from prompt v20);
+* its prompt says that it has no tools (``blocks.no_tools``, from prompt v20), unless
+  the version's own text says so already, as three formatters' does: a second line would only
+  empty their saved answers;
 * a call that comes next to an answer is dropped. A call with no answer goes ADK's way;
 * with ``FORBID_FORMATTER_TOOL_CALLS=true`` its request also forbids function calls (mode
   ``NONE``). Off by default: Google's docs call ``NONE`` equal to a request with no
@@ -21,6 +23,7 @@ The researcher and its formatter stay two agents (one merged agent measured 58% 
 """
 
 import os
+import re
 
 from google.adk.agents import LlmAgent
 from google.adk.agents.callback_context import CallbackContext
@@ -31,6 +34,8 @@ from agents.prompts import prompt_text
 from common.logging import get_logger
 
 logger = get_logger("storyland.agents.no_tools")
+
+_SAYS_SO = re.compile(r"\b(?:has|have) no tools\b")
 
 
 def _drop_calls(callback_context: CallbackContext, llm_response: LlmResponse) -> LlmResponse | None:
@@ -54,6 +59,7 @@ def without_tools(agent: LlmAgent, version: str) -> LlmAgent:
             function_calling_config=types.FunctionCallingConfig(mode=types.FunctionCallingConfigMode.NONE)
         )
         agent.generate_content_config = config
-    agent.instruction = agent.instruction + prompt_text(version)["blocks"].get("no_tools", "")
+    if not _SAYS_SO.search(agent.instruction):
+        agent.instruction = agent.instruction + prompt_text(version)["blocks"].get("no_tools", "")
     agent.after_model_callback = _drop_calls
     return agent

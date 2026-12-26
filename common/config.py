@@ -101,8 +101,8 @@ class Config:
     # FALSE: a missing PLACE_FILMS_ENABLED searches no film, costs nothing and
     # answers `stories: null`. The gateway has its own switch of the same name.
     place_films_enabled: bool
-    # Books that only name the place (ai-private#86). Default FALSE: they are found and
-    # saved, and left out of the answer until the gateway and the site know the label.
+    # Books that only name the place (ai-private#86). Default FALSE: nobody
+    # searches for them, until the gateway and the site know the label.
     place_mentions_enabled: bool
     # Saved researcher findings and places (ADR #52), under cache_dir/research.
     research_store_enabled: bool

@@ -1466,6 +1466,50 @@ def _mentions(monkeypatch, research=RESEARCH, candidates=(MOOD, SISTERS, HUMAN),
     return resolver
 
 
+def _requests(**switch):
+    """Everything the flow sends that the switch can touch: instructions and output schemas."""
+    import json as js
+
+    from google.adk.tools import google_search
+
+    from agents.orchestrator import create_place_to_book_workflow
+
+    workflow = create_place_to_book_workflow("m", google_search, "Dublin", **switch)
+    nodes = [n for e in workflow.edges for i in e for n in (i if isinstance(i, tuple) else (i,)) if hasattr(n, "instruction")]
+    return {n.name: (n.instruction, js.dumps(n.output_schema.model_json_schema()) if n.output_schema else "") for n in nodes}
+
+
+def test_with_the_switch_off_the_request_is_v19s():
+    """Review of 2026-12-26: hidden mentions cost searches. Off means today's request, word for word."""
+    from agents.prompts import load_prompts
+
+    off, on = _requests(), _requests(mentions=True)
+    old = load_prompts("v19")
+    assert off["place_to_book_researcher"][0] == old.place_to_book_researcher.format(place="Dublin")
+    assert off["place_to_book_formatter"][0] == old.place_to_book_formatter.format(place="Dublin")
+    assert not [name for name, sent in off.items() if "mention" in sent[1].lower() or "MENTIONED" in sent[0]]
+    changed = {name for name in on if on[name] != off[name]}
+    assert changed == {"place_to_book_researcher", "place_to_book_formatter"}
+    assert '"books that mention DESTINATION"' in on["place_to_book_researcher"][0]
+    assert "mentioned" in on["place_to_book_formatter"][1]
+
+
+def test_saved_answers_stay_and_each_switch_has_its_own():
+    assert cache_key("Lisbon") == "place2book:v3:v18:lisbon"
+    assert cache_key("Lisbon", mentions=True) not in (cache_key("Lisbon"), cache_key("Lisbon", "both", mentions=True))
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_hidden_mentions_never_count_for_the_top_up(monkeypatch, on):
+    import core.place_to_book as p2b
+
+    runs = []
+    resolver = _mentions(monkeypatch, on=on, run_counter=runs)
+    monkeypatch.setattr(p2b, "TOP_UP_BELOW", 3)
+    await resolver.resolve(BERDYCHIV)
+    assert len(runs) == (1 if on else 2), "two visible books are fewer than three"
+
+
 async def test_a_mention_comes_back_with_its_line_between_the_scenes_and_the_mood(monkeypatch):
     result = await _mentions(monkeypatch).resolve(BERDYCHIV)
     assert [(c.title, c.match_type) for c in result.candidates] == [
@@ -1499,14 +1543,12 @@ async def test_a_mention_has_a_place_on_the_map_only_when_its_line_names_one(mon
     assert result.candidates[0].maps_to == kept
 
 
-async def test_off_leaves_mentions_out_and_on_needs_no_new_run(monkeypatch):
-    runs = []
-    resolver = _mentions(monkeypatch, on=False, run_counter=runs)
-    for _ in ("fresh", "saved"):
-        assert [c.match_type for c in (await resolver.resolve(BERDYCHIV)).candidates] == ["literal", "vibe"]
-    resolver.mentions = True
-    assert [c.match_type for c in (await resolver.resolve(BERDYCHIV)).candidates] == ["literal", "mentioned", "vibe"]
-    assert len(runs) == 1
+async def test_off_leaves_mentions_out_and_never_reads_an_answer_that_has_them(monkeypatch):
+    cache = _SpyCache()
+    for on, labels in ((True, ["literal", "mentioned", "vibe"]), (False, ["literal", "vibe"]), (True, ["literal", "mentioned", "vibe"])):
+        result = await _mentions(monkeypatch, on=on, cache=cache).resolve(BERDYCHIV)
+        assert [c.match_type for c in result.candidates] == labels
+    assert len(cache.writes) == 2 and result.cached
 
 
 async def test_only_mentions_while_they_are_off_is_an_honest_not_found(monkeypatch):
@@ -1551,15 +1593,15 @@ async def test_the_eval_case_whose_answer_is_a_mention_only(monkeypatch):
 
 
 def test_only_the_general_researcher_looks_for_mentions():
-    from agents.prompts import load_prompts
+    from agents.prompts import load_prompts, prompt_block
 
     new, old = load_prompts("v20"), load_prompts("v19")
-    assert "MENTIONED: <title> by <author> |" in new.place_to_book_researcher
-    assert "fewer than 5 LITERAL books" in new.place_to_book_researcher
-    assert "LITERAL, MENTIONED, VIBE" in new.place_to_book_formatter
-    assert "MENTIONED" not in old.place_to_book_researcher + old.place_to_book_formatter
+    rules = prompt_block("place_to_book_mentions")
+    assert "MENTIONED: <title> by <author> |" in rules and "fewer than 5 LITERAL books" in rules
+    assert "LITERAL, MENTIONED, VIBE" in prompt_block("place_to_book_mentions_format")
     # Longer story prompts make the model search less (prompt v14), so theirs stays.
-    assert new.place_to_book_story_researcher == old.place_to_book_story_researcher
+    for name in ("place_to_book_researcher", "place_to_book_formatter", "place_to_book_story_researcher"):
+        assert getattr(new, name) == getattr(old, name)
 
 
 @pytest.mark.parametrize("value, on", [(None, False), ("true", True), ("false", False)])

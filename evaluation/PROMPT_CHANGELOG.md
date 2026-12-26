@@ -38,21 +38,21 @@ In code, a film region that is still named after a category gets its towns' name
 | `trip_composer` | ai-private#45 | A landmark outside any town arrives with a `gateway_town` that code chose, and its stop goes under that town. The text never says that the place is in the town. |
 | `trip_composer`, `region_analyzer` | ai-private#183 | No text says that a story is "set in" a place. The text check refuses it in every field, so such a journey gets one text-only rewrite. |
 | `trip_composer` | ai-private#186 | Never "trip" or "trips"; the prompt's own "trip" is now "journey". `summary_text` is statements about the story, with no command to the reader and none of the frame words that the text check refuses. The check also refuses an opening with "Start…" or "Begin…". |
-| New block `no_tools`, added to the nine formatters and `region_analyzer` | ai-private#15 | "You have no tools in this step…". With `FORBID_FORMATTER_TOOL_CALLS=true` their requests also forbid function calls; off by default. |
+| New block `no_tools`, added to `region_analyzer` and the six formatters whose text did not say it yet | ai-private#15 | "You have no tools in this step…". With `FORBID_FORMATTER_TOOL_CALLS=true` their requests also forbid function calls; off by default. |
 | `local_atmosphere_formatter`, new `journey_rewrite_v3` | ai-private#172 | The near-me texts follow the composer's wording rules, and the same text check runs on them. The rewrite prompt gets a rule for outings only: these places are not in the book, so no scene is claimed for them. For every other journey the rewrite prompt is v2's, byte for byte. |
-| `place_to_book_researcher`, `place_to_book_formatter` | ai-private#86 | Third group MENTIONED: the story happens elsewhere and the book names the place. The general researcher looks for them only with fewer than 5 LITERAL books, and gives each a `MENTIONED: title by author \| what it says \| source` line, which code checks. Order: literal, mentioned, vibe. The three story researchers keep v19's text, because a longer one makes them search less (v14). Off in the answers until `PLACE_MENTIONS_ENABLED`. |
+| New blocks `place_to_book_mentions`, `place_to_book_mentions_format` | ai-private#86 | With `PLACE_MENTIONS_ENABLED=true` they are added to the general place researcher and the formatter: a third group, MENTIONED, for a book whose story happens elsewhere and that names the place. Looked for only with fewer than 5 LITERAL books, each with a `MENTIONED: title by author \| what it says \| source` line that code checks. Without the switch, the default, the place→book flow sends v18's texts. |
 
 ai-private#184 changed no prompt text: the composer's message now carries ø and æ as letters, not as escapes.
 
-**Cache impact:** every flow's texts changed, so every cache refills. For books, the city, landmark and author research is searched again, because those prompts changed; the saved book-context research is reused. For films only the landmark research is searched again (`screen_v6`). Expansions, book suggestions and the films of a place refill only because their formatters got the `no_tools` line. The place keys no longer hold a version number (`_SAVED_UNDER_VERSION` is gone).
+**Cache impact:** the discovery, compose, near-me and expansion caches refill. Book suggestions and place answers do not: their texts are unchanged. For books, the city, landmark and author research is searched again, because those prompts changed; the saved book-context research is reused. For films only the landmark research is searched again (`screen_v6`). Expansions refill only because their formatter got the `no_tools` line.
 
 **Eval runs, all still to do (each needs Olga's yes):**
 - one book first: with `FORBID_FORMATTER_TOOL_CALLS=true`, it shows whether the API accepts a request that forbids function calls and has none;
 - `place_recall_v1`, 17 books, judged: route recall and filler against the floors, `filming_only_clean` 1.0, and how often the years are filled;
 - `storyland_eval`, 10 books: the composed texts;
-- `place_to_book_v1`, 20 places, books only: `grounding_clean` and `mentions_correct` 1.0, and the books' numbers near v18's;
+- `place_to_book_v1`, 19 places, books only: v18's request, so it only confirms that nothing changed; with `--mentions`, before that switch is turned on;
 - `local_atmosphere_v1`, 8 outings;
-- one case each of the expansion and book-suggestion evals.
+- one case of the expansion eval.
 
 ---
 

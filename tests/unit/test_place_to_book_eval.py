@@ -421,3 +421,31 @@ def test_the_evalset_films_reach_the_runner():
     assert {v for c in claims.values() for known in c.values() for v in known} == {"set_here", "filmed_here"}
     source = inspect.getsource(langfuse_eval)
     assert "'screen_claims', 'min_screen'" in source
+
+
+def test_the_eval_measures_the_app_as_it_is_unless_told_otherwise(monkeypatch):
+    """Review of 2026-12-26: the runner forced mentions on, so no run measured what prod serves."""
+    import os
+    import sys
+    from types import SimpleNamespace
+
+    from evaluation.tools import run_place_to_book_eval as runner
+
+    seen = []
+
+    async def run(**_kwargs):
+        seen.append(os.environ["PLACE_MENTIONS_ENABLED"])
+        return {}
+
+    monkeypatch.setattr(runner, "run", run)
+    monkeypatch.setattr(runner, "exit_with_verdict", lambda *a, **k: 0)
+    monkeypatch.setattr(runner, "configure_tracing", lambda *a: None)
+    for name in ("PLACE_MENTIONS_ENABLED", "PLACE_FILMS_ENABLED"):
+        monkeypatch.setenv(name, "")
+    for extra in ([], ["--mentions"]):
+        monkeypatch.setattr(sys, "argv", ["run", "--no-films", *extra])
+        with pytest.raises(SystemExit):
+            runner.main()
+    assert seen == ["false", "true"]
+    items = [SimpleNamespace(metadata={"expected_mentions": ["Three Sisters (Anton Chekhov)"]}), SimpleNamespace(metadata=None)]
+    assert runner.cases_to_run(items, True) == items and runner.cases_to_run(items, False) == items[1:]

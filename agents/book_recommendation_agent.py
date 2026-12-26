@@ -17,7 +17,6 @@ from typing import Optional
 from google.adk.agents import LlmAgent
 
 from models.book import BookRecommendationsResult
-from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, load_prompts
 from common.logging import get_logger
 
@@ -82,7 +81,7 @@ def create_book_recommendation_agents(
         instruction=formatter_instruction,
     )
 
-    return researcher, without_tools(formatter, prompts.version)
+    return researcher, formatter
 
 
 # ── Output cleanup (storyland-ai-private#130) ───────────────────────────────

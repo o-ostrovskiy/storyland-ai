@@ -50,6 +50,7 @@ from .trip_composer_agent import create_trip_composer_agent
 from .region_analyzer_agent import create_region_analyzer_agent
 from .saved_research import ResearchRun
 from .search_retry import with_search_retry
+from .no_tools import without_tools
 from .prompts import AgentPrompts, load_prompts
 from .work_prompts import for_kind
 from models.work import DEFAULT_WORK_KIND
@@ -422,7 +423,8 @@ def create_book_recommendation_workflow(
 
     return Workflow(
         name="book_recommendation_workflow",
-        edges=[(START, researcher, formatter)],
+        # Here, not in the factory: its source is in the key of the saved suggestions.
+        edges=[(START, researcher, without_tools(formatter, prompts.version))],
     )
 
 
@@ -435,6 +437,7 @@ def create_place_to_book_workflow(
     variant: str = "search",
     wikidata_source=None,
     place_qid: str | None = None,
+    mentions: bool = False,
 ):
     """
     Create the place→book reverse-routing workflow (AI candidate layer).
@@ -482,6 +485,7 @@ def create_place_to_book_workflow(
             ``variant`` is ``search``.
         place_qid: The place's Wikidata id when the caller has it; the lookup
             then skips its name search. Unused by ``search``.
+        mentions: Also look for books that only name the place (ai-private#86).
 
     Returns:
         Workflow graph for the place→book flow.
@@ -495,7 +499,7 @@ def create_place_to_book_workflow(
         raise ValueError(f"variant {variant!r} needs a wikidata_source")
 
     researcher, formatter = create_place_to_book_agents(
-        model, google_search_tool, place=place, prompts=prompts
+        model, google_search_tool, place=place, prompts=prompts, mentions=mentions
     )
 
     if variant == "wikidata":

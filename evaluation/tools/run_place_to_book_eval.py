@@ -224,6 +224,11 @@ def aggregate_metrics(evaluated: List[Dict[str, Any]]) -> Dict[str, float]:
 VARIANTS = ("search", "wikidata", "both")
 
 
+def cases_to_run(items: List[Any], mentions: bool) -> List[Any]:
+    """Without mentions, a case whose answer is a mention asks for what nobody looks for."""
+    return [i for i in items if mentions or not (i.metadata or {}).get("expected_mentions")]
+
+
 def _percentile(values: List[float], q: float) -> Optional[float]:
     """Nearest-rank percentile (q in 0..100); None for no values."""
     if not values:
@@ -372,7 +377,7 @@ async def _run(
         host=config.langfuse_host or "https://cloud.langfuse.com",
     )
     dataset = langfuse.get_dataset(DATASET_NAME)
-    items = list(dataset.items)
+    items = cases_to_run(list(dataset.items), resolver.mentions)
     if max_cases is not None:
         items = items[:max_cases]
 
@@ -397,7 +402,7 @@ async def _run(
         expected_examples = meta.get("expected_literal_examples") or []
         screen_claims = (meta.get("screen_claims") or {}) if films else {}
         min_screen = int(meta.get("min_screen") or 0) if films else 0
-        expected_mentions = (meta.get("expected_mentions") or []) if resolver.mentions else []
+        expected_mentions = meta.get("expected_mentions") or []
 
         if not place:
             logger.warning("place_to_book_item_missing_place", item_id=item.id)
@@ -565,6 +570,8 @@ def main():
         "--transport", choices=TRANSPORTS, default="http",
         help="How a wikidata/both run reaches Wikidata: http (query.wikidata.org) · mcp (the Wikidata MCP server)",
     )
+    parser.add_argument("--mentions", action="store_true",
+                        help="Also books that only name the place, as with PLACE_MENTIONS_ENABLED=true (default: as the app, off)")
     parser.add_argument("--no-films", action="store_true", help="Books only, as with PLACE_FILMS_ENABLED=false")
     parser.add_argument(
         "--max-usd", type=float, default=None,
@@ -576,7 +583,7 @@ def main():
     configure_tracing(args.no_trace)
     # Films are off in the app until PLACE_FILMS_ENABLED; this eval measures them unless told not to.
     os.environ["PLACE_FILMS_ENABLED"] = "false" if args.no_films else "true"
-    os.environ["PLACE_MENTIONS_ENABLED"] = "true"  # off in the app until the site knows the label
+    os.environ["PLACE_MENTIONS_ENABLED"] = "true" if args.mentions else "false"
     summary = asyncio.run(run(
         max_cases=args.max_cases, register=not args.no_register,
         output_dir=args.output_dir, variant=args.variant, transport=args.transport,

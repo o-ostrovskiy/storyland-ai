@@ -1,6 +1,7 @@
 """An agent without tools cannot ask for one, and a stray call costs no discovery (storyland-ai-private#15)."""
 
 import json
+import re
 
 import pytest
 from google.adk.tools import google_search
@@ -15,7 +16,7 @@ from agents.orchestrator import (
     create_place_to_book_workflow,
     create_place_to_story_workflow,
 )
-from agents.prompts import load_prompts, prompt_block
+from agents.prompts import load_prompts
 from core.events import RegionsReady
 from tests.unit.test_research_store import ScriptedLlm
 from tests.unit.test_side_flow_cache import FlowDesk, errors, ready
@@ -50,8 +51,9 @@ def test_every_agent_without_tools_is_told_so_and_the_setting_forbids_a_call(mon
     for agent in agents:
         config = agent.generate_content_config
         mode = config.tool_config.function_calling_config.mode if config and config.tool_config else None
-        told = agent.instruction.endswith(prompt_block("no_tools"))
-        assert told is (agent in bare), agent.name
+        # Once: three formatters' own text says it, and a second line would empty their saved answers.
+        times = len(re.findall(r"(?:has|have) no tools", agent.instruction))
+        assert times == (1 if agent in bare else 0), agent.name
         assert mode == (types.FunctionCallingConfigMode.NONE if forbids and agent in bare else None), agent.name
 
 

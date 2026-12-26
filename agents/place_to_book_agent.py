@@ -14,7 +14,7 @@ same google_search researcher pass already used across discovery.
 from google.adk.agents import LlmAgent
 
 from common.place_text import place_for_prompt
-from models.place_to_book import PlaceToBookCandidates
+from models.place_to_book import PlaceToBookCandidates, PlaceToBookCandidatesWithMentions
 from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, load_prompts, prompt_block
 
@@ -66,6 +66,7 @@ def create_place_to_book_agents(
     google_search_tool,
     place: str,
     prompts: AgentPrompts | None = None,
+    mentions: bool = False,
 ):
     """Create the place→book reverse-routing pipeline.
 
@@ -79,6 +80,8 @@ def create_place_to_book_agents(
         google_search_tool: The Google Search tool.
         place: Free-text destination (e.g. "Lisbon", "the Scottish Highlands").
         prompts: Optional AgentPrompts instance. Loads default version if not provided.
+        mentions: Also ask for books that only name the place (ai-private#86). Without it
+            the request holds no word about them and pays for no search.
 
     Returns:
         (researcher, formatter) LlmAgent pair that researches and formats place→book candidates.
@@ -90,6 +93,9 @@ def create_place_to_book_agents(
     place = place_for_prompt(place)
     researcher_instruction = prompts.place_to_book_researcher.format(place=place)
     formatter_instruction = prompts.place_to_book_formatter.format(place=place)
+    if mentions:
+        researcher_instruction += prompt_block("place_to_book_mentions", prompts.version)
+        formatter_instruction += prompt_block("place_to_book_mentions_format", prompts.version)
 
     researcher = LlmAgent(
         name=GENERAL_RESEARCHER,
@@ -101,7 +107,7 @@ def create_place_to_book_agents(
     formatter = LlmAgent(
         name="place_to_book_formatter",
         model=model,
-        output_schema=PlaceToBookCandidates,
+        output_schema=PlaceToBookCandidatesWithMentions if mentions else PlaceToBookCandidates,
         output_key=PLACE_TO_BOOK_OUTPUT_KEY,
         instruction=formatter_instruction,
     )

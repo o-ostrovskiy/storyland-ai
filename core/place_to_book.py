@@ -33,7 +33,7 @@ Grounding contract:
     elsewhere) need a ``MENTIONED:`` line of a researcher that searched. The line names
     the book, the place and a source, and it backs the ``mention`` sentence. Without it
     the book is dropped. ``maps_to`` stays only when that line names the location.
-    They are found and saved always, and served only with PLACE_MENTIONS_ENABLED.
+    They are looked for only with PLACE_MENTIONS_ENABLED.
   * ``vibe`` matches always have ``maps_to=None``.
   * The order of an answer is literal, mentioned, vibe.
   * A candidate's ``description`` and ``why_it_fits`` must be backed by the
@@ -64,7 +64,7 @@ from common.place_text import place_for_prompt, place_words
 from models.place_to_book import (
     MATCH_ORDER,
     PlaceBookCandidateWithReceipts,
-    PlaceToBookCandidates,
+    PlaceToBookCandidatesWithMentions,
     PlaceToBookResult,
 )
 from plugins.langfuse_plugin import LangfusePlugin
@@ -146,7 +146,7 @@ def normalize_place(place: object) -> str:
 
 
 def cache_key(
-    place: str, variant: str = "search", transport: str = "http", place_qid: Optional[str] = None
+    place: str, variant: str = "search", transport: str = "http", place_qid: Optional[str] = None, mentions: bool = False
 ) -> str:
     """Return the versioned cache key for a (raw) place string.
 
@@ -158,6 +158,7 @@ def cache_key(
     HTTP run's cached answers (ai#329 round 1). ``search`` asks no Wikidata,
     so it has no transport. For the same reason ``place_qid`` counts only for a
     Wikidata variant: there it decides which same-named place was looked up.
+    ``mentions`` (ai-private#86) asks more, so its answers have a segment of their own.
     """
     if variant == "search":
         variant_part = ""
@@ -167,6 +168,8 @@ def cache_key(
         variant_part = f"{variant}-{transport}:"
     if variant != "search" and is_qid(place_qid):
         variant_part += f"{place_qid}:"
+    if mentions:
+        variant_part += f"mentions-{flow_prompt_label('place_to_book_mentions')}:"
     label = flow_prompt_label("place_to_book" if variant == "search" else "place_to_book_wikidata")
     return f"{_CACHE_KEY_PREFIX}{label}:{variant_part}{normalize_place(place)}"
 
@@ -195,7 +198,7 @@ def validate_place_to_book_candidates(value: object) -> Optional[List[dict]]:
     if not isinstance(value, dict):
         return None
     try:
-        validated = PlaceToBookCandidates.model_validate(value)
+        validated = PlaceToBookCandidatesWithMentions.model_validate(value)
     except Exception:
         return None
     return [c.model_dump() for c in validated.candidates]
@@ -214,7 +217,7 @@ def extract_guide_from_state(state_accessor) -> dict:
     value = state_accessor.last_place_to_book
     try:
         value = json.loads(value) if isinstance(value, str) else value
-        validated = PlaceToBookCandidates.model_validate(value)
+        validated = PlaceToBookCandidatesWithMentions.model_validate(value)
     except Exception:  # noqa: BLE001 - the candidates path already reports a bad answer
         return {}
     return validated.model_dump(include={"pick", "moments", "kind_lines"})
@@ -712,8 +715,9 @@ class PlaceToBookResolver:
         wikidata_source: Optional[WikidataSource] = None,
         mentions: bool = False,
     ) -> None:
-        # ai-private#86: serve ``mentioned`` books. Off until the gateway knows the label:
-        # it turns an unknown one into ``vibe``, "Read for the mood".
+        # ai-private#86: look for books that only name the place, and serve them. Off until
+        # the gateway knows the label: it turns an unknown one into ``vibe``, "Read for the
+        # mood". Off, the request, its cost and its saved answers are those of prompt v18.
         self.mentions = mentions
         if variant not in PLACE_TO_BOOK_VARIANTS:
             raise ValueError(f"unknown place_to_book variant {variant!r}")
@@ -831,7 +835,7 @@ class PlaceToBookResolver:
         if not normalized or not place_for_prompt(place):
             return self._not_found(place, normalized)
 
-        key = cache_key(place, self.variant, self.transport, place_qid)
+        key = cache_key(place, self.variant, self.transport, place_qid, mentions=self.mentions)
         # Token usage and search counts add up over every pipeline run this
         # call makes (the no-book-search retry runs it twice), so the eval's
         # cost matches its latency, which spans the whole call (ai#327).
@@ -846,7 +850,7 @@ class PlaceToBookResolver:
             backend = "disk" if isinstance(self._cache, DiskTTLCache) else "memory"
             logger.info(f"place2book cache hit ({backend})", place=normalized)
             self.last_run["cached"] = True
-            return self._served(cached)
+            return cached
         if cache_only:
             logger.info("place_to_book_not_cached", place=normalized)
             return self._not_found(place, normalized)
@@ -928,17 +932,7 @@ class PlaceToBookResolver:
             count=len(result.candidates),
             mentioned=sum(c.match_type == "mentioned" for c in result.candidates),
         )
-        return self._served(result)
-
-    def _served(self, result: PlaceToBookResult) -> PlaceToBookResult:
-        """The answer without ``mentioned`` books while they are off. The saved answer
-        keeps them, so turning them on asks no model again."""
-        if self.mentions or all(c.match_type != "mentioned" for c in result.candidates):
-            return result
-        kept = [c for c in result.candidates if c.match_type != "mentioned"]
-        if kept:
-            return result.model_copy(update={"candidates": kept})
-        return self._not_found(result.place, result.query).model_copy(update={"cached": result.cached})
+        return result
 
     async def _top_up(self, place: str, books: List[dict], guide: dict) -> Tuple[List[dict], dict]:
         """One more run for a short list: its new books go after ``books``. The
@@ -985,7 +979,10 @@ class PlaceToBookResolver:
                 )
             return []
         grounded = filter_grounded_candidates(raw_candidates, evidence)
-        grounded = _only_backed_mentions(grounded, evidence, place)
+        if self.mentions:
+            grounded = _only_backed_mentions(grounded, evidence, place)
+        else:  # nobody asked for one
+            grounded = [c for c in grounded if c.get("match_type") != "mentioned"]
         return drop_repeated_titles(enforce_label_invariants(drop_unnamed_authors(grounded)))
 
     async def _read_cache(self, key: str, normalized: str) -> Optional[PlaceToBookResult]:
@@ -1038,6 +1035,7 @@ class PlaceToBookResolver:
             variant=self.variant,
             wikidata_source=self._wikidata_source,
             place_qid=place_qid,
+            mentions=self.mentions,
         )
         langfuse_plugin = self._create_langfuse_plugin()
         runner = self._build_runner(workflow, langfuse_plugin)
