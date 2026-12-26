@@ -10,13 +10,17 @@ the run's limit of 500 for a model that insists.
 ``without_tools`` does three things to such an agent:
 
 * its prompt says that it has no tools (``blocks.no_tools``, from prompt v20);
-* its request forbids function calls (mode ``NONE``);
-* a call that comes next to an answer is dropped, because users report that ``NONE``
-  is not a hard stop. A call with no answer goes ADK's way.
+* a call that comes next to an answer is dropped. A call with no answer goes ADK's way;
+* with ``FORBID_FORMATTER_TOOL_CALLS=true`` its request also forbids function calls (mode
+  ``NONE``). Off by default: Google's docs call ``NONE`` equal to a request with no
+  functions, and nothing we have seen shows that the API accepts it on such a request. A
+  refusal would fail every flow, so it stays off until one paid run has passed with it.
 
 The researcher and its formatter stay two agents (one merged agent measured 58% against
 100%).
 """
+
+import os
 
 from google.adk.agents import LlmAgent
 from google.adk.agents.callback_context import CallbackContext
@@ -43,12 +47,13 @@ def without_tools(agent: LlmAgent, version: str) -> LlmAgent:
     """Tell ``agent``, its request and its answer that there is no tool. Changes and returns ``agent``."""
     if agent.tools:
         raise ValueError(f"{agent.name} has tools")
-    config = agent.generate_content_config
-    config = config.model_copy(deep=True) if config is not None else types.GenerateContentConfig()
-    config.tool_config = types.ToolConfig(
-        function_calling_config=types.FunctionCallingConfig(mode=types.FunctionCallingConfigMode.NONE)
-    )
-    agent.generate_content_config = config
+    if (os.getenv("FORBID_FORMATTER_TOOL_CALLS") or "").strip().lower() in ("1", "true", "yes"):
+        config = agent.generate_content_config
+        config = config.model_copy(deep=True) if config is not None else types.GenerateContentConfig()
+        config.tool_config = types.ToolConfig(
+            function_calling_config=types.FunctionCallingConfig(mode=types.FunctionCallingConfigMode.NONE)
+        )
+        agent.generate_content_config = config
     agent.instruction = agent.instruction + prompt_text(version)["blocks"].get("no_tools", "")
     agent.after_model_callback = _drop_calls
     return agent

@@ -36,8 +36,14 @@ def _agents(workflow):
     return {n.name: n for n in nodes if hasattr(n, "instruction")}.values()
 
 
+@pytest.mark.parametrize("value, forbids", [(None, False), ("false", False), ("", False), ("true", True)])
 @pytest.mark.parametrize("flow", WORKFLOWS)
-def test_every_agent_without_tools_is_told_so_and_may_not_call(flow):
+def test_every_agent_without_tools_is_told_so_and_the_setting_forbids_a_call(monkeypatch, flow, value, forbids):
+    """Review of 2026-12-26: nobody has seen the API accept mode NONE without tools, so
+    the request changes only when FORBID_FORMATTER_TOOL_CALLS says so."""
+    monkeypatch.delenv("FORBID_FORMATTER_TOOL_CALLS", raising=False)
+    if value is not None:
+        monkeypatch.setenv("FORBID_FORMATTER_TOOL_CALLS", value)
     agents = _agents(WORKFLOWS[flow]())
     bare = [a for a in agents if not a.tools]
     assert bare and len(bare) < len(agents)
@@ -45,7 +51,8 @@ def test_every_agent_without_tools_is_told_so_and_may_not_call(flow):
         config = agent.generate_content_config
         mode = config.tool_config.function_calling_config.mode if config and config.tool_config else None
         told = agent.instruction.endswith(prompt_block("no_tools"))
-        assert (mode == types.FunctionCallingConfigMode.NONE, told) == ((True, True) if agent in bare else (False, False)), agent.name
+        assert told is (agent in bare), agent.name
+        assert mode == (types.FunctionCallingConfigMode.NONE if forbids and agent in bare else None), agent.name
 
 
 def test_an_older_version_keeps_its_text():
