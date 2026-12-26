@@ -8,6 +8,7 @@ gates read, and the evalset's shape split itself.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -234,7 +235,9 @@ class TestCiModelPin:
                 stripped = line.strip()
                 if stripped.startswith("#"):
                     continue
-                match = re.search(r"MODEL_NAME=([A-Za-z0-9._-]+)", stripped)
+                # Not DISCOVERY_RESEARCH_MODEL_NAME: that one names another family on
+                # purpose, and TestManualEvaluationWorkflow pins its value.
+                match = re.search(r"(?<!_)MODEL_NAME=([A-Za-z0-9._-]+)", stripped)
                 if match:
                     found.append((path.name, match.group(1)))
         return found
@@ -298,6 +301,36 @@ class TestCiModelPin:
             "a live test names its own model as a getenv default; read "
             "common.config.DEFAULT_MODEL_NAME instead: " + "; ".join(offenders)
         )
+
+
+class TestManualEvaluationWorkflow:
+    """ai-private#164: the manual Evaluation workflow runs what prod runs."""
+
+    WORKFLOW = Path(".github/workflows/scheduled-eval.yml")
+
+    def _workflow(self):
+        import yaml
+
+        return yaml.safe_load(self.WORKFLOW.read_text())
+
+    def test_the_env_file_sets_prods_research_model(self):
+        """Unset, city and landmark research runs on MODEL_NAME, which is not
+        what readers get, so the run measures a different product."""
+        (job,) = self._workflow()["jobs"].values()
+        (step,) = [s for s in job["steps"] if s.get("name") == "Create .env file"]
+        assert 'echo "DISCOVERY_RESEARCH_MODEL_NAME=gemini-3.8-flash" >> .env' in step["run"]
+        assert 'echo "DISCOVERY_RESEARCH_THINKING_LEVEL=low" >> .env' in step["run"]
+
+    def test_every_runner_the_dedicated_step_can_start_is_offered(self):
+        """`screen` was handled by the step and missing from the list, so nobody
+        could choose it. Every option must also name a runner that exists."""
+        # PyYAML reads the bare key `on` as True.
+        options = self._workflow()[True]["workflow_dispatch"]["inputs"]["runner"]["options"]
+        handled = set(re.findall(r'inputs\.runner \}\}" = "(\w+)"', self.WORKFLOW.read_text()))
+        assert "screen" in handled
+        assert handled <= set(options)
+        for option in set(options) - {"itinerary"}:
+            assert (Path("evaluation/tools") / f"run_{option}_eval.py").exists(), option
 
 
 class TestDatasetFailureReason:

@@ -71,7 +71,7 @@ from common.title_key import title_key
 from models.book import BookMetadata
 from models.work import DEFAULT_WORK_KIND, WorkRef
 from plugins.langfuse_plugin import LangfusePlugin
-from services.research_store import build_research_store
+from services.research_store import build_research_store, work_id
 from services.session_service import create_session_service
 
 from .book_identity import (
@@ -100,6 +100,7 @@ from .extraction import (
     extract_expansion_from_state,
     refile_expansion_places,
     drop_off_trip_expansion_places,
+    drop_places_in_other_countries,
     job_known_cities,
     extract_book_recommendations_from_state,
     filter_grounded_recommendations,
@@ -127,6 +128,8 @@ from .cache_version import (
     compute_compose_cache_version,
     compute_side_flow_cache_version,
 )
+from .guardrails.region_cities import keep_discovered_cities
+from .guardrails.region_names import correct_region_names
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
 from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .research_places import build_places
@@ -145,6 +148,7 @@ from .run_harness import (
 )
 from .session_state import SessionStateAccessor, SessionStateKeys
 from .shared_runs import Seat, SharedRuns
+from .source_links import attach_source_links
 from .types import ExecutorConfig
 
 logger = get_logger("storyland.core.executor")
@@ -221,6 +225,10 @@ RESEARCHER_PAYLOAD_KEYS: dict[str, str] = {
     "landmark_researcher": SessionStateKeys.LANDMARK_DISCOVERY,
     "author_researcher": SessionStateKeys.AUTHOR_SITES,
 }
+
+# The researchers whose places a journey is built from. When one of them ended in
+# an error, the discovery is served but not kept (ai-private#157).
+PLACE_RESEARCHERS = frozenset({"city_researcher", "landmark_researcher"})
 
 DISCOVERY_AGENT_STEPS: dict[str, str] = {
     "book_context_researcher": "Researching book setting and themes",
@@ -692,7 +700,11 @@ class WorkflowExecutor:
         the most-requested titles — the exact shape of bug the v2 bundle was
         introduced to fix.
         """
-        region_analysis = cached.get("region_analysis") or {}
+        # Checked on every replay too (ai-private#47): a region saved before the
+        # check existed must not stay in circulation until its entry expires.
+        region_analysis = await self._guard_regions(
+            cached.get("region_analysis") or {}, cached, job_id
+        )
         # A cache HIT must never replay a region with no place_key: hits land
         # hardest on popular, repeated titles — exactly the book-club case the
         # combined readaway exists for — so a keyless replay would kill the
@@ -701,20 +713,36 @@ class WorkflowExecutor:
         # this is the second lock on the same door, and it costs one call.
         region_analysis = enrich_region_analysis(region_analysis)
 
-        book_metadata = BookMetadata(
-            book_title=book_title,
-            author=author,
-            book_found=True,
-        )
         yield MetadataReady(metadata=_metadata_payload(book_title, author, work))
 
         session = await self._session_service.get_session(
             app_name=APP_NAME, user_id=user_id, session_id=job_id
         )
         state_delta = {
-            SessionStateKeys.BOOK_METADATA: book_metadata.model_dump(),
-            SessionStateKeys.REGION_ANALYSIS: region_analysis,
+            SessionStateKeys.BOOK_METADATA: BookMetadata(
+                book_title=book_title, author=author, book_found=True
+            ).model_dump(),
+            **self._replayed_discovery(cached, region_analysis),
         }
+        cache_event = Event(
+            invocation_id="system",
+            author="system",
+            actions=EventActions(state_delta=state_delta),
+        )
+        await self._session_service.append_event(session, cache_event)
+
+        yield RegionsReady(
+            job_id=job_id,
+            regions=region_analysis.get("regions", []),
+            analysis_note=region_analysis.get("analysis_note", ""),
+            cached=True,
+        )
+        yield WorkflowComplete(job_id=job_id)
+
+    @staticmethod
+    def _replayed_discovery(cached: dict, region_analysis: dict) -> dict:
+        """The session state of a cached discovery bundle."""
+        state_delta = {SessionStateKeys.REGION_ANALYSIS: region_analysis}
         # Replay the grounding payloads compose() will read from state, plus
         # the unverified-payload list that governs which of them count as
         # evidence. A pre-v3 entry has no such key and reads back as empty,
@@ -735,20 +763,30 @@ class WorkflowExecutor:
         replayed_verdict = cached.get("unverified_discovery")
         if isinstance(replayed_verdict, list):
             state_delta[SessionStateKeys.UNVERIFIED_DISCOVERY] = replayed_verdict
-        cache_event = Event(
-            invocation_id="system",
-            author="system",
-            actions=EventActions(state_delta=state_delta),
-        )
-        await self._session_service.append_event(session, cache_event)
+        return state_delta
 
-        yield RegionsReady(
-            job_id=job_id,
-            regions=region_analysis.get("regions", []),
-            analysis_note=region_analysis.get("analysis_note", ""),
-            cached=True,
-        )
-        yield WorkflowComplete(job_id=job_id)
+    async def _guard_regions(self, region_analysis: Optional[dict], bundle: dict, job_id: str) -> Optional[dict]:
+        """The region options after their checks. ``bundle`` holds the discovery
+        payloads under their session-state names (a cached bundle, or a job's
+        state). Returns the same object when nothing changed. A fault in a check
+        lets the regions through: it must never cost a reader the journey.
+
+        In a worker thread: it reads the whole research, and on the event loop
+        every other reader's stream and the health check would wait for it."""
+        payloads = [bundle.get(key) for key in RESEARCHER_PAYLOAD_KEYS.values()]
+
+        def check() -> Optional[dict]:
+            checked = keep_discovered_cities(region_analysis, payloads)
+            # After the cities: a name is checked against the towns that stay (ai-private#171).
+            return correct_region_names(checked, payloads) if self._config.region_name_check else checked
+
+        try:
+            return await asyncio.to_thread(check)
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            logger.error(
+                "region_guard_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__
+            )
+            return region_analysis
 
     def _versioned_key(self, base_key: str) -> str:
         """Namespace a logical cache key with the model/prompt version hash.
@@ -938,9 +976,10 @@ class WorkflowExecutor:
                 seat.leave()
 
     async def _read_discovery_cache(
-        self, cache_key: str, job_id: str, work: Optional[WorkRef]
+        self, cache_key: str, job_id: str, work: Optional[WorkRef], found_event: str = "discovery_cache_hit"
     ) -> Optional[dict]:
         """The cached bundle this request may be answered with, or None.
+        ``found_event`` is the log name of a hit: only a discover counts as one.
 
         Only non-empty, validated region sets are ever cached, so a hit makes
         zero Gemini calls and cannot introduce a new fabrication; staleness is
@@ -960,7 +999,7 @@ class WorkflowExecutor:
         if _screen_places_unverified(_work_kind(work), cached.get("unverified_discovery")):
             logger.info("discovery_cache_skipped", job_id=job_id[:8], reason="screen_places_unverified")
             return None
-        logger.info("discovery_cache_hit", job_id=job_id[:8])
+        logger.info(found_event, job_id=job_id[:8])
         return cached
 
     async def _discover_in_seat(
@@ -1239,14 +1278,15 @@ class WorkflowExecutor:
             screen_regions, dropped_regions = keep_evidenced_screen_regions(
                 run_state.region_analysis, _work_kind(work), run_state.book_context
             )
-            if dropped_regions:
+            checked_regions = await self._guard_regions(screen_regions, session.state, job_id)
+            if dropped_regions or checked_regions is not screen_regions:
                 await self._session_service.append_event(
                     session,
                     Event(
                         invocation_id="system",
                         author="system",
                         actions=EventActions(
-                            state_delta={SessionStateKeys.REGION_ANALYSIS: screen_regions}
+                            state_delta={SessionStateKeys.REGION_ANALYSIS: checked_regions}
                         ),
                     ),
                 )
@@ -1307,9 +1347,15 @@ class WorkflowExecutor:
             # ai-private#150: never a film or series whose landmark search did
             # not run. Its "set here" stops cannot pass the grounding check, so
             # the entry would serve an empty journey for the whole TTL.
+            # ai-private#157: nor any work whose place search ended in an error.
+            # It would serve that thin result to every reader for the whole TTL.
+            failed = sorted(PLACE_RESEARCHERS & capture.failed_authors)
+            if failed:
+                logger.warning("discovery_not_cached", job_id=job_id[:8], reason="researcher_error", agents=",".join(failed))
             if (
                 self._cache_enabled
                 and regions
+                and not failed
                 and not _screen_places_unverified(_work_kind(work), unverified)
             ):
                 bundle = {
@@ -1577,6 +1623,9 @@ class WorkflowExecutor:
                 ):
                     yield ev
                 return
+            # After the guards, which read a source line as evidence, and before
+            # the text check, which lets a linked stop say "documented".
+            await self._attach_source_links(itinerary_data, state, job_id)
             itinerary_data = await self._clean_journey_text(
                 itinerary_data, exact_title, exact_author, state.work_kind, job_id
             )
@@ -1620,6 +1669,26 @@ class WorkflowExecutor:
         )
         async for ev in run_guarded(body(), spec):
             yield ev
+
+    async def _attach_source_links(
+        self, itinerary: dict, state: SessionStateAccessor, job_id: str
+    ) -> None:
+        """Link each claimed stop to the page behind its saved place
+        (ai-private#9, core/source_links.py). A fault costs the links, never the
+        journey."""
+        max_age = self._config.source_link_max_age_days
+        if self._research_store is None or max_age <= 0:
+            return
+        try:
+            places = await self._research_store.places(
+                work_id(state.work_kind, state.book_title, state.author)
+            )
+            if places:
+                attach_source_links(itinerary, places, max_age)
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            logger.error(
+                "source_links_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__
+            )
 
     async def _clean_journey_text(
         self, itinerary: dict, title: str, author: str, kind: object, job_id: str
@@ -2285,13 +2354,18 @@ class WorkflowExecutor:
         itinerary: dict,
         existing_names: list[str],
         parent_city: str,
+        researcher_text: str,
+        searched: bool,
     ) -> Optional[_ExpansionMerge]:
         """Guard the expansion in ``run_state`` and merge it into ``itinerary``.
 
         Runs on a fresh answer and on a saved one (ADR #54), so a guard fix
         applies to saved answers at once. None when there is no valid expansion.
+        ``researcher_text`` and ``searched`` are the expansion researcher's findings
+        and receipt: with the job's discovery research, what a new place's claim
+        may stand on (ai-private#17).
         """
-        expansion_data = extract_expansion_from_state(run_state)
+        expansion_data = extract_expansion_from_state(run_state, researcher_text, searched)
         if expansion_data is None:
             return None
         cities = itinerary.get("cities", [])
@@ -2351,6 +2425,10 @@ class WorkflowExecutor:
                 new_places,
                 job_known_cities(run_state.region_analysis, run_state.city_discovery),
             )
+            if run_state.from_stored_journey:
+                # Often no discovery is known here, so the check above has no
+                # cities to compare with (ai-private#176).
+                new_places, _dropped = drop_places_in_other_countries(source_cities, new_places)
         updated_cities = []
         for i, city in enumerate(source_cities):
             city = dict(city)
@@ -2575,7 +2653,11 @@ class WorkflowExecutor:
             if saved is not None:
                 active_session = await self._write_state(job_id, user_id, saved["state"])
                 run_state = SessionStateAccessor(active_session.state)
-                merge = self._merge_expansion(run_state, itinerary, existing_names, parent_city)
+                merge = self._merge_expansion(
+                    run_state, itinerary, existing_names, parent_city,
+                    # Only an answer whose researcher searched is ever saved.
+                    saved.get("researcher_text") or "", True,
+                )
                 if merge is not None and merge.places and merge.itinerary is not None:
                     logger.info("expand_cache_hit", job_id=job_id[:8])
                 else:
@@ -2620,7 +2702,10 @@ class WorkflowExecutor:
                 active_session = refreshed if refreshed is not None else lock_session
 
                 run_state = SessionStateAccessor(active_session.state)
-                merge = self._merge_expansion(run_state, itinerary, existing_names, parent_city)
+                merge = self._merge_expansion(
+                    run_state, itinerary, existing_names, parent_city,
+                    capture.text_for("expansion_researcher"), capture.searched("expansion_researcher"),
+                )
                 if merge is not None and merge.places and merge.itinerary is not None:
                     await self._store_side_flow_answer(
                         "expand", cache_key, job_id, capture, "expansion_researcher",
@@ -2753,6 +2838,69 @@ class WorkflowExecutor:
         )
         async for ev in run_guarded(body(), spec):
             yield ev
+
+    async def expand_stored(
+        self,
+        book_title: str,
+        author: str,
+        itinerary: dict,
+        action_label: str,
+        action_prompt: str,
+        user_id: str = "default",
+        work: Optional[WorkRef] = None,
+        request_source: Optional[RequestSource] = None,
+    ) -> AsyncGenerator[DomainEvent, None]:
+        """expand() for a journey saved in the Library, which has no live session
+        (ai-private#176). Same events as expand().
+
+        A new session gets the journey, the chip, and this work's discovery when
+        the cache still holds it. Nothing is discovered or composed: an expand
+        reads the discovery only to check its own answer, so without an entry
+        those checks have less to go on and no other step runs. The new job's id
+        is in WorkflowComplete, and its follow-up chips work with expand().
+
+        ``itinerary`` is ``core.stored_journey.session_journey``'s valid copy.
+        ``action_prompt`` reaches an agent's instruction, so the caller must send
+        a chip it stored itself, never text from a browser (MYS-167).
+        """
+        job_id, chip_id = str(uuid.uuid4()), str(uuid.uuid4())
+        chip = self._clamp_action_prompt(
+            {"id": chip_id, "label": action_label, "action_prompt": " ".join(action_prompt.split())}
+        )
+        cache_key = self._versioned_key(
+            self._discovery_cache_key(book_title, author, None, kind=_work_kind(work))
+        )
+        cached = await self._read_discovery_cache(
+            cache_key, job_id, work, found_event="expand_stored_discovery_found"
+        )
+        state = {
+            SessionStateKeys.BOOK_TITLE: book_title,
+            SessionStateKeys.AUTHOR: author,
+            SessionStateKeys.WORK_KIND: _work_kind(work),
+            SessionStateKeys.FROM_STORED_JOURNEY: True,
+            SessionStateKeys.FINAL_ITINERARY: itinerary,
+            SessionStateKeys.LAST_SUGGESTIONS: [chip],
+        }
+        if cached is not None:
+            regions = await self._guard_regions(cached.get("region_analysis") or {}, cached, job_id)
+            state.update(self._replayed_discovery(cached, regions))
+        if request_source is not None:
+            state[SessionStateKeys.REQUEST_SOURCE] = request_source.to_state()
+        logger.info("expand_stored", job_id=job_id[:8], cached=cached is not None)
+        try:
+            await self._session_service.create_session(
+                app_name=APP_NAME, user_id=user_id, session_id=job_id, state=state
+            )
+        except Exception as e:
+            logger.error("session_create_failed", error=str(e), error_type=type(e).__name__)
+            for ev in error_events(job_id, "Failed to initialize session", "SessionError"):
+                yield ev
+            return
+        async with aclosing(
+            self.expand(job_id, chip_id, action_label, chip["action_prompt"], user_id)
+        ) as events:
+            async for ev in events:
+                yield ev
 
     async def recommend_books(
         self,

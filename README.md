@@ -93,7 +93,7 @@ Composition is a single agent, `trip_composer` (`book_to_place_composition`), ru
 - **Reader-facing text** - since prompt v12 every agent that writes text a reader sees (trip composer, local-atmosphere, expansion, book-recommendation and place→book formatters, city and landmark formatters, region analyzer, films and series included) gets ONE shared block, `JOURNEY_CLARITY_BLOCK` (the prompt version's `blocks.clarity_block`, read in `agents/prompts.py`), appended at load time: Olga's "write for human understanding" rules (main point first, short familiar words, no noun stacks, no stock travel phrases, keep every fact and hedge) and plain text with no markdown. `core/reading_highlights.py` also strips any `**`/`*`/`__` the model still writes, because the page does its own bolding from the `*_highlights` lists
 - **Reader preferences** - parked since 2026-12-08 (prompt v10): the API still accepts `preferences` and keeps them in `user:preferences`, but no prompt receives them, because the model echoed them back as "moderate pace" / "moderate budget" and the site does not let readers set them. The separate reader-profile agent was removed in MYS-436
 - **Place→Book Resolver** - `core/place_to_book.py`: researcher → formatter that returns books that happen in a named place (ADR #20, #30). Wikidata (`core/wikidata.py`, P840 "narrative location") is a second source behind a `variant` switch: `search` (production), `wikidata`, `both`; Wikidata candidates carry their work and place QIDs (ADR #42); an eval run can reach Wikidata over HTTP (default) or the Wikidata MCP server (`run_place_to_book_eval.py --transport http|mcp`, ADR #43)
-- **Films and series of a place** - `core/place_stories.py`: `PlaceStoryResolver`, the resolver the API serves, runs a second researcher → formatter beside the books and adds `stories`, each `set_here`, `filmed_here` or both (ADR #58)
+- **Films and series of a place** - `core/place_stories.py`: `PlaceStoryResolver`, the resolver the API serves, runs a second researcher → formatter beside the books and adds `stories`, each `set_here`, `filmed_here` or both (ADR #58). A label stays only when the title's Wikipedia article (`core/wikipedia.py`) says the same (ADR #61)
 - **Local Atmosphere Pipeline** - Single-phase researcher → formatter that finds nearby places (within ~80 km of the user) whose mood and aesthetic evoke the book, for readers who can't travel to the actual setting
 - **Expansion Pipeline** - On-demand researcher → formatter that adds 3-5 new places to an existing city when the user clicks a suggestion chip
 - **Book Recommendation Agent** - On-demand single agent that recommends 5 books based on the source book, destination cities, and themes (triggered by the "Find books like this" chip)
@@ -283,6 +283,9 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `DISCOVERY_RESEARCH_MODEL_NAME` | Model for the two Discovery place researchers (`city_researcher`, `landmark_researcher`) only; every other agent keeps `MODEL_NAME` | Same as `MODEL_NAME` |
 | `DISCOVERY_RESEARCH_THINKING_LEVEL` | Thinking level for the same two researchers only: `minimal`, `low`, `medium` or `high` (any other value stops the boot; whether a model accepts a level is the API's call, e.g. `gemini-3.8-flash` rejects `minimal`) | Unset: no thinking config, the model's default |
 | `RESEARCH_STORE_ENABLED` | Save each researcher's searched answer and the places it found under `CACHE_DIR/research`, and reuse them until the research itself changes (ADR #52); they do not expire. `false` searches live every time; `CACHE_ENABLED=false` turns it off too | `true` |
+| `REGION_NAME_CHECK` | Replace a region name that puts a town in a state, or on a First Nations country, that it is not in with the names of the region's own towns (ai-private#171). `false` keeps the model's name | `true` |
+| `WRITTEN_HERE_CHECK` | When a stop may say that the author wrote the book there (ai-private#170). `research`: the research on that place says so, with or without a year, and its dates do not conflict. `dates`: the research must also give a year that fits. `off` checks nothing | `research` |
+| `SOURCE_LINK_MAX_AGE_DAYS` | A stop that claims a place in the book links the web page behind it, when the search that found it is at most this many days old (ai-private#9). `0` adds no links | `30` |
 | `USE_DATABASE` | Enable SQLite persistence | `false` |
 | `DATABASE_URL` | SQLite database path | `sqlite+aiosqlite:///storyland_sessions_v2.db` |
 | `SESSION_MAX_EVENTS` | Max events in session | `20` |
@@ -370,17 +373,22 @@ storyland-ai/
 │   ├── run_harness.py   # Shared ADK runner scaffold (event pump, timeout/error policy)
 │   ├── place_to_book.py # PlaceToBookResolver (place→book reverse routing)
 │   ├── place_stories.py # PlaceStoryResolver: the books plus films and series, and the claim check
+│   ├── wikipedia.py     # The Wikipedia article of a film or series, the outside source for its place labels
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, side-flow, place→book stores)
 │   ├── journey_rewrite.py  # New text for a saved journey, same stops (services#378)
-│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days)
+│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, docs/decisions; "the author wrote it here")
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
+│   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
+│   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
+│   ├── source_links.py # The page behind a saved place, on the stop that names it (ai-private#9)
+│   ├── stored_journey.py # A saved Library journey as the input of an expand (ai-private#176)
 │   ├── research_places.py # Validated discovery output → one entity per place (ADR #52)
 │   ├── shared_runs.py   # Requests for the same book share one discovery run (ADR #53)
 │   └── session_state.py # Typed session-state accessor
 │
 ├── api/                 # FastAPI SSE streaming API
 │   ├── app.py           # Application factory with lifespan
-│   ├── routes.py        # HTTP endpoints (discover, compose, expand, recommend-books, local-atmosphere, place-to-book, rewrite-text, status, health)
+│   ├── routes.py        # HTTP endpoints (discover, compose, expand, expand-stored, recommend-books, local-atmosphere, place-to-book, rewrite-text, status, health)
 │   ├── streaming.py     # SSE async generators wrapping ADK Runner
 │   ├── models.py        # Request/response/SSE event Pydantic models
 │   └── dependencies.py  # Shared app state & dependency injection
@@ -402,6 +410,7 @@ storyland-ai/
 │   └── langfuse_plugin.py  # Langfuse observability & token tracking
 │
 ├── scripts/             # Read-only operator scripts
+│   ├── check_region_names.py # Saved regions whose name is not true of a town in them (ai-private#171)
 │   └── latency_report.py   # Reader waits (first region, full journey) p50/p95 per day from Langfuse
 │
 ├── tests/               # Test suite
@@ -483,7 +492,7 @@ The unit suite (`tests/unit/`) by area — per-module counts rot with every PR, 
 | Film & series | `test_work_kind.py`, `test_screen_prompts.py`, `test_screen_claims.py`, `test_screen_world.py`, `test_screen_no_biography.py`, `test_screen_eval.py` |
 | API layer | `test_api.py`, `test_gateway_auth.py`, `test_ratelimit.py`, `test_request_input_limits.py`, `test_dependencies.py` |
 | Caching | `test_cache.py`, `test_disk_cache.py`, `test_cache_version.py`, `test_compose_cache.py`, `test_side_flow_cache.py`, `test_title_key.py`, `test_label_text.py`, `test_research_store.py`, `test_shared_runs.py`, `test_cache_only.py` |
-| Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_text_is_data.py`, `test_place_to_book_eval.py`, `test_place_stories.py` |
+| Place features | `test_place_key.py`, `test_place_to_book.py`, `test_place_text_is_data.py`, `test_place_to_book_eval.py`, `test_place_stories.py`, `test_wikipedia.py` |
 | Quality & guardrails | `test_llm_scorer.py`, `test_tone_guardrail.py`, `test_recommendation_floor.py`, `test_judge_calibration.py`, `test_spot_check.py` |
 | Eval harnesses | `test_local_atmosphere_eval.py`, `test_expansion_eval.py`, `test_eval_dataset_routing.py`, `test_journey_rewrite_eval.py`, `test_eval_research_source.py`, `test_eval_cost.py` |
 | Prompt versioning | `test_prompt_renders_unchanged.py` (471 rendered prompts pinned to origin/main), `test_versioned_prompt_files.py`, `test_sync_prompts_to_langfuse.py` |
@@ -555,7 +564,7 @@ cp storyland_sessions_v2.db backup_$(date +%Y%m%d).db  # Backup
 
 ## Documentation
 
-- **[Architecture Decisions](docs/ARCHITECTURE.md)** - ADRs explaining key design choices
+- **[Architecture Decisions](docs/ARCHITECTURE.md)** - ADRs explaining key design choices (1 to 61); newer ones are one file each in [`docs/decisions/`](docs/decisions/README.md)
 - **[Evaluation & Observability](evaluation/README.md)** - Quality evaluation pipeline and Langfuse token/cost tracking
 
 ---

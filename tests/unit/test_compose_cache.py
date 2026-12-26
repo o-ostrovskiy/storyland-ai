@@ -138,7 +138,7 @@ async def _prime_discovery(executor, bundle=None):
         or {
             "region_analysis": copy.deepcopy(REGIONS),
             "book_context": {"themes": ["house arrest"]},
-            "city_discovery": {"cities": [{"name": "Moscow"}]},
+            "city_discovery": {"cities": [{"name": "Moscow"}, {"name": "Paris"}]},
             "unverified_discovery": [],
         },
     )

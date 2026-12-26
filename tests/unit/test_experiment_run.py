@@ -284,8 +284,14 @@ def sdk_span():
     sent anywhere and the exported span is readable in-process. That is why it
     alone may lift the tests/conftest.py tracing switch, and only while the
     client is built.
+
+    ai-private#132: the client has its own `TracerProvider`, so no span from
+    another test can reach this exporter. The batch settings are slow on purpose
+    (nothing leaves the queue until a flush), so a test here that forgets to
+    flush fails every time instead of once in a few full runs.
     """
     from langfuse import Langfuse
+    from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
         InMemorySpanExporter,
     )
@@ -298,8 +304,9 @@ def sdk_span():
             secret_key="sk-lf-mys951-accessor-row",
             host="http://127.0.0.1:1",
             span_exporter=exporter,
-            flush_at=1,
-            flush_interval=0.1,
+            tracer_provider=TracerProvider(),
+            flush_at=50,
+            flush_interval=5,
         )
     yield client, exporter
 
@@ -340,6 +347,10 @@ class TestTheAccessorIsPinnedToTheInstalledSdk:
         """The end-to-end half: not just that the accessor exists, but that
         writing through it lands on the span the exporter actually ships."""
         client, exporter = sdk_span
+        # The test above ended a span on this same client. Without the flush the
+        # export thread could deliver it after `clear()`, and this test then saw
+        # two spans (ai-private#132).
+        client.flush()
         exporter.clear()
         span = client.start_observation(name="mys951-roundtrip", as_type="span")
         written = er.link_experiment_item(

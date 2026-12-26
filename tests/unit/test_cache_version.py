@@ -1,5 +1,7 @@
 """Unit tests for the cache version fingerprint (core/cache_version.py)."""
 
+import json
+
 from core.cache_version import compute_cache_version
 
 
@@ -140,11 +142,12 @@ class TestFingerprintCoversThePromptJsonContent:
 
         name = f"{prompts_module.CURRENT_PROMPT_VERSION}.json"
         original = (prompts_module._PROMPTS_DIR / name).read_text(encoding="utf-8")
-        monkeypatch.setattr(prompts_module, "_PROMPTS_DIR", tmp_path)
-
-        (tmp_path / name).write_text(original, encoding="utf-8")
         baseline = compute_cache_version("m")
-        (tmp_path / name).write_text(original + "\n", encoding="utf-8")
+        monkeypatch.setattr(prompts_module, "_PROMPTS_DIR", tmp_path)
+        monkeypatch.setattr(prompts_module, "_cache", {})
+        data = json.loads(original)
+        data["agents"]["city_researcher"] += " One more rule."
+        (tmp_path / name).write_text(json.dumps(data), encoding="utf-8")
         edited = compute_cache_version("m")
 
         assert baseline != edited, (
@@ -155,6 +158,8 @@ class TestFingerprintCoversThePromptJsonContent:
     def test_missing_prompt_file_degrades_gracefully(self, tmp_path, monkeypatch):
         import agents.prompts as prompts_module
 
+        readable = compute_cache_version("m")
         monkeypatch.setattr(prompts_module, "_PROMPTS_DIR", tmp_path)
+        monkeypatch.setattr(prompts_module, "_cache", {})
         assert prompts_module.prompt_content_hash() == ""
-        assert compute_cache_version("m") == compute_cache_version("m", prompt_data="")
+        assert compute_cache_version("m") == compute_cache_version("m") != readable
