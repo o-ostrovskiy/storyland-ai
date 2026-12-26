@@ -18,6 +18,7 @@ on:
           - place_to_book
           - place_recall
           - book_recommendation
+          - screen
       datasets:
         description: 'Itinerary runner only: datasets to evaluate (space-separated). Leave empty to auto-discover itinerary-flow datasets from evaluation/langfuse_datasets.json'
         required: false
@@ -65,6 +66,11 @@ jobs:
           echo "SESSION_MAX_EVENTS=20" >> .env
           echo "MAX_CONTEXT_TOKENS=30000" >> .env
           echo "MODEL_NAME=gemini-3.1-flash-lite" >> .env
+          # Production's model for city and landmark research (ai-private#164). Without
+          # these two, a run researches on MODEL_NAME and measures a different product.
+          # They make every manual run that discovers places cost more than before.
+          echo "DISCOVERY_RESEARCH_MODEL_NAME=gemini-3.8-flash" >> .env
+          echo "DISCOVERY_RESEARCH_THINKING_LEVEL=low" >> .env
           echo "WORKFLOW_TIMEOUT=300" >> .env
           echo "AGENT_TIMEOUT=60" >> .env
           echo "LOG_LEVEL=INFO" >> .env

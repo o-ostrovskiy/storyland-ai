@@ -116,6 +116,9 @@ used `all` unless its run was started with `first`.
 `research_model` and `research_thinking_level` into the results file. Until 2026-12-16 the itinerary runner ignored
 both, so its city and landmark research ran on `MODEL_NAME`. Set both variables to production's values before a run
 that should speak for production: when they are unset, research still runs on `MODEL_NAME`, and the file says so.
+Production uses `gemini-3.8-flash` and `low`. The manual "Evaluation" workflow sets both since 2026-12-25
+(ai-private#164), so a run there costs more than before, and its numbers are not comparable with earlier runs.
+A local `.env` needs the same two lines.
 For a saved file that does not name its research model, the two fields are `null`.
 
 ### Judge in a batch (half price)
