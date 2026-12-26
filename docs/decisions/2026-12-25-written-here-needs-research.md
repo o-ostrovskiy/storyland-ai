@@ -11,13 +11,19 @@ the novel came out in 1859. The grounding check reads only a stop's name, so a f
 
 `core/guardrails/written_here.py` finds a sentence that says the author wrote the work at the stop. The sentence stays
 only when this discovery's research on that same place supports it: it says that this work was written there, or it gives
-the years the author had the place and they cover the year the book came out. When all the years of the place come after
+the years the author had the place and they cover the year the book came out. When the author came to the place only after
 the book came out, the sentence goes, whatever else the research says. Another work by name ("his novel *The Mystery of
 Edwin Drood*") does not support a claim about this one.
 
-Without support the sentence is taken out and the rest of the text stays. When the claim was all the stop had, the
+A year counts only for what the text ties it to: the author's time at the place ("lived there from 1851 to 1860"), or this
+book ("the novel was published in 1859"). The year a museum opened, a house was built, the author was born or another
+book came out is no evidence, and neither is a year that is tied to nothing. A sentence that names no work ("Hemingway
+wrote here every morning") is not a claim about this book, so the check leaves it.
+
+Without support the sentence is taken out whole ("C.S. Lewis" and "St. Petersburg" end no sentence) and the rest of the text stays. When the claim was all the stop had, the
 research's own line about the place is used, or the same sentence without its place, and the stop becomes `vibe`. The
-check adds nothing and removes no stop. It runs on fresh and saved compositions of a book, not on films, near-me outings
+check adds nothing and removes no stop. A claim that cannot be cut without leaving a fragment stays, and is logged
+(`writing_claims_left_uncut`). It runs on fresh and saved compositions of a book, not on films, near-me outings
 or expansions.
 
 **How strict (Olga, 2026-12-25: "Yes, softer first").** `WRITTEN_HERE_CHECK` has three values:

@@ -3,9 +3,15 @@
 import copy
 
 import pytest
+from structlog.testing import capture_logs
 
 from core.events import ItineraryReady
-from core.guardrails.written_here import is_writing_claim, weaken_unsupported_writing_claims
+from core.guardrails.written_here import (
+    is_writing_claim,
+    publication_years,
+    split_sentences,
+    weaken_unsupported_writing_claims,
+)
 from tests.unit.test_side_flow_cache import FlowDesk, errors, job_of, ready
 
 AUTHOR, TITLE = "Charles Dickens", "A Tale of Two Cities"
@@ -119,3 +125,92 @@ async def test_a_composed_journey_never_shows_it_fresh_or_saved(monkeypatch):
         assert not errors(events)
         shown = next(s for s in ready(events, ItineraryReady).itinerary["cities"][0]["stops"])
         assert (shown["reason"], shown["match_type"]) == ("Bloom buys lemon soap here.", "vibe")
+
+
+# --- sentences and years (review of the P2 run) -----------------------------------
+
+FROM_1859 = "A Tale of Two Cities was published in 1859."
+
+
+@pytest.mark.parametrize("text, sentences", [
+    ("C.S. Lewis wrote the book here. The garden has a pond.", ["C.S. Lewis wrote the book here.", "The garden has a pond."]),
+    ("He lived in St. Petersburg. Then he left!", ["He lived in St. Petersburg.", "Then he left!"]),
+    ("Mr. Darcy meets J. K. Smith at No. 48 Doughty St. The house is open.",
+     ["Mr. Darcy meets J. K. Smith at No. 48 Doughty St.", "The house is open."]),
+    ("One sentence with no end", ["One sentence with no end"]), ("Is it? “Yes.” He nods.", ["Is it?", "“Yes.”", "He nods."]),
+    ("Готово. Он ушёл.", ["Готово.", "Он ушёл."]), ("", []),
+])
+def test_a_period_in_a_name_ends_no_sentence(text, sentences):
+    assert split_sentences(text) == sentences
+
+
+@pytest.mark.parametrize("reason, about, author, title, left", [
+    ("C.S. Lewis wrote the book here. The garden has a pond.", "Lewis's home in Headington.", "C.S. Lewis",
+     "The Lion, the Witch and the Wardrobe", "The garden has a pond."),
+    ("Dostoevsky wrote the novel here in St. Petersburg while deep in debt. The rooms are kept as they were.",
+     "The writer's last apartment, now a museum.", "Fyodor Dostoevsky", "The Brothers Karamazov",
+     "The rooms are kept as they were."),
+])
+def test_a_claim_is_cut_as_a_whole_sentence(reason, about, author, title, left):
+    assert _checked({**CHALET, "reason": reason, "book_hook": None}, about, author=author, title=title)["reason"] == left
+
+
+@pytest.mark.parametrize("reason", [
+    "Here Charles Dickens wrote the novel.",  # nothing is left before the place
+    "The guide says: “The study is small. Charles Dickens wrote the novel here.",  # a quote that never closes
+])
+def test_a_claim_that_cannot_be_cut_cleanly_is_left_and_logged(reason):
+    stop = {**CHALET, "reason": reason, "book_hook": None}
+    with capture_logs() as logs:
+        assert _checked(stop, "") == stop
+    assert [e["event"] for e in logs] == ["writing_claims_left_uncut"]
+
+
+TRUE_CLAIMS = [
+    # The year is the museum's.
+    ("Dickens wrote Oliver Twist here while living at 48 Doughty Street.",
+     "Dickens's home, now the Charles Dickens Museum (opened 1925), where he wrote Oliver Twist and Nicholas Nickleby.",
+     AUTHOR, "Oliver Twist", "Oliver Twist was published in 1838."),
+    # The earlier year is another book's.
+    ("Dickens wrote A Tale of Two Cities here.",
+     "Dickens lived at Tavistock House from 1851 to 1860 and wrote A Tale of Two Cities here.", AUTHOR, TITLE,
+     "After his 1837 novel The Pickwick Papers, Dickens published A Tale of Two Cities in 1859."),
+    # It names no book, so it is not a claim about this one.
+    ("Hemingway wrote here every morning in the studio above the pool house.",
+     "Ernest Hemingway's home from 1931 to 1939.", "Ernest Hemingway", "The Old Man and the Sea",
+     "The Old Man and the Sea was published in 1952."),
+    ("Hemingway wrote much of The Sun Also Rises at this café.",
+     "Café where Hemingway worked on The Sun Also Rises in 1925.", "Ernest Hemingway", "The Sun Also Rises",
+     "Published in 1926."),
+    ("J.K. Rowling wrote early chapters of the book here.",
+     "Cafe where J.K. Rowling wrote parts of the early Harry Potter novels.", "J.K. Rowling",
+     "Harry Potter and the Philosopher's Stone", ""),
+    ("Tolstoy wrote the novel here over six years.",
+     "Tolstoy's estate, where he was born in 1828 and wrote War and Peace and Anna Karenina.", "Leo Tolstoy",
+     "Anna Karenina", ""),
+    # Bought late, restored later: the research names the book, and no year says when he came.
+    ("Dickens wrote A Tale of Two Cities here.",
+     "Restored in 1990 and listed in 1954. Dickens wrote A Tale of Two Cities in this house.", AUTHOR, TITLE, FROM_1859),
+]
+
+
+@pytest.mark.parametrize("reason, about, author, title, book", TRUE_CLAIMS)
+def test_a_year_of_something_else_takes_no_true_claim(reason, about, author, title, book):
+    stop = {**CHALET, "reason": reason, "book_hook": None}
+    assert _checked(stop, about, book=book, author=author, title=title) == stop
+
+
+@pytest.mark.parametrize("texts, years", [
+    ([FROM_1859], {1859}), (["The 1859 novel is about sacrifice."], {1859}), (["A Tale of Two Cities (1859)"], {1859}),
+    (["In 1859 Dickens published A Tale of Two Cities."], {1859}), (["First published in 1859."], {1859}),
+    (["His 1837 novel The Pickwick Papers made him famous."], set()),
+    (["His 1837 novel, The Pickwick Papers, made him famous."], set()),
+    (["The 1837 novel, The Pickwick Papers, came first."], set()),
+    (["The novel was published in 1859."], {1859}), (["A Tale of Two Cities (published in 1859)"], {1859}),
+    (["A Tale of Two Cities, first serialized in 1859, sold well."], {1859}),
+    (["The Pickwick Papers was published in 1837."], set()),
+    (["Dickens published A Tale of Two Cities and moved to Kent in 1860."], set()),
+    (["The story opens in 1775."], set()),
+])
+def test_a_year_belongs_to_the_book_only_when_the_text_ties_it(texts, years):
+    assert publication_years(texts, TITLE, AUTHOR) == years
