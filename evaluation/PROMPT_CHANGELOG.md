@@ -17,22 +17,22 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 In code: an empty "real" before a place is taken out without a model call, and the edited texts of a saved journey are saved. See `docs/decisions/2026-12-26-one-refused-word-does-not-undo-the-edit.md`.
 
-**Paid run of a first version (17 books, one run each, $5.02).** That version fixed single sentences and did not edit the whole text. It also had two more composer rules, now removed.
+**Paid runs (17 books, one run each; $5.02 for the first version, $5.93 for the final one).** The first version fixed single sentences and did not edit the whole text. It also had two more composer rules, now removed.
 
-| | v20 | first v21 |
-|---|---|---|
-| Drafts that failed the check | 42 of 46 | 38 of 45 |
-| Journeys with a refused word left | 2 | 0 |
-| Median time of the second step | 3 s | 1 s |
-| Stops with a tip | 209 of 305 | **2 of 271** |
-| Average length of a reason | 126 characters | **167** |
-| Reasons of two or more sentences | 75 of 305 | **174 of 271** |
-| Overviews that only call the town a setting | 17 of 87 | 7 of 89 |
-| Filler / route recall in book | 8% / 77% | 4% / 73% |
+| | v20 | first v21 | final v21 |
+|---|---|---|---|
+| Drafts that failed the check | 42 of 46 | 38 of 45 | 33 of 43 |
+| Journeys with a refused word left | 2 | 0 | 0 |
+| Median time of the second step | 3 s | 1 s | 3 s |
+| Stops with a tip | 209 of 305 | **2 of 271** | 155 of 271 |
+| Average length of a reason | 126 characters | **167** | 127 |
+| Reasons of two or more sentences | 75 of 305 | **174 of 271** | 49 of 271 |
+| Overviews that only call the town a setting | 17 of 87 | 7 of 89 | 9 of 84 |
+| Filler / route recall in book | 8% / 77% | 4% / 73% | 10% / 73% |
 
-So the edit of the whole text stays: it also makes the texts shorter and plainer. "A tip or null" removed nearly every tip. "A second sentence only when it adds a fact" did not work. Recall already differed in discovery (79% and 72%), whose prompts are the same. The word list alone changes little.
+So the edit of the whole text stays: it also makes the texts shorter and plainer. "A tip or null" removed nearly every tip. "A second sentence only when it adds a fact" did not work. Recall already differed in discovery (79%, 72% and 72%), whose prompts are the same. The word list alone changes little.
 
-**Not run:** the final version has had no paid run. `needs eval (spend)`.
+**In the final run** (`ALLOWED`) the edit left refused words in 12 of 33 journeys, and the sentence fix cleared all of them. Two of the 33 edits were left out because the model lost a stop or a town twice. Weak spots: overviews still say "the setting" and texts still say "navigate". Fewer stops have a tip than on v20 (57% and 69%); one run each does not show why. Not run: films (`screen_v7`) and near me.
 
 **Cache impact:** the compose and near-me caches refill, and film discoveries refill (`screen_v7`). Book discoveries, saved research and place answers stay.
 

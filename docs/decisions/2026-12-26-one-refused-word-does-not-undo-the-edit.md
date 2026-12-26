@@ -33,5 +33,5 @@ The first reader of a journey still waits for the edit (about 3 seconds), and up
 left. At most five calls are made; before, it was three. The next readers wait for neither.
 
 Log lines keep their names. `compose_text_rewrite_failed` means that some sentences stayed bad, not that the edit was
-lost. New: `journey_edited` (how many sentences were still bad after the edit) and `compose_text_fix_hit`. The effect of
-the final version on real drafts is not measured: that needs a paid run.
+lost. New: `journey_edited` (how many sentences were still bad after the edit) and `compose_text_fix_hit`. In the paid
+run of the final version (17 books) the edit left refused words in 12 of 33 journeys, and the sentence fix cleared all.
