@@ -9,7 +9,11 @@ stop's ``type``, ``filming_location``.
 
 * the landmark research labels this very place ``filmed_only``;
 * the composer itself typed it ``filming_location``, and no research ties the place to
-  the book or the author.
+  the book or the author;
+* its own text says that it was used for filming and says nothing else
+  (``_says_only_filmed``), and no research ties the place to the book or the author.
+  Liberty Park in The Stand (ai-private#170): the research knew the filming city and not
+  the park, so no label could help.
 
 Such a stop is never ``literal`` or ``historical`` and has no ``book_hook`` (the page
 shows that line as "In the book").
@@ -59,6 +63,24 @@ _SAYS_FILMED = re.compile(
     re.IGNORECASE,
 )
 
+#: The place was used to shoot. "Costumes used in the filming" is a museum, not a set.
+_USED_TO_FILM = re.compile(
+    _FILMING_TEXT.pattern
+    + r"|\bto\s+(?:film|shoot)\b"
+    r"|\bprovided\s+(?:the\s+)?(?:locations?|settings?|backdrops?)\s+for\s+(?:the\s+)?(?:production|film|movie|series|scenes?)\b",
+    re.IGNORECASE,
+)
+#: "the television version of the story" names the adaptation, not the book.
+_ADAPTATION_OF = re.compile(
+    r"\b(?:versions?|adaptations?)\s+of\s+(?:the|this|his|her)\s+(?:story|novel|book|memoir|play|tale)\b", re.IGNORECASE
+)
+#: With one of these the sentence may also say something for the book or the author.
+_SAYS_MORE = re.compile(
+    r"\b(?:novels?|books?|stor(?:y|ies)|memoirs?|chapters?|authors?|writers?|wrote|written|models?|inspir\w+|"
+    r"lives?|lived|home|museums?|exhibits?|displays?|costumes?|props?|studios?)\b",
+    re.IGNORECASE,
+)
+
 
 def _label(value: object) -> str:
     return str(value or "").strip().lower()
@@ -76,6 +98,18 @@ def claims_the_book(stop: dict) -> bool:
 
 def says_filmed(text: object) -> bool:
     return isinstance(text, str) and bool(_SAYS_FILMED.search(text))
+
+
+def _says_only_filmed(text: object) -> bool:
+    """Is every sentence of the text about shooting at the place, and none about the book?
+
+    Each must name the film or series: "These moors provided the setting for the isolation
+    Jane Eyre feels" is about the book.
+    """
+    sentences = split_sentences(text) if isinstance(text, str) else []
+    return bool(sentences) and all(
+        _USED_TO_FILM.search(s) and says_filmed(s) and not _SAYS_MORE.search(_ADAPTATION_OF.sub(" ", s)) for s in sentences
+    )
 
 
 def _is_filming(stop: dict) -> bool:
@@ -167,6 +201,11 @@ def label_filming_only_stops(
     filmed = [m for m in _places(payloads, "landmarks") if _label(m.get("landmark_type")) == FILMED_ONLY]
     own = [m for m in _places(every, "landmarks") if _label(m.get("landmark_type")) not in _NO_TIE]
     own += _places(every, "author_sites")
+    # A place with no label, whose research line does not speak of filming: not sure.
+    unclear = [
+        m for m in _places(every, "landmarks")
+        if _label(m.get("landmark_type")) in _NO_TIE - {FILMED_ONLY} and not says_filmed(m.get("connection"))
+    ]
     filming = filming_only_cities(payloads)
     cities = [c.get("name") for c in filming]
     for city in holder.get("cities") or []:
@@ -197,9 +236,12 @@ def label_filming_only_stops(
         )
         is_typed = _is_filming(stop)
         in_filming_city = any(_is_city(town, name) for name in cities)
-        if researched is None and not is_typed and not in_filming_city:
+        says_so = _says_only_filmed(stop.get("reason")) and not any(
+            names_match(stop.get("name"), m.get("name"), ignore) for m in unclear
+        )
+        if researched is None and not is_typed and not in_filming_city and not says_so:
             continue
-        if researched is not None or is_typed or _FILMING_TEXT.search(str(stop.get("reason") or "")):
+        if researched is not None or is_typed or says_so or _FILMING_TEXT.search(str(stop.get("reason") or "")):
             if stop.get("type") != FILMING_TYPE:
                 stop["type"] = FILMING_TYPE
                 typed.append(stop.get("name"))

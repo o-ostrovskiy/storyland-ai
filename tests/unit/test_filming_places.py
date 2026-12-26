@@ -129,6 +129,54 @@ def test_an_expansion_follows_the_same_rule():
     assert (place["type"], place["match_type"], place["book_hook"]) == ("filming_location", "vibe", None)
 
 
+# --- the stop's own text (ai-private#170) ------------------------------------------------
+
+# The Stand on prod, 2026-12-26. The research knew the filming city and not the park.
+STAND_CITIES = {"cities": [
+    {"name": "Boulder", "country": "USA", "relevance": "Survivors gather here to build the Free Zone."},
+    {"name": "Salt Lake City", "country": "USA", "relevance": "The production team used this city and its local parks to "
+     "film scenes that represent other parts of the United States in the television adaptation."}]}
+STAND_LANDMARKS = {"landmarks": [
+    {"name": "Pearl Street Mall", "city": "Boulder", "connection": "Survivors congregate here.", "landmark_type": "in_book"}]}
+AS_COMPOSED = ("This expansive urban park provided settings for the production team to represent the transformed "
+               "landscapes in the television version of the story.")
+AS_SHOWN = "The production team used this park to film sequences for the television version of the story."
+
+
+@pytest.mark.parametrize("reason", [AS_COMPOSED, AS_SHOWN])
+@pytest.mark.parametrize("role", [None, "filmed_only"])
+@pytest.mark.parametrize("claim", [CLAIM, {"match_type": "vibe", "book_hook": "Used to film scenes for the adaptation."}])
+def test_the_stand_labels_its_filming_park_and_keeps_its_book_stops(reason, role, claim):
+    cities = copy.deepcopy(STAND_CITIES)
+    cities["cities"][1]["city_role"] = role
+    park, mall = _stop("Liberty Park", **{**claim, "reason": reason}), _stop("Pearl Street Mall", **CLAIM)
+    journey = {"cities": [{"name": "Boulder", "stops": [copy.deepcopy(mall)]}, {"name": "Salt Lake City", "stops": [park]}]}
+    label_filming_only_stops(journey, [cities, STAND_LANDMARKS], author="Stephen King")
+    assert (park["type"], park["match_type"], park["book_hook"]) == ("filming_location", "vibe", None)
+    assert park["reason"] == reason
+    assert journey["cities"][0]["stops"] == [mall]
+
+
+@pytest.mark.parametrize("reason", [
+    # Real stop texts, 2026-12: about the book, a model or a museum, or not only about filming.
+    "These moors provided the setting for the isolation Jane Eyre feels during her travels.",
+    "This site stands in for the ruined church where Santiago sleeps and dreams of treasure near the pyramids.",
+    "This port area reflects the working port life that Annie Proulx studied for the book and was used as a filming location.",
+    "This suburban house served as the filming location for 4 Privet Drive. It is where Harry lives in the cupboard under the stairs.",
+    "This museum displays original costumes and script materials used in the filming of the movie.",
+])
+def test_a_text_that_says_more_than_filming_changes_nothing(reason):
+    stop = _stop("Some Place", **{**CLAIM, "reason": reason})
+    assert _labeled(stop, "Boulder", [STAND_CITIES, STAND_LANDMARKS]) == stop
+
+
+@pytest.mark.parametrize("label", ["in_book", None])
+def test_research_on_the_place_itself_outweighs_its_text(label):
+    place = {"name": "Liberty Park", "city": "Salt Lake City", "connection": "Stu rests here.", "landmark_type": label}
+    stop = _stop("Liberty Park", **{**CLAIM, "reason": AS_SHOWN})
+    assert _labeled(stop, "Salt Lake City", [STAND_CITIES, {"landmarks": [place]}]) == stop
+
+
 # --- the region summaries ----------------------------------------------------------------
 
 
