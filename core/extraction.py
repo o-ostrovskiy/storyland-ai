@@ -889,6 +889,8 @@ def extract_itinerary_from_response(
                 landmark_discovery,
                 preferences=getattr(state_accessor, "user_preferences", None),
                 author=getattr(state_accessor, "author", "") or "",
+                regions=getattr(state_accessor, "regions", None),
+                selected_regions=getattr(state_accessor, "selected_regions", None),
             )
         # QA 2026-12-09: a visitor centre or author site is never "in the
         # book" (Rebecca: the Daphne du Maurier Literary Centre was literal).

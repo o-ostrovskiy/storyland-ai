@@ -24,6 +24,18 @@ address), and it ignores generic words such as "Santa", "Street" or "House"
 and the author's name, so "Santa Maria del Mar" never matches "Carrer de Santa
 Anna". When it is unsure it errs toward "already there": a missed backfill is
 the status quo, while a duplicate stop is a visible defect.
+
+**A place outside any town** (a trailhead, a stop on a route) has a ``region`` and
+no ``city``. One fixed rule places it (ai-private#45), so the same input always
+gives the same journey:
+
+1. it belongs to the one discovered travel region that shares the most place
+   words with its ``region`` ("Sierra Nevada, California"); two regions that share
+   equally many are a tie, and then it belongs to none;
+2. when the reader chose that region, it goes to the route city its own address or
+   region names, else to the region's principal town, else to the first route city
+   of that region;
+3. its address stays its own. It never says that the place is in that town.
 """
 
 from __future__ import annotations
@@ -201,13 +213,61 @@ def _address_for(landmark: dict, city: dict) -> str:
     return address
 
 
+#: Words of a region's name that say nothing about where it is.
+_REGION_FILLER = _STOPWORDS | frozenset(
+    "region area country coast central north south east west northern southern eastern western upper lower "
+    "usa us united states uk kingdom section".split()
+)
+
+
+def _place_words(*texts: object) -> frozenset:
+    return frozenset(w for t in texts for w in _fold(t).split()) - _REGION_FILLER
+
+
+def _region_for(landmark: dict, regions: List[dict]) -> Optional[dict]:
+    """The one travel region a place outside any town belongs to, or None."""
+    wanted = _place_words(landmark.get("region"), landmark.get("address"))
+    scored = []
+    for region in regions:
+        towns = [c.get("name") for c in region.get("cities") or [] if isinstance(c, dict)]
+        shared = wanted & _place_words(region.get("region_name"), region.get("admin_area"), *towns)
+        scored.append((len(shared), region))
+    best = max((score for score, _ in scored), default=0)
+    winners = [region for score, region in scored if score == best]
+    return winners[0] if best and len(winners) == 1 else None
+
+
+def _gateway_city(landmark: dict, cities: List[dict], regions: List[dict], selected: List[dict]) -> Optional[dict]:
+    """The route city that a place outside any town is filed under, or None."""
+    if (landmark.get("city") or "").strip() or not (landmark.get("region") or "").strip():
+        return None
+    region = _region_for(landmark, regions or selected)
+    if region is None or region.get("region_id") not in {r.get("region_id") for r in selected}:
+        return None
+    towns = [c.get("name") for c in region.get("cities") or [] if isinstance(c, dict)]
+    own = [c for c in cities if any(_same_city(c.get("name"), t) for t in towns)]
+    if not own and len(selected) == 1:
+        own = cities  # the composer may name the gateway town itself
+    where = f" {_fold(landmark.get('address'))} {_fold(landmark.get('region'))} "
+    named = [c for c in own if f" {_fold(c.get('name'))} " in where]
+    anchor = [c for c in own if _same_city(c.get("name"), region.get("primary_locality"))]
+    return next(iter(named or anchor or own), None)
+
+
+def _own_address(landmark: dict) -> str:
+    """Where a place outside any town is, in its own words: never the town it is filed under."""
+    address = (landmark.get("address") or "").strip() or landmark["name"].strip()
+    region = landmark["region"].strip()
+    return address if _fold(region) in _fold(address) else f"{address}, {region}"
+
+
 def _stop_from(landmark: dict, city: dict, match_type: str) -> dict:
     connection = (landmark.get("connection") or "").strip()
     return {
         "name": landmark["name"].strip(),
         "type": "landmark",
         "reason": connection,
-        "address": _address_for(landmark, city),
+        "address": _address_for(landmark, city) if (landmark.get("city") or "").strip() else _own_address(landmark),
         "time_of_day": "afternoon",
         "source": BACKFILL_SOURCE,
         "match_type": match_type,
@@ -241,11 +301,15 @@ def backfill_book_places(
     landmark_discovery: object,
     preferences: Optional[dict] = None,
     author: str = "",
+    regions: Optional[List[dict]] = None,
+    selected_regions: Optional[List[dict]] = None,
 ) -> Tuple[Optional[dict], int]:
     """Append every missing ``in_book``/``model`` landmark of a route city; return (itinerary, count).
 
     Mutates and returns ``itinerary_dict``. A no-op (count 0) when there is no
-    itinerary or no labeled landmark. Only the cities that got a stop have
+    itinerary or no labeled landmark. ``regions`` (all the discovery offered) and
+    ``selected_regions`` place a landmark that has no city; without them it is
+    left out, as before. Only the cities that got a stop have
     their ``days_suggested`` re-balanced.
     """
     if not isinstance(itinerary_dict, dict):
@@ -257,6 +321,8 @@ def backfill_book_places(
 
     ignore = tuple(_fold(author).split())
     per_day = _stops_per_day(preferences)
+    regions = [r for r in regions or [] if isinstance(r, dict)]
+    selected = [r for r in selected_regions or [] if isinstance(r, dict)]
     added_by_city: dict = {}
     for landmark in landmarks:
         match_type = _BOOK_LABELS.get(str(landmark.get("landmark_type") or "").strip().lower())
@@ -267,7 +333,9 @@ def backfill_book_places(
             continue
         city = next((c for c in cities if _same_city(landmark.get("city"), c.get("name"))), None)
         if city is None:
-            continue  # its city is not on this route (another region, or no city)
+            city = _gateway_city(landmark, cities, regions, selected)
+        if city is None:
+            continue  # its city is not on this route, or nothing says where it belongs
         if names_match(name, city.get("name")) or _same_city(name, city.get("name")):
             continue  # the "place" is the town itself ("Mariánské Lázně" in Marianske Lazne)
         on_route = (
