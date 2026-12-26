@@ -25,7 +25,8 @@ enforces it on every book journey, expansion and set of region options, fresh an
 - A region highlight that names such a city and does not say "filmed" gets the research's own sentence about the city.
   A sentence about that city alone is replaced; a sentence that also names another place stays, and the fact follows it.
 
-The check asks for the same place under the same name before it weakens a stop, and takes a looser match when it protects
+The check asks for the same place under the same name in the same town before it weakens a stop (London and Manchester
+both have a Victoria Station), and takes a looser match when it protects
 one. No stop, city or region is removed.
 
 ## Consequences

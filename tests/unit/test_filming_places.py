@@ -298,3 +298,56 @@ def test_one_such_city_blocks_the_release(tmp_path, capsys):
         for file in tmp_path.glob("place_recall_2*"):
             file.unlink()
     assert aggregate([{"filming_only_problems": None}]).get("filming_only_clean") is None
+
+
+# --- the same name in another town (Codex on ai#401) ---------------------------------------------
+
+
+def _station(label, city="Manchester", **place):
+    return [{"primary_locations": ["London"]}, {"landmarks": [{
+        "name": "Victoria Station", "city": city, "landmark_type": label,
+        "connection": "The 2010 series was shot on its platforms.", **place}]}]
+
+
+LONDON_STOP = _stop("Victoria Station", **{**CLAIM, "address": "Victoria Street, London, UK"})
+
+
+def test_a_place_in_another_town_neither_labels_nor_weakens_its_namesake():
+    assert _labeled(LONDON_STOP, "London", _station("filmed_only")) == LONDON_STOP
+    # Nor does the book's London station make the filming place in Manchester a landmark.
+    filmed = _stop("Victoria Station", type="filming_location", match_type="vibe", filming_scene="A platform scene.")
+    assert _labeled(filmed, "Manchester", _station("in_book", city="London"))["type"] == "filming_location"
+
+
+@pytest.mark.parametrize("town, address, place", [
+    ("Manchester", "Hunts Bank", {}),
+    # The journey files the stop under a bigger or a nearby town; an address names the place's own.
+    ("Salford", "Hunts Bank, Manchester, UK", {}),
+    ("Haworth", "Main Street", {"city": "Haworth, West Yorkshire"}),
+    ("Alnwick", "The Castle", {"city": None, "region": "Alnwick, Northumberland"}),
+    ("Ashland", "Rim Village, Crater Lake National Park", {"city": None, "region": "Crater Lake National Park"}),
+    ("Leeds", "Station Road", {"city": "Goathland", "address": "Cow Wath Bank, Leeds"}),
+    # Jørundgard in Kristin Lavransdatter (a paid run of 2026-12-26): no town, one shared village.
+    ("Sel", "Nord-Sel, Sel, Norway", {"city": None, "region": "Gudbrandsdalen", "address": "Kristin Lavransdatters veg 4, Nord-Sel"}),
+])
+def test_the_same_town_in_any_of_its_spellings_still_fits(town, address, place):
+    out = _labeled({**LONDON_STOP, "address": address}, town, _station("filmed_only", **place))
+    assert (out["type"], out["match_type"]) == ("filming_location", "vibe")
+
+
+@pytest.mark.parametrize("country", ["UK", "England", "United Kingdom"])
+@pytest.mark.parametrize("place", [{"city": "Manchester"}, {"city": None, "region": "Greater Manchester"}])
+def test_a_shared_country_is_no_shared_town(place, country):
+    stop = {**LONDON_STOP, "address": f"Victoria Street, London, {country}"}
+    research = _station("filmed_only", **place, address=f"Hunts Bank, Manchester, {country}")
+    assert _labeled(stop, "London", research) == stop
+
+
+def test_a_films_labels_need_the_town_too():
+    from core.guardrails.filming_places import mood_stops_to_keep, stops_shot_where_they_happen
+
+    stops = [_stop("Victoria Station", screen_claim=None), _stop("Big Ben", screen_claim="set_here")]
+    for town, found in (("London", []), ("Manchester", ["Victoria Station"])):
+        journey = {"cities": [{"name": town, "stops": copy.deepcopy(stops)}]}
+        assert [s["name"] for s in stops_shot_where_they_happen(journey, _station("filmed_and_set")[1])] == found
+        assert [s["name"] for s in mood_stops_to_keep(journey, _station("mood_only")[1])] == found

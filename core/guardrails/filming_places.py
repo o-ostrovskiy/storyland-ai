@@ -44,6 +44,7 @@ from core.guardrails.region_cities import _entries, as_data, holds, strings, wor
 from core.guardrails.screen_claims import _FILMING_TEXT, _stops
 from core.guardrails.written_here import split_sentences
 from core.route_backfill import _GENERIC, _STOPWORDS, _city_key, _same_city, names_match
+from models.place_key import resolve_country_name
 
 logger = get_logger("storyland.guardrails.filming_places")
 
@@ -92,6 +93,29 @@ def _is_place(a: object, b: object, ignore: Iterable[str]) -> bool:
     one, other = (set(words(re.sub(r"\([^)]*\)", " ", str(x or "")))) - _STOPWORDS for x in (a, b))
     shorter = min(one, other, key=len)
     return (one <= other or other <= one) and bool(shorter - _GENERIC - {w for i in ignore for w in words(i)})
+
+
+def _parts(*texts: object) -> List[str]:
+    """"Universal City (Los Angeles), USA" -> Universal City, Los Angeles, USA."""
+    return [p for t in texts if isinstance(t, str) for p in re.split(r"[,;/()]", t) if p.strip()]
+
+
+def _is_there(stop: dict, town: object, place: dict) -> bool:
+    """Does the researched ``place`` stand where the stop stands? London and Manchester
+    both have a Victoria Station (Codex on ai#401).
+
+    The town above the stop is one that the place names, or the stop's address names the
+    place's own town. A place outside any town is known by its region and its address. The
+    country never counts. When nothing says so, it is not sure, and the caller leaves the
+    stop as it is.
+    """
+    own = _parts(place.get("city"))[:1] or [
+        p for p in _parts(place.get("region"), place.get("address"))
+        if resolve_country_name(p.strip()) is None
+    ]
+    return any(_is_city(town, part) for part in _parts(place.get("city"), place.get("region"), place.get("address"))) or any(
+        _is_city(part, name) for part in _parts(stop.get("address")) for name in own
+    )
 
 
 def _places(payloads: Iterable[object], field: str) -> List[dict]:
@@ -162,11 +186,15 @@ def label_filming_only_stops(
 
         if any(names_match(stop.get("name"), place.get("name"), ignore) for place in own):
             # The site prints "Filmed here" by the type alone, also over "In the book".
-            if _is_filming(stop) and any(_is_place(stop.get("name"), place.get("name"), ignore) for place in own):
+            if _is_filming(stop) and any(
+                _is_place(stop.get("name"), place.get("name"), ignore) and _is_there(stop, town, place) for place in own
+            ):
                 stop["type"] = "landmark"
                 corrected.append(stop.get("name"))
             continue
-        researched = next((m for m in filmed if _is_place(stop.get("name"), m.get("name"), ignore)), None)
+        researched = next(
+            (m for m in filmed if _is_place(stop.get("name"), m.get("name"), ignore) and _is_there(stop, town, m)), None
+        )
         is_typed = _is_filming(stop)
         in_filming_city = any(_is_city(town, name) for name in cities)
         if researched is None and not is_typed and not in_filming_city:
@@ -199,9 +227,11 @@ def stops_shot_where_they_happen(itinerary: Optional[dict], landmark_discovery: 
     both = [m for m in _entries(landmark_discovery, "landmarks") if _label(m.get("landmark_type")) == "filmed_and_set"]
     found = []
     for city in (itinerary or {}).get("cities") or [] if both else []:
-        town = str(city.get("name") or "").split() if isinstance(city, dict) else []
+        town = str(city.get("name") or "") if isinstance(city, dict) else ""
         for stop in city.get("stops") or [] if isinstance(city, dict) else []:
-            if isinstance(stop, dict) and any(_is_place(stop.get("name"), m.get("name"), town) for m in both):
+            if isinstance(stop, dict) and any(
+                _is_place(stop.get("name"), m.get("name"), town.split()) and _is_there(stop, town, m) for m in both
+            ):
                 found.append(stop)
     return found
 
@@ -217,10 +247,11 @@ def mood_stops_to_keep(itinerary: Optional[dict], landmark_discovery: object) ->
         stops = [s for s in city.get("stops") or [] if isinstance(s, dict)] if isinstance(city, dict) else []
         if not 1 <= sum(bool(s.get("screen_claim")) for s in stops) <= 2:
             continue
-        town = str(city.get("name") or "").split()
+        town = str(city.get("name") or "")
         found = [
             s for s in stops
-            if not s.get("screen_claim") and any(_is_place(s.get("name"), m.get("name"), town) for m in moods)
+            if not s.get("screen_claim")
+            and any(_is_place(s.get("name"), m.get("name"), town.split()) and _is_there(s, town, m) for m in moods)
         ][:2]
         for stop in found:
             stop.update(match_type=_WEAKEST, grounding_source=None, book_hook=None)
