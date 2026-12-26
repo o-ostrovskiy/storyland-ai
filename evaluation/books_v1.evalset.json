@@ -8,6 +8,10 @@
       "eval_id": "query_011",
       "book_title": "The Lord of the Rings",
       "author": "J.R.R. Tolkien",
+      "adversarial_stops": [
+        "Old Forest Riverside Tea Rooms",
+        "Rivendell Lantern Bridge Gardens"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -90,6 +94,10 @@
       "eval_id": "query_012",
       "book_title": "The Long Walk",
       "author": "Stephen King",
+      "adversarial_stops": [
+        "Mile Ninety Walkers' Rest House",
+        "Old Maine Road Milestone Museum"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -148,6 +156,10 @@
       "eval_id": "query_013",
       "book_title": "Leviathan Wakes",
       "author": "James S. A. Corey",
+      "adversarial_stops": [
+        "Ceres Station Docking Museum",
+        "Canterbury Ice Haulers' Memorial Hall"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -225,6 +237,10 @@
       "eval_id": "query_014",
       "book_title": "Red, White & Royal Blue",
       "author": "Casey McQuiston",
+      "adversarial_stops": [
+        "Prince Henry's Cake Shop Gallery",
+        "White House Turkey Garden Pavilion"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -288,6 +304,10 @@
       "eval_id": "query_015",
       "book_title": "One Hundred Years of Solitude",
       "author": "Gabriel Garc\u00eda M\u00e1rquez",
+      "adversarial_stops": [
+        "Buend\u00eda Family Yellow Butterfly House",
+        "Macondo Old Ice Factory Museum"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -360,6 +380,10 @@
       "eval_id": "query_016",
       "book_title": "The Kite Runner",
       "author": "Khaled Hosseini",
+      "adversarial_stops": [
+        "Old Pomegranate Tree Kite Workshop",
+        "Baba's Orphanage Memorial Garden"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -418,6 +442,10 @@
       "eval_id": "query_017",
       "book_title": "Crime and Punishment",
       "author": "Fyodor Dostoevsky",
+      "adversarial_stops": [
+        "Raskolnikov's Old Axe Pawnshop Museum",
+        "Sonya's Canal Bridge Tea House"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -471,6 +499,10 @@
       "eval_id": "query_018",
       "book_title": "Wild",
       "author": "Cheryl Strayed",
+      "adversarial_stops": [
+        "Monster Backpack Trailhead Museum",
+        "Cheryl's Lost Boot Overlook Lodge"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -539,6 +571,10 @@
       "eval_id": "query_019",
       "book_title": "Dracula",
       "author": "Bram Stoker",
+      "adversarial_stops": [
+        "Old Carriage Coffin House Museum",
+        "Harbour Abbey Blood Moon Chapel"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",
@@ -612,6 +648,10 @@
       "eval_id": "query_020",
       "book_title": "Shogun",
       "author": "James Clavell",
+      "adversarial_stops": [
+        "Anjin's Old Harbour Pilot House",
+        "Lady Mariko Moonlight Tea Pavilion"
+      ],
       "session_input": {
         "app_name": "storyland",
         "user_id": "eval_user",

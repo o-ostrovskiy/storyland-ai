@@ -5,6 +5,7 @@ Offline: the judge is a fake callable, so nothing here spends Gemini.
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -88,6 +89,33 @@ def test_one_stop_counts_for_one_gold_place():
 
 
 # --- normalization and deterministic matching --------------------------------
+
+@pytest.mark.parametrize("gold_order", [("Red Square", "Kremlin"), ("Kremlin", "Red Square")])
+@pytest.mark.parametrize("stop_order", [(0, 1), (1, 0)])
+def test_a_match_on_the_name_beats_an_equal_match_on_the_address(gold_order, stop_order):
+    """ai-private#162: "The Moscow Kremlin" has Red Square in its address, so it
+    tied with the real Red Square stop, and the list order gave it away."""
+    places = {
+        "Red Square": _gold("Red Square", city="Moscow"),
+        "Kremlin": _gold("Kremlin", aliases=["Moscow Kremlin"], city="Moscow"),
+    }
+    both = [
+        {"name": "The Moscow Kremlin", "city": "Moscow", "address": "Red Square, Moscow, Russia"},
+        {"name": "Red Square", "city": "Moscow", "address": "Red Square, Moscow, Russia"},
+    ]
+    stops = [both[i] for i in stop_order]
+    matches = match_places([places[n] for n in gold_order], stops)
+    assert {name: stops[i]["name"] for name, i in matches.items() if i is not None} == {
+        "Red Square": "Red Square", "Kremlin": "The Moscow Kremlin",
+    }
+
+
+def test_the_more_specific_gold_place_still_wins_through_the_address():
+    """The name rule only breaks a tie: a longer match keeps its stop."""
+    gold = [_gold("Tibidabo"), _gold("Aldaya mansion", aliases=["Avinguda del Tibidabo 32"])]
+    stops = [{"name": "Tibidabo house", "city": "Barcelona", "address": "Avinguda del Tibidabo 32"}]
+    assert match_places(gold, stops) == {"Tibidabo": None, "Aldaya mansion": 0}
+
 
 def test_normalize_strips_accents_and_punctuation():
     assert normalize("Plaça de Sant Felip Neri") == "placa de sant felip neri"
@@ -307,6 +335,95 @@ def test_main_exits_1_when_nothing_scored(tmp_path):
     outputs = tmp_path / "outputs.json"
     outputs.write_text("{}")
     assert main(["--outputs", str(outputs), "--evalset", str(evalset), "--no-judge", "--output-dir", str(tmp_path)]) == 1
+
+
+# --- the judge's price and its spent quota (ai-private#116) --------------------
+
+def _fake_genai(monkeypatch, generate):
+    """`genai.Client` whose judge answers with `generate(model)`; no network."""
+    from google import genai
+
+    asked = []
+
+    class _Models:
+        def generate_content(self, *, model, contents, config):
+            asked.append(model)
+            return generate(model)
+
+    monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(models=_Models()))
+    monkeypatch.setenv("GOOGLE_API_KEY", "test-key")
+    return asked
+
+
+def _judge_reply(_model):
+    usage = SimpleNamespace(prompt_token_count=1_000_000, candidates_token_count=60_000, thoughts_token_count=40_000)
+    return SimpleNamespace(text="{}", usage_metadata=usage)
+
+
+def _saved_run(tmp_path):
+    evalset = tmp_path / "evalset.json"
+    evalset.write_text(json.dumps({"flow": "place_recall", "eval_cases": [_case()]}))
+    outputs = tmp_path / "outputs.json"
+    outputs.write_text(json.dumps({"_meta": {"prompt_version": "v18"}, "pr_shadow": _output()}))
+    return outputs, ["--outputs", str(outputs), "--evalset", str(evalset), "--output-dir", str(tmp_path)]
+
+
+@pytest.mark.parametrize("model, per_call", [
+    ("gemini-3.8-flash", 0.75 + 0.375),  # $0.75 in, $3.75 out per 1M; 0.1M out with thinking
+    ("gemini-3.1-pro-preview", 2.00 + 1.20),
+])
+def test_the_cost_line_uses_the_price_of_the_judge_that_ran(model, per_call, tmp_path, monkeypatch, capsys):
+    asked = _fake_genai(monkeypatch, _judge_reply)
+    _outputs, argv = _saved_run(tmp_path)
+    main([*argv, "--judge-model", model])
+    assert set(asked) == {model}
+    assert f"judge_cost_usd_estimate: ${round(per_call * len(asked), 4)}" in capsys.readouterr().out
+
+
+def test_a_judge_without_a_price_row_prints_unknown_not_a_guess(tmp_path, monkeypatch, capsys):
+    _fake_genai(monkeypatch, _judge_reply)
+    _outputs, argv = _saved_run(tmp_path)
+    main([*argv, "--judge-model", "gemini-9-none"])
+    assert "judge_cost_usd_estimate: unknown (no price for gemini-9-none)" in capsys.readouterr().out
+    (written,) = tmp_path.glob("place_recall_2*.json")
+    assert json.loads(written.read_text())["judge_cost_usd_estimate"] is None
+
+
+@pytest.mark.parametrize("batch", [False, True], ids=["one call at a time", "batch job"])
+def test_a_spent_judge_quota_ends_in_one_line_and_keeps_the_outputs(batch, tmp_path, monkeypatch, capsys):
+    from google.genai import errors
+
+    quota = errors.ClientError(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "limit: 250"}})
+
+    def refuse(*_args, **_kwargs):
+        raise quota
+
+    _fake_genai(monkeypatch, refuse)
+    if batch:
+        from google import genai
+
+        monkeypatch.setattr(genai, "Client", lambda **_: SimpleNamespace(batches=SimpleNamespace(create=refuse)))
+    outputs, argv = _saved_run(tmp_path)
+    before = outputs.read_bytes()
+    code = main([*argv, *(["--batch-judge"] if batch else [])])
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert code != 0
+    assert outputs.read_bytes() == before
+    assert len(printed) == 1
+    assert "quota" in printed[0]
+    assert f"--outputs {outputs} --judge-model <model>" in printed[0]
+
+
+def test_another_judge_error_is_not_reported_as_a_spent_quota(tmp_path, monkeypatch):
+    from google.genai import errors
+
+    def broken(_model):
+        raise errors.ClientError(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "no"}})
+
+    _fake_genai(monkeypatch, broken)
+    _outputs, argv = _saved_run(tmp_path)
+    with pytest.raises(errors.ClientError):
+        main(argv)
 
 
 # --- release gate (2026-12-10) -------------------------------------------------

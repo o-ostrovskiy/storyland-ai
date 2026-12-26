@@ -283,6 +283,9 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `DISCOVERY_RESEARCH_MODEL_NAME` | Model for the two Discovery place researchers (`city_researcher`, `landmark_researcher`) only; every other agent keeps `MODEL_NAME` | Same as `MODEL_NAME` |
 | `DISCOVERY_RESEARCH_THINKING_LEVEL` | Thinking level for the same two researchers only: `minimal`, `low`, `medium` or `high` (any other value stops the boot; whether a model accepts a level is the API's call, e.g. `gemini-3.8-flash` rejects `minimal`) | Unset: no thinking config, the model's default |
 | `RESEARCH_STORE_ENABLED` | Save each researcher's searched answer and the places it found under `CACHE_DIR/research`, and reuse them until the research itself changes (ADR #52); they do not expire. `false` searches live every time; `CACHE_ENABLED=false` turns it off too | `true` |
+| `REGION_NAME_CHECK` | Replace a region name that puts a town in a state, or on a First Nations country, that it is not in with the names of the region's own towns (ai-private#171). `false` keeps the model's name | `true` |
+| `WRITTEN_HERE_CHECK` | When a stop may say that the author wrote the book there (ai-private#170). `research`: the research on that place says so, with or without a year, and its dates do not conflict. `dates`: the research must also give a year that fits. `off` checks nothing | `research` |
+| `SOURCE_LINK_MAX_AGE_DAYS` | A stop that claims a place in the book links the web page behind it, when the search that found it is at most this many days old (ai-private#9). `0` adds no links | `30` |
 | `USE_DATABASE` | Enable SQLite persistence | `false` |
 | `DATABASE_URL` | SQLite database path | `sqlite+aiosqlite:///storyland_sessions_v2.db` |
 | `SESSION_MAX_EVENTS` | Max events in session | `20` |
@@ -373,15 +376,19 @@ storyland-ai/
 │   ├── wikipedia.py     # The Wikipedia article of a film or series, the outside source for its place labels
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, side-flow, place→book stores)
 │   ├── journey_rewrite.py  # New text for a saved journey, same stops (services#378)
-│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days)
+│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, docs/decisions; "the author wrote it here")
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
+│   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
+│   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
+│   ├── source_links.py # The page behind a saved place, on the stop that names it (ai-private#9)
+│   ├── stored_journey.py # A saved Library journey as the input of an expand (ai-private#176)
 │   ├── research_places.py # Validated discovery output → one entity per place (ADR #52)
 │   ├── shared_runs.py   # Requests for the same book share one discovery run (ADR #53)
 │   └── session_state.py # Typed session-state accessor
 │
 ├── api/                 # FastAPI SSE streaming API
 │   ├── app.py           # Application factory with lifespan
-│   ├── routes.py        # HTTP endpoints (discover, compose, expand, recommend-books, local-atmosphere, place-to-book, rewrite-text, status, health)
+│   ├── routes.py        # HTTP endpoints (discover, compose, expand, expand-stored, recommend-books, local-atmosphere, place-to-book, rewrite-text, status, health)
 │   ├── streaming.py     # SSE async generators wrapping ADK Runner
 │   ├── models.py        # Request/response/SSE event Pydantic models
 │   └── dependencies.py  # Shared app state & dependency injection
@@ -403,6 +410,7 @@ storyland-ai/
 │   └── langfuse_plugin.py  # Langfuse observability & token tracking
 │
 ├── scripts/             # Read-only operator scripts
+│   ├── check_region_names.py # Saved regions whose name is not true of a town in them (ai-private#171)
 │   └── latency_report.py   # Reader waits (first region, full journey) p50/p95 per day from Langfuse
 │
 ├── tests/               # Test suite
@@ -556,7 +564,7 @@ cp storyland_sessions_v2.db backup_$(date +%Y%m%d).db  # Backup
 
 ## Documentation
 
-- **[Architecture Decisions](docs/ARCHITECTURE.md)** - ADRs explaining key design choices
+- **[Architecture Decisions](docs/ARCHITECTURE.md)** - ADRs explaining key design choices (1 to 61); newer ones are one file each in [`docs/decisions/`](docs/decisions/README.md)
 - **[Evaluation & Observability](evaluation/README.md)** - Quality evaluation pipeline and Langfuse token/cost tracking
 
 ---

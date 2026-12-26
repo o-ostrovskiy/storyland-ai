@@ -48,6 +48,9 @@ from evaluation.tools.batch_judge import (  # noqa: E402
     BatchJudgeError,
     BatchRequestError,
     add_batch_args,
+    cost_text,
+    judge_cost_usd,
+    quota_spent_message,
 )
 from evaluation.tools.eval_tracing import add_trace_args, configure_tracing  # noqa: E402
 from evaluation.tools.judge_prompts import judge_prompt_versions  # noqa: E402
@@ -75,11 +78,6 @@ ROUTE_RECALL_FLOOR = 0.65
 FILLER_RATE_CEILING = 0.15
 DEFAULT_MAX_REGIONS = 3
 
-# Judge price for the cost line, USD per 1M tokens (gemini-3.1-pro-preview, ≤200k-token
-# prompts, standard tier, read from ai.google.dev/gemini-api/docs/pricing 2026-12-07).
-# Thinking tokens bill as output. An estimate: printed as such, never a gate.
-JUDGE_PRICE_PER_M = {"input": 2.00, "output": 12.00}
-
 
 def load_cases(path: str = EVALSET_FILE) -> List[Dict[str, Any]]:
     return json.loads(Path(path).read_text())["eval_cases"]
@@ -99,7 +97,7 @@ def select_cases(cases: List[Dict[str, Any]], books: Optional[List[str]], max_ca
 class GeminiJudge:
     """The pinned judge model as a ``JudgeFn``, with a token tally for the cost line."""
 
-    def __init__(self, api_key: str, model_name: Optional[str] = None):  # pragma: no cover - live only
+    def __init__(self, api_key: str, model_name: Optional[str] = None):
         from google import genai
 
         from evaluation.tools.llm_scorer import _DEFAULT_JUDGE_MODEL
@@ -110,7 +108,7 @@ class GeminiJudge:
         self.input_tokens = 0
         self.output_tokens = 0
 
-    def __call__(self, prompt: str) -> str:  # pragma: no cover - live only
+    def __call__(self, prompt: str) -> str:
         from google.genai import types
 
         response = self.client.models.generate_content(
@@ -125,12 +123,8 @@ class GeminiJudge:
             self.output_tokens += (usage.candidates_token_count or 0) + (getattr(usage, "thoughts_token_count", 0) or 0)
         return response.text or ""
 
-    def cost_usd(self) -> float:
-        return round(
-            self.input_tokens / 1e6 * JUDGE_PRICE_PER_M["input"]
-            + self.output_tokens / 1e6 * JUDGE_PRICE_PER_M["output"],
-            4,
-        )
+    def cost_usd(self) -> Optional[float]:
+        return judge_cost_usd(self.model_name, self.input_tokens, self.output_tokens)
 
 
 def check_batch_args(parser, args) -> None:
@@ -141,7 +135,7 @@ def check_batch_args(parser, args) -> None:
         parser.error("--batch-resume needs --outputs: the file the job is scoring")
 
 
-def make_judge(api_key: str, args, out_dir: Path, stamp: str):  # pragma: no cover - live only
+def make_judge(api_key: str, args, out_dir: Path, stamp: str):
     """One call at a time, or one batch job with ``--batch-judge``."""
     if not (args.batch_judge or args.batch_resume):
         return GeminiJudge(api_key, model_name=args.judge_model)
@@ -388,7 +382,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     meta["research"] = outputs_research(outputs)
     judge = None
-    if not args.no_judge:  # pragma: no cover - live only
+    if not args.no_judge:
         api_key = os.getenv("GOOGLE_API_KEY")
         if not api_key:
             print("GOOGLE_API_KEY missing — run with --no-judge for the deterministic numbers only")
@@ -401,16 +395,22 @@ def main(argv: Optional[List[str]] = None) -> int:
         judge_prompt_versions(["place_recall_alias", "place_recall_filler"]) if judge is not None else None
     )
 
-    if isinstance(judge, BatchJudge):
-        try:
+    try:
+        if isinstance(judge, BatchJudge):
             results = judge.score(lambda ask: score_outputs(cases, outputs, judge=ask))
-        except BatchJudgeError as exc:
-            print(f"Batch judge failed: {exc}. Outputs kept at {meta['outputs_file']}")
-            return 1
-        meta["judge_batch"] = True
-    else:
-        results = score_outputs(cases, outputs, judge=judge)
-    if judge is not None:  # pragma: no cover - live only
+            meta["judge_batch"] = True
+        else:
+            results = score_outputs(cases, outputs, judge=judge)
+    except BatchJudgeError as exc:
+        print(f"Batch judge failed: {exc}. Outputs kept at {meta['outputs_file']}")
+        return 1
+    except Exception as exc:
+        message = quota_spent_message(exc, meta["outputs_file"])
+        if message is None:
+            raise
+        print(message)
+        return 1
+    if judge is not None:
         meta["judge_calls"] = judge.calls
         meta["judge_cost_usd_estimate"] = judge.cost_usd()
 
@@ -422,9 +422,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print(table)
     print(f"\nMetrics: {json.dumps(summary['metrics'])}")
-    for key in ("generation_cost_usd", "judge_cost_usd_estimate"):
-        if key in meta:
-            print(f"{key}: ${meta[key]}")
+    if "generation_cost_usd" in meta:
+        print(f"generation_cost_usd: ${meta['generation_cost_usd']}")
+    if "judge_cost_usd_estimate" in meta:
+        print(f"judge_cost_usd_estimate: {cost_text(meta['judge_cost_usd_estimate'], meta['judge_model'])}")
     print(f"Results: {results_path}")
     return release_verdict(summary, args.min_route_recall, args.max_filler_rate, results_path)
 

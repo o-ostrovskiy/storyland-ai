@@ -85,6 +85,20 @@ _SENTRY_SAFE_LOG_ATTR_KEYS = frozenset(
 )
 
 
+def _sentry_attributes(event_dict: dict) -> dict:
+    """The log fields that may leave the process, plus the NAMES of the others.
+
+    One filter for both paths (ai-private#18). The error path used to forward
+    every field, and nearly every error site passes ``error=str(e)``: text that can
+    hold a keyed URL or what a reader typed.
+    """
+    attributes = {k: v for k, v in event_dict.items() if k in _SENTRY_SAFE_LOG_ATTR_KEYS}
+    redacted = sorted(k for k in event_dict if k != "event" and k not in _SENTRY_SAFE_LOG_ATTR_KEYS)
+    if redacted:
+        attributes["redacted_keys"] = ",".join(redacted)
+    return attributes
+
+
 def _sentry_error_processor(logger, method_name, event_dict):
     """
     Forward structlog events to Sentry: error/critical as EVENTS (alerting),
@@ -107,7 +121,10 @@ def _sentry_error_processor(logger, method_name, event_dict):
         import sentry_sdk
 
         exc = sys.exc_info()[1]
-        extras = {k: v for k, v in event_dict.items() if k != "event"}
+        extras = _sentry_attributes(event_dict)
+        if exc is not None:
+            # `error` stays here, so the report always says what kind it was.
+            extras.setdefault("error_type", type(exc).__name__)
         with sentry_sdk.new_scope() as scope:
             scope.set_context("structlog", extras)
             if exc is not None:
@@ -122,17 +139,7 @@ def _sentry_error_processor(logger, method_name, event_dict):
         # prompts can appear at that level.
         from sentry_sdk import logger as sentry_logger
 
-        attributes = {}
-        redacted = []
-        for k, v in event_dict.items():
-            if k == "event":
-                continue
-            if k in _SENTRY_SAFE_LOG_ATTR_KEYS:
-                attributes[k] = v
-            else:
-                redacted.append(k)
-        if redacted:
-            attributes["redacted_keys"] = ",".join(sorted(redacted))
+        attributes = _sentry_attributes(event_dict)
         log_fn = sentry_logger.info if method_name == "info" else sentry_logger.warning
         log_fn(str(event_dict.get("event")), attributes=attributes)
 

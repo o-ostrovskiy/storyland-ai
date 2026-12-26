@@ -349,7 +349,16 @@ class McpWikidataSource:
         # limit, so every hit is kept: more same-name places can only make
         # pick_place more careful, never less.
         del limit
-        return parse_mcp_search(await self._call("search_items", {"query": name, "lang": "en"}))
+        hits = parse_mcp_search(await self._call("search_items", {"query": name, "lang": "en"}))
+        # The server's text has no aliases, so without this step the exact-name
+        # rule would drop "NYC" -> "New York City", which HTTP keeps (ai-private#101).
+        # Only a hit whose label is not the name needs its aliases.
+        unnamed = [h["id"] for h in hits if not _same_name(h, name)]
+        if unnamed:
+            aliases = parse_aliases(await self.sparql(aliases_query(unnamed)), unnamed)
+            for hit in hits:
+                hit["aliases"] = aliases.get(hit["id"], [])
+        return hits
 
     async def sparql(self, query: str) -> list[dict[str, Any]]:
         text = await self._call("execute_sparql", {"sparql": query, "K": _MCP_ROW_CAP})
@@ -376,6 +385,17 @@ _PLACE_CHECK_TEMPLATE = """SELECT ?item ?sitelinks ?coord WHERE {{
   ?item wikibase:sitelinks ?sitelinks .
   OPTIONAL {{ ?item wdt:P625 ?coord }}
 }}"""
+
+# The names a search hit also goes by, for the MCP transport: its search answers a
+# label only. One row per item, so ~50 hits stay far below the server's row cap.
+# OPTIONAL gives an item with no alias its row too, so an answer that misses an
+# item is a failed fetch, never "no aliases". "mul" is Wikidata's own code for a
+# name that is the same in every language.
+_ALIAS_SEPARATOR = "\u241f"
+_ALIASES_TEMPLATE = """SELECT ?item (GROUP_CONCAT(DISTINCT ?alias; separator="{separator}") AS ?aliases) WHERE {{
+  VALUES ?item {{ {items} }}
+  OPTIONAL {{ ?item skos:altLabel ?alias . FILTER(LANG(?alias) IN ("en", "mul")) }}
+}} GROUP BY ?item"""
 
 # Works whose narrative location is the place, or a place located in it (P131).
 _WORKS_BY_LOCATION_TEMPLATE = """SELECT DISTINCT ?work ?loc WHERE {{
@@ -413,6 +433,11 @@ def place_check_query(qids: list[str]) -> str:
     return _PLACE_CHECK_TEMPLATE.format(items=items)
 
 
+def aliases_query(qids: list[str]) -> str:
+    items = " ".join(f"wd:{q}" for q in _require_qids(qids))
+    return _ALIASES_TEMPLATE.format(items=items, separator=_ALIAS_SEPARATOR)
+
+
 def works_by_location_query(place_qid: str, limit: int = _MAX_LOCATION_ROWS) -> str:
     (place,) = _require_qids([place_qid])
     return _WORKS_BY_LOCATION_TEMPLATE.format(place=place, limit=int(limit))
@@ -440,6 +465,19 @@ def _entity_qid(row: dict[str, Any], key: str) -> Optional[str]:
         return None
     qid = value[len(_ENTITY_PREFIX):]
     return qid if is_qid(qid) else None
+
+
+def parse_aliases(rows: list[dict[str, Any]], qids: list[str]) -> dict[str, list[str]]:
+    """``{qid: aliases}`` for every item asked about; a ``WikidataError`` when one has no row."""
+    aliases: dict[str, list[str]] = {}
+    for row in rows:
+        qid = _entity_qid(row, "item")
+        if qid is not None:
+            aliases[qid] = [a for a in (_value(row, "aliases") or "").split(_ALIAS_SEPARATOR) if a.strip()]
+    missing = [q for q in qids if q not in aliases]
+    if missing:
+        raise WikidataError(f"alias answer has no row for {len(missing)} of {len(qids)} items")
+    return aliases
 
 
 def _same_name(hit: dict[str, Any], name: str) -> bool:

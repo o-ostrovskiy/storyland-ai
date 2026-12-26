@@ -13,6 +13,7 @@ places by schema (``models/screen.py``), so they are.
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from typing import Dict, Iterator, List, Mapping, Optional, Tuple, Type
 
 from pydantic import BaseModel, ValidationError
@@ -72,14 +73,15 @@ def _passages_about(name: str, text: str) -> List[Tuple[int, int]]:
 
 
 def _backing(name: str, finding: SavedFinding) -> List[ResearchSource]:
-    """Pages behind the passages about the place. No guess: an answer whose
-    receipts mark no such passage gives none."""
+    """Pages behind the passages about the place, the one behind most of them
+    first. No guess: an answer whose receipts mark no such passage gives none."""
     ranges = _passages_about(name, finding.text)
-    indexes = dict.fromkeys(
+    support = Counter(
         i for s in finding.supports for i in s.sources
         if any(start <= s.start and s.end <= end for start, end in ranges)
     )
-    return [finding.sources[i] for i in indexes if finding.sources[i].uri]
+    # most_common keeps the first-seen order between equals.
+    return [finding.sources[i] for i, _count in support.most_common() if finding.sources[i].uri]
 
 
 def _text(value: Optional[str]) -> Optional[str]:

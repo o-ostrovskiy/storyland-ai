@@ -137,6 +137,84 @@ async def test_an_error_response_and_a_stream_are_passed_through():
     assert streamed.streams == [True]
 
 
+# --- a refused answer (ai-private#157) ---------------------------------------------
+
+
+def _refused():
+    """Gemini's RECITATION refusal as ADK passes it on: a code, no text, no search."""
+    return LlmResponse(error_code=types.FinishReason.RECITATION)
+
+
+@pytest.mark.parametrize("any_unsearched", [True, False])
+async def test_a_refused_answer_is_asked_again_with_the_same_request(any_unsearched):
+    """The Name of the Rose, 2026-12-15: the landmark search was refused once, and
+    the discovery ended with one place. The next run found the others."""
+    inner = _fake(_refused(), _response("Melk Abbey: MODEL", searched=True))
+    out = await _ask(with_search_retry(inner, "landmark_researcher", any_unsearched=any_unsearched))
+    assert _text(out) == "Melk Abbey: MODEL" and out[0].error_code is None
+    assert search_retry_status(out[0]) == "searched"
+    assert len(inner.requests) == 2 and inner.requests[0] == inner.requests[1]
+
+
+@pytest.mark.parametrize("second", [_refused(), RuntimeError("boom")], ids=["refused again", "raised"])
+async def test_two_refusals_keep_the_first_and_there_is_no_third(second):
+    inner = _fake(_refused(), second)
+    out = await _ask(with_search_retry(inner, "a", any_unsearched=True))
+    assert [r.error_code for r in out] == [types.FinishReason.RECITATION]
+    assert search_retry_status(out[0]) == "failed" and len(inner.requests) == 2
+
+
+async def test_only_an_empty_recitation_refusal_is_asked_again():
+    """A 503 has its own backoff in core/retry.py, and a refusal with text is an answer."""
+    with_text = _response("some places")
+    with_text.error_code = "RECITATION"
+    for first in (_response(error="503"), LlmResponse(error_code="SAFETY"), with_text):
+        inner = _fake(first)
+        await _ask(with_search_retry(inner, "a", any_unsearched=True))
+        assert len(inner.requests) == 1
+
+
+REFUSED = "REFUSED"
+
+
+def _refusing_desk(monkeypatch, times):
+    """The real discovery graph on a scripted model whose landmark search is refused ``times`` times."""
+    from tests.unit import test_research_store as world
+    from tests.unit.test_side_flow_cache import FlowDesk
+
+    desk = FlowDesk(monkeypatch, research_store_enabled=True)
+    good, real = desk.answers["landmark_researcher"], world._answer
+    desk.answers["landmark_researcher"] = REFUSED
+    left = [times]
+
+    def answer(text, searched=True, **fields):
+        if text != REFUSED:
+            return real(text, searched=searched, **fields)
+        left[0] -= 1
+        return _refused() if left[0] >= 0 else real(good, searched=True)
+
+    monkeypatch.setattr(world, "_answer", answer)
+    return desk
+
+
+async def test_a_book_whose_landmark_search_stays_refused_is_not_cached(monkeypatch):
+    """The reader still gets what there is; the next reader gets a new search."""
+    desk = _refusing_desk(monkeypatch, times=2)
+    for calls_expected in (["landmark_researcher"] * 2, ["landmark_researcher"]):
+        events, calls = await desk.run("discover", "Ulysses", "James Joyce")
+        assert any(isinstance(e, RegionsReady) for e in events)
+        assert [c for c in calls if c == "landmark_researcher"] == calls_expected
+    # The second run was not refused, so it is the one that is kept.
+    _events, calls = await desk.run("discover", "Ulysses", "James Joyce")
+    assert calls == []
+
+
+async def test_a_refusal_that_the_retry_mends_is_cached_as_usual(monkeypatch):
+    desk = _refusing_desk(monkeypatch, times=1)
+    await desk.run("discover", "Ulysses", "James Joyce")
+    assert (await desk.run("discover", "Ulysses", "James Joyce"))[1] == []
+
+
 def _retry_models(workflow):
     """{agent name: its retry model} for every agent of ``workflow`` that has one."""
     return {

@@ -125,6 +125,10 @@ class Config:
     session_ttl_seconds: int
     session_max_entries: int
     session_sweep_interval_seconds: int
+    # Correct a region name that is not true of a town in it (ai-private#171).
+    region_name_check: bool = True
+    # Oldest search whose page link may go on a stop, in days; 0 = none (ai-private#9).
+    source_link_max_age_days: int = 30
 
 
 def _require_env(key: str) -> str:
@@ -244,6 +248,12 @@ def load_config() -> Config:
           CACHE_DIR/research and reuse them when only a writing prompt changed;
           "false" searches live every time. CACHE_ENABLED=false also turns it
           off. (default: true)
+        - REGION_NAME_CHECK: replace a region name that puts a town in a state,
+          or on a First Nations country, that it is not in with the names of
+          the region's own towns; "false" keeps the model's name. (default: true)
+        - SOURCE_LINK_MAX_AGE_DAYS: a stop that claims a place in the book links
+          the web page behind it when the search is at most this many days old;
+          0 adds no links. (default: 30)
         - RATE_LIMIT_REQUESTS: max requests per window per user/IP on the
           expensive endpoints; 0 disables (default: 0)
         - RATE_LIMIT_WINDOW_SECONDS: rate-limit window length (default: 60)
@@ -298,6 +308,8 @@ def load_config() -> Config:
         retry_max_delay=_env_float("RETRY_MAX_DELAY", 12.0),
         retry_attempts=_env_int("RETRY_ATTEMPTS", 4),
         rec_min_results=_env_int("REC_MIN_RESULTS", 3),
+        region_name_check=_env_bool("REGION_NAME_CHECK", True),
+        source_link_max_age_days=_env_int("SOURCE_LINK_MAX_AGE_DAYS", 30),
         rate_limit_requests=_env_int("RATE_LIMIT_REQUESTS", 0),
         rate_limit_window_seconds=_env_int("RATE_LIMIT_WINDOW_SECONDS", 60),
         max_inflight_requests=_env_int("MAX_INFLIGHT_REQUESTS", 0),

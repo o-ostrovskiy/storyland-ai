@@ -41,7 +41,7 @@ from google.genai import types
 
 from agents.orchestrator import create_place_to_story_workflow
 from agents.place_to_story_agent import CLAIM_LINE, PLACE_TO_STORY_OUTPUT_KEY, STORY_RESEARCHER, claim_lines
-from agents.prompts import CURRENT_PROMPT_VERSION, prompt_message
+from agents.prompts import prompt_message
 from common.logging import get_logger
 from common.place_text import place_for_prompt
 from models.place_story import SCREEN_CLAIMS, PlaceStories, PlaceStoryCandidate, ScreenClaim
@@ -64,6 +64,7 @@ from .place_to_book import (
     add_token_usage,
     normalize_place,
 )
+from .cache_version import flow_prompt_label
 from .run_harness import RunCapture, collect_token_usage, pump_events
 from .wikipedia import Article, ScreenTitle, WikipediaClient
 
@@ -100,7 +101,7 @@ _LETTERS = str.maketrans({"ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d",
 
 
 def story_cache_key(place: str) -> str:
-    return f"{_CACHE_KEY_PREFIX}{CURRENT_PROMPT_VERSION}:{normalize_place(place)}"
+    return f"{_CACHE_KEY_PREFIX}{flow_prompt_label('place_to_story')}:{normalize_place(place)}"
 
 
 class _Word(NamedTuple):

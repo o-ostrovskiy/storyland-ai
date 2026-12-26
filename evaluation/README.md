@@ -85,6 +85,23 @@ as `total - len(unsearched)`, and `unsearched_agents()` deliberately omits an
 agent it never observed — so an empty ledger, the one state that means the
 measurement itself broke, reported a clean 4/4. `cases_fully_grounded` reads
 `grounded == total` for the same reason.
+
+### What the grounding guard caught (ai-private#30)
+
+A composed stop that claims `literal` or `historical` becomes `vibe` when the research does not name it. The rule
+matches words, not phrases, and a name of three or more words may miss one, so an invented long name can pass on
+words scattered over the text. Every itinerary case therefore carries a `grounding_guard` block, and the dataset a
+roll-up. **Deterministic, never judged, no pass rule.**
+
+- `stops_downgraded` and `downgraded_stops`: how many stops the guard weakened, and their names.
+- `titles_dropped` and `dropped_titles`: the same for the filter on recommended books. An itinerary run asks for no
+  books, so the count is `null` there; the book-recommendation runner writes the real one.
+- `adversarial`: each case of `books_v1` and `storyland_eval` has `adversarial_stops`, two long names that we made up.
+  The runner checks them with the production rule against the research **that run** made. It sends them to no model,
+  so they cost nothing. `missed` lists the names that the guard let through: file each one as its own card.
+  `measured: false` means that the run had no usable research, so the check says nothing.
+
+Register the datasets again after a change to these names (`make eval-setup`; the manual workflow does it on every run).
 - `books_v1` — 10 cases with expected outputs and book-specific scoring criteria
 - `place_to_book_v1` — 19 cases for the **place→book reverse-routing** grounding gate (literal/vibe labelling, repeats, authors + not-found state, incl. a country, two small real towns and an invented town). Register with `make eval-setup-one EVALSET_FILE=evaluation/place_to_book_v1.evalset.json`.
 - `local_atmosphere_v1` — 8 cases for the **local-atmosphere** ("book near me") flow: mixed preference shapes (4 with / 4 without `user:preferences`), LLM judge + deterministic envelope/radius gate.
@@ -116,6 +133,9 @@ used `all` unless its run was started with `first`.
 `research_model` and `research_thinking_level` into the results file. Until 2026-12-16 the itinerary runner ignored
 both, so its city and landmark research ran on `MODEL_NAME`. Set both variables to production's values before a run
 that should speak for production: when they are unset, research still runs on `MODEL_NAME`, and the file says so.
+Production uses `gemini-3.8-flash` and `low`. The manual "Evaluation" workflow sets both since 2026-12-25
+(ai-private#164), so a run there costs more than before, and its numbers are not comparable with earlier runs.
+A local `.env` needs the same two lines.
 For a saved file that does not name its research model, the two fields are `null`.
 
 ### Judge in a batch (half price)
@@ -129,6 +149,14 @@ most finish much sooner; a job still waiting after 48 hours expires with no resu
 | `run_scheduled_eval.py` | a live run (every itinerary first, then one job) or `--outputs <eval_outputs_*.json or eval_results_*.json>` |
 | `run_place_recall_eval.py` | a live run or `--outputs` |
 | `run_book_recommendation_eval.py` | a live run or `--outputs` |
+
+**What a judge costs.** The place-recall and book-recommendation runners print `judge_cost_usd_estimate` from the price
+of the judge that ran (`_GEMINI_PRICING` in `plugins/langfuse_plugin.py`; a batch job at half of it). For a model
+with no price row the line says `unknown (no price for <model>)`, and the results file holds `null`.
+
+**When the judge's quota is spent** (429 `RESOURCE_EXHAUSTED`), both runners stop with one line and exit code 1. The
+line names the saved outputs file and the command that scores it later (`--outputs <file> --judge-model <model>`).
+The outputs are written before the first judge call, so nothing that was paid for is lost.
 
 The local-atmosphere runner cannot score a saved file, so it has no batch option. The screen and journey-rewrite
 runners have no judge.
@@ -334,7 +362,7 @@ The gold lists are only as good as their sources. AI Mode can be wrong about a s
 
 **The two metrics.** Both are computed twice: on the **discovery** output (the landmark researcher's landmarks plus the author sites) and on the composed **route** (one compose per region, up to `--max-regions`, as the site and the MCP route compose a single region at a time). Comparing the two stages shows where places are lost.
 
-- **Place recall** is the share of gold places our output names. The headline number counts `IN_BOOK` places only (`recall_in_book`); `recall_all` adds the `MODEL` ones. Matching runs in two passes. First, a gold place matches a stop when every word of its name or of one of its aliases appears in the stop's name and address, and the cities do not contradict. Each stop counts for one gold place at most, and the most specific name wins (so a stop on "Avinguda del Tibidabo 32" goes to the Aldaya mansion, not to the mountain). Second, the pinned judge (`_DEFAULT_JUDGE_MODEL` in `llm_scorer.py`) sees the gold places still unmatched and the stops still free, and pairs aliases the list misses ("Herzen House" is the novel's "Griboyedov House").
+- **Place recall** is the share of gold places our output names. The headline number counts `IN_BOOK` places only (`recall_in_book`); `recall_all` adds the `MODEL` ones. Matching runs in two passes. First, a gold place matches a stop when every word of its name or of one of its aliases appears in the stop's name and address, and the cities do not contradict. Each stop counts for one gold place at most, and the most specific name wins (so a stop on "Avinguda del Tibidabo 32" goes to the Aldaya mansion, not to the mountain). At equal strength, a stop whose own name holds the gold name wins over one that matches through its address (since 2026-12-25: "The Moscow Kremlin" stands on Red Square, and used to be counted as the gold place Red Square, so the Kremlin was reported missing). Second, the pinned judge (`_DEFAULT_JUDGE_MODEL` in `llm_scorer.py`) sees the gold places still unmatched and the stops still free, and pairs aliases the list misses ("Herzen House" is the novel's "Griboyedov House").
 - **Filler rate** is the share of our stops that the judge labels `mood`: the stop only shares an atmosphere, period or theme with the book. The other labels are `scene`, `author` and `adaptation`. These are judge labels, not human ones; in the first smoke run the judge called Santa Maria del Mar `mood` for *The Shadow of the Wind*, which AI Mode lists as a scene. Read single-book filler numbers with that in mind and compare pooled numbers.
 
 The report gives pooled numbers (all found places divided by all gold places) and per-book means, split by book shape (`city`, `route`, `countryside`, `less_famous`). It also lists, per book, the places discovery found and the route dropped (`lost_in_compose`).
@@ -355,7 +383,7 @@ python evaluation/tools/run_place_recall_eval.py --outputs <file> --no-judge
 
 A live run writes three files to `evaluation/results/` (gitignored): `place_recall_outputs_<stamp>.json` (the raw discovery and route output per book), `place_recall_<stamp>.json` (scores, stamped with `prompt_version`, `model_under_test`, `research_model`, `research_thinking_level`, `judge_model`, `--label` and both costs) and `place_recall_<stamp>.md` (the table).
 
-**Release gate (2026-12-10).** A book has no pass/fail, so the run ends with a `RELEASE:` line on the pooled route numbers and exits 1 when blocked: route recall of in-book places must reach `--min-route-recall` (default 0.65), and on a judged run the route filler rate must stay at or under `--max-filler-rate` (default 0.15). Every book must be scored. The defaults come from the 17-book run behind ai-private#108 (prompt v9 + route backfill, research on `gemini-3.8-flash` thinking low): 76.5% judged recall, 74.2% name-match recall, 9.7% filler. `--judge-model` swaps the judge when the pinned one's daily quota is spent (`gemini-3.1-pro` allows 250 requests a day on our tier); a different judge's filler labels are not comparable 1:1, so say which judge a number came from. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
+**Release gate (2026-12-10).** A book has no pass/fail, so the run ends with a `RELEASE:` line on the pooled route numbers and exits 1 when blocked: route recall of in-book places must reach `--min-route-recall` (default 0.65), and on a judged run the route filler rate must stay at or under `--max-filler-rate` (default 0.15). Every book must be scored. The defaults come from the 17-book run behind ai-private#108 (prompt v9 + route backfill, research on `gemini-3.8-flash` thinking low): 76.5% judged recall, 74.2% name-match recall, 9.7% filler. `--judge-model` swaps the judge when the pinned one's daily quota is spent; a different judge's filler labels are not comparable 1:1, so say which judge a number came from. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
 
 ### Book recommendation eval ("Find books like this")
 

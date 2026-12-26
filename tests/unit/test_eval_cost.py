@@ -163,8 +163,8 @@ class FakeBatches:
         return types.BatchJob(name=name, state=self.state, dest=types.BatchJobDestination(inlined_responses=rows))
 
 
-def _judge(tmp_path, batches, **kwargs):
-    return BatchJudge("judge-model", tmp_path / "batch_judge_1.json",
+def _judge(tmp_path, batches, model="gemini-3.1-pro-preview", **kwargs):
+    return BatchJudge(model, tmp_path / "batch_judge_1.json",
                       client=SimpleNamespace(batches=batches), sleep=lambda _: None, **kwargs)
 
 
@@ -173,11 +173,19 @@ def test_batch_sends_one_job_and_matches_answers_by_position(tmp_path):
     judge = _judge(tmp_path, batches)
     assert judge.answer(["a", "b", "a"], json_mode=True) == {"a": "answer a", "b": "answer b"}
     (job,) = batches.created
-    assert job["model"] == "judge-model"
+    assert job["model"] == "gemini-3.1-pro-preview"
     assert [r["contents"][0]["parts"][0]["text"] for r in job["src"]] == ["a", "b"]
     assert job["src"][0]["config"] == {"temperature": 0.0, "response_mime_type": "application/json"}
     # 2 x 1000 input at $1 and 2 x 500 output (thinking included) at $6 per 1M.
     assert (judge.calls, judge.cost_usd()) == (2, 0.008)
+
+
+@pytest.mark.parametrize("model, cost", [("gemini-3.8-flash", 0.0026), ("gemini-9-none", None)])
+def test_a_batch_costs_half_the_price_of_the_model_that_ran(model, cost, tmp_path):
+    """ai-private#116: the batch price was pro's for every judge."""
+    judge = _judge(tmp_path, FakeBatches(lambda p: _row("x")), model=model)
+    judge.answer(["a", "b"])
+    assert judge.cost_usd() == cost
 
 
 def test_the_request_shape_is_one_the_sdk_accepts(tmp_path):

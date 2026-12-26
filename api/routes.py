@@ -25,6 +25,7 @@ from api.models import (
     DiscoverRequest,
     ComposeRequest,
     ExpandRequest,
+    ExpandStoredRequest,
     RecommendBooksRequest,
     LocalAtmosphereRequest,
     HealthResponse,
@@ -38,6 +39,7 @@ from api.streaming import (
     discover_stream,
     compose_stream,
     expand_stream,
+    expand_stored_stream,
     recommend_books_stream,
     local_atmosphere_stream,
 )
@@ -321,6 +323,40 @@ async def expand(
         executor=app_state.executor,
     )
 
+    return EventSourceResponse(generator, media_type="text/event-stream")
+
+
+@router.post(
+    "/itinerary/expand-stored",
+    dependencies=[Depends(limit_inflight)],
+    summary="Expand a saved journey with new places, without a discovery",
+)
+async def expand_stored(
+    request: ExpandStoredRequest,
+    user_id: str = Depends(get_gateway_user_id),
+    source: Annotated[Optional[RequestSource], Depends(get_request_source)] = None,
+):
+    """
+    "Add new places" on a journey opened from the Library (ai-private#176).
+
+    Streams the same SSE events as `/itinerary/{job_id}/expand`: **progress**,
+    **expansion** (the new places, their `parent_city`, follow-up chips),
+    **error** and **done**. The stored stops are not sent back: they did not
+    change, and the caller adds the new places to its own copy. The `job_id` in
+    **done** is new; the follow-up chips work with it on `/itinerary/{job_id}/expand`.
+    """
+    logger.info("expand_stored_request", book_title=request.book_title, action_label=request.chip.label)
+    generator = expand_stored_stream(
+        book_title=request.book_title,
+        author=request.author,
+        itinerary=request.itinerary,
+        action_label=request.chip.label,
+        action_prompt=request.chip.action_prompt,
+        user_id=user_id,
+        executor=get_app_state().executor,
+        work=request.work_ref,
+        request_source=source,
+    )
     return EventSourceResponse(generator, media_type="text/event-stream")
 
 

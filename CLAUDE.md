@@ -28,13 +28,15 @@ Dependencies are **reproducible and hash-pinned**. `pyproject.toml` `[project.de
 If your changes affect any of the following, update the relevant docs:
 - **Project structure** (new files/directories) → update the tree in `README.md`
 - **CLI flags or config variables** → update Quick Start / Configuration in `README.md`
-- **Agent additions or changes** → update Architecture section in `README.md` and `docs/ARCHITECTURE.md`
+- **Agent additions or changes** → update Architecture section in `README.md` and the entry in `docs/ARCHITECTURE.md` that describes them
+- **A new architecture decision** → a new file `docs/decisions/YYYY-MM-DD-<slug>.md` (rules in `docs/decisions/README.md`); never a new numbered entry in `docs/ARCHITECTURE.md`
 - **Evaluation or observability** → update `evaluation/README.md`
 - **Test counts** → update the Testing section in `README.md`
 
 Documentation files:
 - `README.md` — main project docs (structure, config, architecture, testing)
-- `docs/ARCHITECTURE.md` — architecture decision records
+- `docs/decisions/` — architecture decisions, one file each (since 2026-12-25)
+- `docs/ARCHITECTURE.md` — architecture decisions 1 to 61, by number
 - `evaluation/README.md` — evaluation pipeline and Langfuse token/cost tracking
 
 ## Project Context

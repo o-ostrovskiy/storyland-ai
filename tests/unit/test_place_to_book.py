@@ -38,7 +38,8 @@ from core.place_to_book import (
     enforce_label_invariants,
 )
 from agents.place_to_book_agent import PLACE_TO_BOOK_RESEARCHERS
-from agents.prompts import CURRENT_PROMPT_VERSION, load_prompts
+from agents.prompts import load_prompts
+from core.cache_version import flow_prompt_label
 from core.cache import TTLCache
 from core.disk_cache import DiskTTLCache
 from core.session_state import SessionStateAccessor, SessionStateKeys
@@ -130,12 +131,12 @@ class TestNormalize:
         assert normalize_place(123) == ""
 
     def test_cache_key_versioned(self):
-        assert cache_key("NYC") == f"place2book:v3:{CURRENT_PROMPT_VERSION}:nyc"
+        assert cache_key("NYC") == f"place2book:v3:{flow_prompt_label('place_to_book')}:nyc"
 
-    def test_a_prompt_bump_changes_the_key(self, monkeypatch):
+    def test_a_change_to_the_flows_prompts_changes_the_key(self, monkeypatch):
         """On disk nothing restarts the cache any more, so the key must move."""
         before = cache_key("NYC")
-        monkeypatch.setattr("core.place_to_book.CURRENT_PROMPT_VERSION", "v999")
+        monkeypatch.setattr("core.place_to_book.flow_prompt_label", lambda flow: "other")
         assert cache_key("NYC") != before
 
 

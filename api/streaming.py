@@ -304,6 +304,34 @@ async def expand_stream(
         yield sse
 
 
+async def expand_stored_stream(
+    book_title: str,
+    author: str,
+    itinerary: dict,
+    action_label: str,
+    action_prompt: str,
+    user_id: str,
+    executor: WorkflowExecutor,
+    work: Optional[WorkRef] = None,
+    request_source: Optional[RequestSource] = None,
+) -> AsyncGenerator[dict, None]:
+    """Run an expansion of a saved journey and yield expand's SSE events."""
+    async for sse in track_abandonment(
+        "expand_stored",
+        executor.expand_stored(
+            book_title=book_title,
+            author=author,
+            itinerary=itinerary,
+            action_label=action_label,
+            action_prompt=action_prompt,
+            user_id=user_id,
+            work=work,
+            request_source=request_source,
+        ),
+    ):
+        yield sse
+
+
 async def recommend_books_stream(
     job_id: str,
     action_id: str,

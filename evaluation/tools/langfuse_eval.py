@@ -170,6 +170,8 @@ class LangfuseEvalPipeline:
                 'destinations', 'themes', 'source_aliases', 'shape',
                 # place recall: the gold list's sources
                 'sources',
+                # itinerary: invented stop names the grounding guard must catch (ai-private#30)
+                'adversarial_stops',
             ):
                 if key in case:
                     metadata[key] = case[key]

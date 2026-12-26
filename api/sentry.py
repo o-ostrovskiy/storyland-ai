@@ -148,6 +148,15 @@ def _scrub_data_record(data):
             data[key] = _URL_QUERY_RE.sub("", value)
 
 
+def _scrub_texts(node):
+    """``node`` with the '?' tail cut from every string in it, at any depth."""
+    if isinstance(node, dict):
+        return {key: _scrub_texts(value) for key, value in node.items()}
+    if isinstance(node, (list, tuple)):
+        return [_scrub_texts(value) for value in node]
+    return _URL_QUERY_RE.sub("", node) if isinstance(node, str) and "?" in node else node
+
+
 def _drop_health_probe_logs(log, hint):
     """
     before_send_log filter, two jobs (parity with the backend gateway —
@@ -234,6 +243,14 @@ def _scrub_event(event, hint):
             trace_data = trace.get("data")
             if isinstance(trace_data, dict):
                 _scrub_data_record(trace_data)
+        # Every other context too (ai-private#18): the structlog bridge writes
+        # its fields into one, and so may an SDK integration.
+        event["contexts"] = _scrub_texts(contexts)
+    # An exception's own message can hold the URL that failed, key included.
+    exception = event.get("exception")
+    for item in (exception.get("values") or []) if isinstance(exception, dict) else []:
+        if isinstance(item, dict) and "value" in item:
+            item["value"] = _scrub_texts(item["value"])
     return event
 
 
