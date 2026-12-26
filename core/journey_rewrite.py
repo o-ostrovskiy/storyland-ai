@@ -74,14 +74,25 @@ STOCK_OPENING = re.compile(
 #: the second sentence eight times out of nine, three tries each.
 FRAME_WORD = re.compile(r"\b(?:journey|journeys|trip|trips|route|routes|itinerary|tour)\b", re.IGNORECASE)
 #: ai-private#183 (Olga's rule): no text says that a story is "set in" a place. "Prague
-#: serves as the location for the scenes set in Zurich" was on prod. A chess set, a film set
-#: in Malta, a stone set in the wall and events set in motion are none of that, so the
-#: words of a story have to stand next to it (``_story_set_in``).
+#: serves as the location for the scenes set in Zurich" was on prod. The story has to be
+#: what is set: "Lines from the book are set in the pavement", "a series of plaques is set
+#: in the wall", "Emma is set on finding a husband", "a film set in Malta" and "the fog sets
+#: the scene" are ordinary sentences, and each false hit costs a paid rewrite
+#: (``_story_set_in``).
 _STORY = (
-    r"(?:scenes?|stor(?:y|ies)|novels?|novellas?|books?|films?|movies?|series|chapters?|episodes?|plots?|memoirs?|"
-    r"plays?|poems?|tales?|sagas?|sequences?|finale|opening|adaptation)"
+    r"(?:scenes?|stor(?:y|ies)|novels?|novellas?|books?|films?|movies?|series(?!\s+of\b)|chapters?|episodes?|plots?|"
+    r"memoirs?|plays?|poems?|tales?|sagas?|sequences?|finale|adaptation)"
 )
-_WHERE = r"(?:in|on|at|around|along|near|against|during)\b(?!\s+(?:motion|stone|type|fire|place|gold|silver|course)\b)"
+_NAME = r"(?-i:(?:(?:the|a|an|early|late)\s+)*[A-Z0-9])"
+#: Not a place of a story: "set in motion", "set in the pavement", "set in her ways".
+_NO_PLACE = (
+    r"(?!\s+(?:(?:the|a|its|this)\s+)?(?:motion|stone|type|fire|place|gold|silver|bronze|marble|glass|concrete|brick|course|"
+    r"pavement|sidewalk|walls?|floor|ground|window|frame|sand)\b|\s+(?:his|her|their|its|my|your)\b)"
+)
+_WHERE = rf"(?:in\b{_NO_PLACE}|(?:on|at)\s+{_NAME})"
+#: Before the story's word: then something else is set ("Lines from the book are set").
+_PART_OF_IT = re.compile(r"\b(?P<of>from|of|in|to|by|with|on|about)\s+(?:(?:the|this|that|his|her|its|their|a|an)\s+)?$", re.IGNORECASE)
+_SHARE = re.compile(r"\b(?:much|most|half|parts?|all|some|rest|bulk|third|quarter|end|beginning|opening|start)\s+$", re.IGNORECASE)
 #: QA 167 (design review round 8): stock travel words and the AI fingerprints
 #: from storyland_marketing's ANTI-AI-WRITING-GUIDE §1, §1b ("real" and its
 #: family) and §1c (travel-copy clichés). "Towering peaks echo the isolation and
@@ -119,7 +130,8 @@ VAGUE_SOURCE = re.compile(
 #: production… See the sites…") instead of the story. Headlines may still
 #: start with a plain verb. "Start in the Dublin suburb…" (ai-private#186).
 IMPERATIVE = re.compile(
-    r"(?:^|[.!?]\s+)(follow|see|visit|walk|explore|discover|ride|take|stroll|head|tour|trace|step|stop|start|begin)\b",
+    r"(?:^|[.!?]\s+)(follow|see|visit|walk|explore|discover|ride|take|stroll|head|tour|trace|step|stop|"
+    r"(?:start|begin)(?=\s+(?:in|at|on|with|from|by|near|here|where|outside|inside|along|your|the)\b))\b",
     re.IGNORECASE,
 )
 #: QA 169 point 5: "These locations served as the physical model for Galt's
@@ -178,23 +190,32 @@ def _shape(itinerary: dict) -> list:
 
 
 @lru_cache(maxsize=64)
-def _set_in(title: str) -> re.Pattern:
+def _set_in(title: str) -> tuple[re.Pattern, re.Pattern]:
     story = rf"(?:{_STORY}|{re.escape(title)})" if title else _STORY
-    is_ = r"(?:is|are|was|were|be|been)\s+(?:\w+\s+)?"
-    return re.compile(
-        # "scenes set in", "the novel, set in", "the story of the war is mostly set on"
-        rf"\b(?!(?:films?|movies?|series)\s+set\b){story}\b(?:,|\s+(?:that|which))?(?:[^.!?;,]{{0,30}}?\s{is_}|\s+(?:\w+ly\s+)?)set\s+{_WHERE}"
+    is_ = r"(?:is|are|was|were|be|been)\s+(?:\w+ly\s+)?"
+    # "the novel is set in", "the story of the two sisters is mostly set in"
+    being = re.compile(rf"\b{story}\b(?:,?\s+(?:that|which))?(?:\s+(?:of|about|in|from)\s[^.!?;,]{{1,30}}?)?\s+{is_}set\s+{_WHERE}", re.IGNORECASE)
+    other = re.compile(
+        # "scenes set in", "the novel, set in"
+        rf"\b(?!(?:films?|movies?|series)\s+set\b){story}\b(?:,\s+|\s+)(?:\w+ly\s+)?set\s+{_WHERE}"
         # "Set in Paris, the novel follows"
         rf"|(?:^|(?<=[.!?]\s))set\s+{_WHERE}(?=[^.!?]*\b{story}\b)"
-        # "sets her story in"
-        rf"|\bset(?:s|ting)?\s+(?:his|her|its|their|the|this|that|most of the|much of the)\s+(?:\w+\s+)?{story}\s+{_WHERE}",
+        # "sets her novel in Naples"
+        rf"|\bset(?:s|ting)?\s+(?:his|her|its|their|the|this|that|most of the|much of the)\s+(?:\w+\s+)?(?!scenes?\b){story}\s+(?:in|on|at)\s+{_NAME}",
         re.IGNORECASE,
     )
+    return being, other
 
 
 def _story_set_in(text: str, title: str = "") -> Optional[re.Match]:
     """Where ``text`` says "set in" for the place of a story, or None."""
-    return _set_in(title.strip()).search(text)
+    being, other = _set_in(title.strip())
+    for hit in being.finditer(text):
+        before = text[: hit.start()]
+        part = _PART_OF_IT.search(before)
+        if part is None or (part.group("of").lower() == "of" and _SHARE.search(before[: part.start()])):
+            return hit
+    return other.search(text)
 
 
 def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list[str]:

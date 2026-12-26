@@ -253,6 +253,8 @@ def test_what_the_guard_lets_through_is_what_the_eval_accepts(stop, overview):
     "Patriarch's Ponds.", "The 2005 series was filmed in St. Petersburg.",
 ])
 def test_a_corrected_highlight_passes_the_eval_too(text):
+    raw = {"regions": [{"highlights": "St. Petersburg is where Margarita flies."}]}
+    assert filming_only_problems(CASES["pr_master_and_margarita"], raw), 'control: "St." ends no sentence'
     region = {"region_name": "r", "highlights": text, "cities": [{"name": "Moscow"}, {"name": "St. Petersburg"}]}
     out = name_filming_only_cities({"regions": [region]}, PAYLOADS)
     assert filming_only_problems(CASES["pr_master_and_margarita"], out) == []

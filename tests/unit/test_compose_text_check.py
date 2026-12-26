@@ -99,13 +99,20 @@ SET_IN = [
     "Prague serves as the location for the scenes set in Zurich.",  # prod, 2026-12-24
     "The novel is set in the Dublin suburbs.", "The story, set in Paris, begins with a letter.",
     "This is the chapter that is mostly set on Capri.", "Emma is set in a small English town.",
-    "Set in 1920s Paris, the book follows two friends.", "She sets her novel in Naples.", "The final scenes are set at the harbor.",
+    "Set in 1920s Paris, the book follows two friends.", "She sets her novel in Naples.", "Some scenes in the book are set in Lisbon.",
+    "Much of the novel is set in a mill town.", "The second half of the story is set in 1944.",
+    "The memoir, set in postwar Trieste, ends there.", "The story of the two sisters is set on the Isle of Skye.",
 ]
 NOT_SET_IN = [
     "The chess set in the window is the one from the film.", "They set off at dawn.", "Harry and Ron set out for the lake.",
     "Visit the film set in Malta.", "A plaque set in the wall names the author.", "The scene set him on edge.",
     "The books set in motion a long quarrel.", "The table is set in the garden.", "The sun sets in the west.",
     "The story opens in Zurich.", "A tea set in the museum belonged to the author.", "Look for the stone set in gold.",
+    # Review of 2026-12-26: each of these cost a rewrite.
+    "Emma is set on finding a husband for Harriet.", "Rebecca was dead set against the marriage.",
+    "Lines from the book are set in the pavement.", "A series of brass plaques is set in the pavement.",
+    "The fog sets the scene in the first chapter.", "Emma is set in her ways.", "Gatsby sets the book in the library.",
+    "A line of the poem is set in bronze above the door.",
 ]
 
 
@@ -125,7 +132,8 @@ def test_set_in_is_refused_in_every_text(text, where):
 
 @pytest.mark.parametrize("text", NOT_SET_IN)
 def test_other_sets_stay(text):
-    assert text_problem(_journey("reason", text)) is None
+    for title in ("", "Emma", "Rebecca"):
+        assert text_problem(_journey("reason", text), title=title) is None
 
 
 def test_the_travel_note_is_checked_and_a_title_is_not():
@@ -147,12 +155,19 @@ async def test_a_composed_text_with_trips_is_written_again(where):
     assert "trip" not in json.dumps(out)
 
 
-@pytest.mark.parametrize("command", ["Start in the Dublin suburb.", "Begin in Foxrock.", "Jessie pays for all. Start in Foxrock."])
+@pytest.mark.parametrize("command", ["Start in the Dublin suburb.", "Begin in Foxrock.", "Jessie pays for all. Start in Foxrock.",
+                                     "Start at the gate.", "Begin with the harbor.", "Start your walk in Dún Laoghaire."])
 async def test_an_opening_that_tells_the_reader_to_start_is_written_again(command):
     generate, calls = _gen(GOOD_ANSWER)
     out = await WorkflowExecutor._clean_journey_text(
         _executor(generate), _composed("summary_text", command), "Grown Ups", "Marian Keyes", "book", "job-1234")
     assert len(calls) == 1 and out["summary_text"] == GOOD_ANSWER["summary_text"]
+
+
+@pytest.mark.parametrize("opening", ["Start of the war: Pierre stays in Moscow.", "Beginning in Foxrock, the Caseys quarrel.",
+                                     "Start and end meet at the harbor."])
+def test_a_sentence_that_only_opens_with_the_word_stays(opening):
+    assert text_problem(_journey("summary_text", opening)) is None
 
 
 def test_start_and_begin_inside_a_sentence_stay():
