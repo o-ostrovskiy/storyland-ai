@@ -1570,3 +1570,24 @@ def test_the_app_reads_the_switch(monkeypatch, value, on):
     if value:
         monkeypatch.setenv("PLACE_MENTIONS_ENABLED", value)
     assert load_config().place_mentions_enabled is on
+
+
+@pytest.mark.parametrize("heading", [
+    "**MENTIONED:**", "MENTIONED: none found", "MENTIONED: Three Sisters by Anton Chekhov - Balzac was married in Berdychiv - gutenberg.org",
+    "MENTIONED: Three Sisters by Anton Chekhov | gutenberg.org", "MENTIONED: |", "MENTIONED: ||||",
+])
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_mentioned_line_of_another_shape_is_skipped(monkeypatch, heading, on):
+    """Review of 2026-12-26: a line with no pipe raised, and the paid search was lost."""
+    books = [(c.title, c.match_type) for c in (await _mentions(
+        monkeypatch, RESEARCH.replace(LINE, f"{heading}\n{LINE}"), on=on).resolve(BERDYCHIV)).candidates]
+    assert books == [("In the Town of Berdichev", "literal"), *([("Three Sisters", "mentioned")] if on else []), ("Tevye the Dairyman", "vibe")]
+
+
+async def test_a_fault_in_the_mention_check_costs_only_the_mentions(monkeypatch):
+    def broken(_text):
+        raise RuntimeError("parser")
+
+    monkeypatch.setattr("core.place_to_book._mention_lines", broken)
+    result = await _mentions(monkeypatch).resolve(BERDYCHIV)
+    assert [c.title for c in result.candidates] == ["In the Town of Berdichev", "Tevye the Dairyman"]

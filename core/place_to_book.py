@@ -401,8 +401,11 @@ def _mention_lines(researcher_text: str) -> List[Tuple[str, str]]:
     source, or whose source is only "none" or "memory", is no evidence."""
     lines = []
     for match in _MENTION_LINE.finditer(researcher_text or ""):
-        book, *said, source = [part.strip(" *_\t") for part in match.group("rest").split("|")]
-        if said and re.search(r"\w{3}", source) and not _NO_SOURCE.match(source):
+        parts = [part.strip(" *_\t") for part in match.group("rest").split("|")]
+        if len(parts) < 3:  # a heading, "none found", or another shape: no evidence
+            continue
+        book, *said, source = parts
+        if re.search(r"\w{3}", source) and not _NO_SOURCE.match(source):
             lines.append((book, " ".join(said)))
     return lines
 
@@ -434,6 +437,15 @@ def keep_backed_mentions(candidates: List[dict], researcher_text: str, place: st
         where = grounding_token_set(c.get("maps_to")) - name
         kept.append(c if where and where <= backing else {**c, "maps_to": None})
     return kept
+
+
+def _only_backed_mentions(candidates: List[dict], researcher_text: str, place: str) -> List[dict]:
+    """``keep_backed_mentions``. A fault in it costs the mentions, never the paid answer."""
+    try:
+        return keep_backed_mentions(candidates, researcher_text, place)
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.error("place_to_book_mention_check_failed", error=str(exc), error_type=type(exc).__name__)
+        return [c for c in candidates if c.get("match_type") != "mentioned"]
 
 
 def in_match_order(candidates: List[dict]) -> List[dict]:
@@ -973,7 +985,7 @@ class PlaceToBookResolver:
                 )
             return []
         grounded = filter_grounded_candidates(raw_candidates, evidence)
-        grounded = keep_backed_mentions(grounded, evidence, place)
+        grounded = _only_backed_mentions(grounded, evidence, place)
         return drop_repeated_titles(enforce_label_invariants(drop_unnamed_authors(grounded)))
 
     async def _read_cache(self, key: str, normalized: str) -> Optional[PlaceToBookResult]:
