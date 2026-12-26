@@ -528,6 +528,22 @@ def drop_off_trip_expansion_places(
     return kept, dropped
 
 
+def drop_places_in_other_countries(cities: list, places: list) -> Tuple[list, list]:
+    """ai-private#176: the places whose address ends in a country that no city of the
+    journey is in. ``(kept, dropped)`` in order; an address that names no country, or a
+    journey with a city whose country is unknown, is no evidence, so the place stays.
+    """
+    countries = [c.get("country") for c in cities or [] if isinstance(c, dict)]
+    kept, dropped = [], []
+    for place in places or []:
+        where = read_address(place.get("address")) if isinstance(place, dict) else None
+        away = where is not None and where.countries and not any(where.allows(c) for c in countries)
+        (dropped if away else kept).append(place)
+    if dropped:
+        logger.warning("expansion_places_in_other_country_dropped", count=len(dropped))
+    return kept, dropped
+
+
 def _city_names(itinerary_dict: Optional[dict]) -> set:
     """The (lowercased name, resolved-country-or-None) identity of every
     CityPlan currently on this itinerary.

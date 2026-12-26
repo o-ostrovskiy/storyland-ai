@@ -100,6 +100,7 @@ from .extraction import (
     extract_expansion_from_state,
     refile_expansion_places,
     drop_off_trip_expansion_places,
+    drop_places_in_other_countries,
     job_known_cities,
     extract_book_recommendations_from_state,
     filter_grounded_recommendations,
@@ -712,20 +713,36 @@ class WorkflowExecutor:
         # this is the second lock on the same door, and it costs one call.
         region_analysis = enrich_region_analysis(region_analysis)
 
-        book_metadata = BookMetadata(
-            book_title=book_title,
-            author=author,
-            book_found=True,
-        )
         yield MetadataReady(metadata=_metadata_payload(book_title, author, work))
 
         session = await self._session_service.get_session(
             app_name=APP_NAME, user_id=user_id, session_id=job_id
         )
         state_delta = {
-            SessionStateKeys.BOOK_METADATA: book_metadata.model_dump(),
-            SessionStateKeys.REGION_ANALYSIS: region_analysis,
+            SessionStateKeys.BOOK_METADATA: BookMetadata(
+                book_title=book_title, author=author, book_found=True
+            ).model_dump(),
+            **self._replayed_discovery(cached, region_analysis),
         }
+        cache_event = Event(
+            invocation_id="system",
+            author="system",
+            actions=EventActions(state_delta=state_delta),
+        )
+        await self._session_service.append_event(session, cache_event)
+
+        yield RegionsReady(
+            job_id=job_id,
+            regions=region_analysis.get("regions", []),
+            analysis_note=region_analysis.get("analysis_note", ""),
+            cached=True,
+        )
+        yield WorkflowComplete(job_id=job_id)
+
+    @staticmethod
+    def _replayed_discovery(cached: dict, region_analysis: dict) -> dict:
+        """The session state of a cached discovery bundle."""
+        state_delta = {SessionStateKeys.REGION_ANALYSIS: region_analysis}
         # Replay the grounding payloads compose() will read from state, plus
         # the unverified-payload list that governs which of them count as
         # evidence. A pre-v3 entry has no such key and reads back as empty,
@@ -746,20 +763,7 @@ class WorkflowExecutor:
         replayed_verdict = cached.get("unverified_discovery")
         if isinstance(replayed_verdict, list):
             state_delta[SessionStateKeys.UNVERIFIED_DISCOVERY] = replayed_verdict
-        cache_event = Event(
-            invocation_id="system",
-            author="system",
-            actions=EventActions(state_delta=state_delta),
-        )
-        await self._session_service.append_event(session, cache_event)
-
-        yield RegionsReady(
-            job_id=job_id,
-            regions=region_analysis.get("regions", []),
-            analysis_note=region_analysis.get("analysis_note", ""),
-            cached=True,
-        )
-        yield WorkflowComplete(job_id=job_id)
+        return state_delta
 
     def _guard_regions(self, region_analysis: Optional[dict], bundle: dict, job_id: str) -> Optional[dict]:
         """The region options after their checks. ``bundle`` holds the discovery
@@ -2413,6 +2417,10 @@ class WorkflowExecutor:
                 new_places,
                 job_known_cities(run_state.region_analysis, run_state.city_discovery),
             )
+            if run_state.from_stored_journey:
+                # Often no discovery is known here, so the check above has no
+                # cities to compare with (ai-private#176).
+                new_places, _dropped = drop_places_in_other_countries(source_cities, new_places)
         updated_cities = []
         for i, city in enumerate(source_cities):
             city = dict(city)
@@ -2822,6 +2830,67 @@ class WorkflowExecutor:
         )
         async for ev in run_guarded(body(), spec):
             yield ev
+
+    async def expand_stored(
+        self,
+        book_title: str,
+        author: str,
+        itinerary: dict,
+        action_label: str,
+        action_prompt: str,
+        user_id: str = "default",
+        work: Optional[WorkRef] = None,
+        request_source: Optional[RequestSource] = None,
+    ) -> AsyncGenerator[DomainEvent, None]:
+        """expand() for a journey saved in the Library, which has no live session
+        (ai-private#176). Same events as expand().
+
+        A new session gets the journey, the chip, and this work's discovery when
+        the cache still holds it. Nothing is discovered or composed: an expand
+        reads the discovery only to check its own answer, so without an entry
+        those checks have less to go on and no other step runs. The new job's id
+        is in WorkflowComplete, and its follow-up chips work with expand().
+
+        ``itinerary`` is ``core.stored_journey.session_journey``'s valid copy.
+        ``action_prompt`` reaches an agent's instruction, so the caller must send
+        a chip it stored itself, never text from a browser (MYS-167).
+        """
+        job_id, chip_id = str(uuid.uuid4()), str(uuid.uuid4())
+        chip = self._clamp_action_prompt(
+            {"id": chip_id, "label": action_label, "action_prompt": " ".join(action_prompt.split())}
+        )
+        cache_key = self._versioned_key(
+            self._discovery_cache_key(book_title, author, None, kind=_work_kind(work))
+        )
+        cached = await self._read_discovery_cache(cache_key, job_id, work)
+        state = {
+            SessionStateKeys.BOOK_TITLE: book_title,
+            SessionStateKeys.AUTHOR: author,
+            SessionStateKeys.WORK_KIND: _work_kind(work),
+            SessionStateKeys.FROM_STORED_JOURNEY: True,
+            SessionStateKeys.FINAL_ITINERARY: itinerary,
+            SessionStateKeys.LAST_SUGGESTIONS: [chip],
+        }
+        if cached is not None:
+            regions = self._guard_regions(cached.get("region_analysis") or {}, cached, job_id)
+            state.update(self._replayed_discovery(cached, regions))
+        if request_source is not None:
+            state[SessionStateKeys.REQUEST_SOURCE] = request_source.to_state()
+        logger.info("expand_stored", job_id=job_id[:8], cached=cached is not None)
+        try:
+            await self._session_service.create_session(
+                app_name=APP_NAME, user_id=user_id, session_id=job_id, state=state
+            )
+        except Exception as e:
+            logger.error("session_create_failed", error=str(e), error_type=type(e).__name__)
+            for ev in error_events(job_id, "Failed to initialize session", "SessionError"):
+                yield ev
+            return
+        async with aclosing(
+            self.expand(job_id, chip_id, action_label, chip["action_prompt"], user_id)
+        ) as events:
+            async for ev in events:
+                yield ev
 
     async def recommend_books(
         self,

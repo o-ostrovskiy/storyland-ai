@@ -62,6 +62,8 @@ class SessionStateKeys:
     # compose() builds its own cache key from it (ADR #40); a session that
     # predates it has none and simply composes fresh.
     DISCOVERY_CACHE_KEY = "discovery_cache_key"
+    # True on a job that expand_stored() made from a saved journey (ai-private#176).
+    FROM_STORED_JOURNEY = "from_stored_journey"
 
 
 class SessionStateAccessor:
@@ -143,6 +145,10 @@ class SessionStateAccessor:
     def discovery_cache_key(self) -> Optional[str]:
         value = self._state.get(SessionStateKeys.DISCOVERY_CACHE_KEY)
         return value if isinstance(value, str) and value else None
+
+    @property
+    def from_stored_journey(self) -> bool:
+        return self._state.get(SessionStateKeys.FROM_STORED_JOURNEY) is True
 
     @property
     def composer_envelope(self) -> Optional[dict]:

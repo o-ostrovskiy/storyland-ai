@@ -20,6 +20,7 @@ from pydantic import (
 )
 
 from common.label_text import clean_author, clean_title
+from core.stored_journey import session_journey
 from core.wikidata import is_qid
 from models.urls import https_only
 from models.work import WorkKind, WorkRef
@@ -331,6 +332,78 @@ class ExpandRequest(BaseModel):
         max_length=500,
         description="Expansion instruction carried by the chip",
     )
+
+
+class StoredChip(BaseModel):
+    """A suggestion chip as the gateway stored it with the journey."""
+
+    label: str = Field(min_length=1, max_length=100, description="Chip label, shown in the progress step")
+    action_prompt: str = Field(
+        min_length=1,
+        max_length=500,
+        description=(
+            "The chip's instruction. It reaches an agent, so the gateway sends the text IT "
+            "stored with the journey, never what the browser sent (MYS-167)"
+        ),
+    )
+
+    @field_validator("label", "action_prompt")
+    @classmethod
+    def one_line(cls, value: str) -> str:
+        normalized = " ".join(value.split())
+        if not normalized:
+            raise ValueError("must not be blank")
+        return normalized
+
+
+class ExpandStoredRequest(BaseModel):
+    """Request body for POST /api/v1/itinerary/expand-stored (internal: gateway → AI).
+
+    ai-private#176: "Add new places" on a journey opened from the Library, which has
+    no live discovery session. Caller: storyland-services (services#525).
+    """
+
+    book_title: str = Field(min_length=1, max_length=MAX_TITLE_LENGTH, description="Title of the book")
+    author: str = Field(min_length=1, max_length=MAX_AUTHOR_LENGTH, description="Author name (required)")
+    work: Optional[WorkRef] = Field(
+        default=None,
+        description="Optional work (book, film or series). Absent ⇒ book_title + author, kind=book.",
+    )
+    itinerary: dict = Field(description="The stored journey: {cities: [{name, country, stops: [{name, …}]}], …}")
+    chip: StoredChip
+
+    @model_validator(mode="before")
+    @classmethod
+    def mirror_work(cls, data):
+        """Fill the book fields from ``work`` when only ``work`` is sent."""
+        return _mirror_work_into_book_fields(data)
+
+    @property
+    def work_ref(self) -> WorkRef:
+        """The request's work; a book-only request is ``kind="book"``."""
+        return self.work or WorkRef(kind="book", title=self.book_title, creator=self.author)
+
+    @field_validator("book_title")
+    @classmethod
+    def validate_book_title(cls, value: str) -> str:
+        normalized = clean_title(value)
+        if not normalized:
+            raise ValueError("book_title must not be empty")
+        return normalized
+
+    @field_validator("author")
+    @classmethod
+    def validate_author(cls, value: str) -> str:
+        normalized = clean_author(value)
+        if not normalized:
+            raise ValueError("author must not be empty")
+        return normalized
+
+    @field_validator("itinerary")
+    @classmethod
+    def usable_journey(cls, value: dict) -> dict:
+        """The copy an expand works on; a journey it cannot use is a 422, before anything is spent."""
+        return session_journey(value)
 
 
 class RecommendBooksRequest(BaseModel):

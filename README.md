@@ -381,13 +381,14 @@ storyland-ai/
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
 │   ├── source_links.py # The page behind a saved place, on the stop that names it (ai-private#9)
+│   ├── stored_journey.py # A saved Library journey as the input of an expand (ai-private#176)
 │   ├── research_places.py # Validated discovery output → one entity per place (ADR #52)
 │   ├── shared_runs.py   # Requests for the same book share one discovery run (ADR #53)
 │   └── session_state.py # Typed session-state accessor
 │
 ├── api/                 # FastAPI SSE streaming API
 │   ├── app.py           # Application factory with lifespan
-│   ├── routes.py        # HTTP endpoints (discover, compose, expand, recommend-books, local-atmosphere, place-to-book, rewrite-text, status, health)
+│   ├── routes.py        # HTTP endpoints (discover, compose, expand, expand-stored, recommend-books, local-atmosphere, place-to-book, rewrite-text, status, health)
 │   ├── streaming.py     # SSE async generators wrapping ADK Runner
 │   ├── models.py        # Request/response/SSE event Pydantic models
 │   └── dependencies.py  # Shared app state & dependency injection
