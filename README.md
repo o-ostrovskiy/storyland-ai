@@ -283,6 +283,7 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `DISCOVERY_RESEARCH_MODEL_NAME` | Model for the two Discovery place researchers (`city_researcher`, `landmark_researcher`) only; every other agent keeps `MODEL_NAME` | Same as `MODEL_NAME` |
 | `DISCOVERY_RESEARCH_THINKING_LEVEL` | Thinking level for the same two researchers only: `minimal`, `low`, `medium` or `high` (any other value stops the boot; whether a model accepts a level is the API's call, e.g. `gemini-3.8-flash` rejects `minimal`) | Unset: no thinking config, the model's default |
 | `RESEARCH_STORE_ENABLED` | Save each researcher's searched answer and the places it found under `CACHE_DIR/research`, and reuse them until the research itself changes (ADR #52); they do not expire. `false` searches live every time; `CACHE_ENABLED=false` turns it off too | `true` |
+| `REGION_NAME_CHECK` | Replace a region name that puts a town in a state, or on a First Nations country, that it is not in with the names of the region's own towns (ai-private#171). `false` keeps the model's name | `true` |
 | `USE_DATABASE` | Enable SQLite persistence | `false` |
 | `DATABASE_URL` | SQLite database path | `sqlite+aiosqlite:///storyland_sessions_v2.db` |
 | `SESSION_MAX_EVENTS` | Max events in session | `20` |
@@ -373,7 +374,7 @@ storyland-ai/
 │   ├── wikipedia.py     # The Wikipedia article of a film or series, the outside source for its place labels
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, side-flow, place→book stores)
 │   ├── journey_rewrite.py  # New text for a saved journey, same stops (services#378)
-│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days)
+│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, docs/decisions)
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
@@ -405,6 +406,7 @@ storyland-ai/
 │   └── langfuse_plugin.py  # Langfuse observability & token tracking
 │
 ├── scripts/             # Read-only operator scripts
+│   ├── check_region_names.py # Saved regions whose name is not true of a town in them (ai-private#171)
 │   └── latency_report.py   # Reader waits (first region, full journey) p50/p95 per day from Langfuse
 │
 ├── tests/               # Test suite

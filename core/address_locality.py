@@ -34,7 +34,7 @@ from typing import List, Optional, Tuple
 
 from models.place_key import resolve_country_name, slug
 
-_US_STATES = {
+US_STATES = {
     "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California",
     "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "FL": "Florida", "GA": "Georgia",
     "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas",
@@ -48,14 +48,14 @@ _US_STATES = {
     "DC": "District of Columbia", "PR": "Puerto Rico", "GU": "Guam", "AS": "American Samoa",
     "VI": "U.S. Virgin Islands", "MP": "Northern Mariana Islands",
 }
-_CANADIAN_PROVINCES = {
+CANADIAN_PROVINCES = {
     "AB": "Alberta", "BC": "British Columbia", "MB": "Manitoba", "NB": "New Brunswick",
     "NL": "Newfoundland and Labrador", "NS": "Nova Scotia", "NT": "Northwest Territories",
     "NU": "Nunavut", "ON": "Ontario", "PE": "Prince Edward Island", "QC": "Quebec",
     "SK": "Saskatchewan", "YT": "Yukon",
 }
-_ABBREVIATIONS = {**{a: "US" for a in _US_STATES}, **{a: "CA" for a in _CANADIAN_PROVINCES}}
-_NAMES = {**{slug(n): "US" for n in _US_STATES.values()}, **{slug(n): "CA" for n in _CANADIAN_PROVINCES.values()}}
+_ABBREVIATIONS = {**{a: "US" for a in US_STATES}, **{a: "CA" for a in CANADIAN_PROVINCES}}
+_NAMES = {**{slug(n): "US" for n in US_STATES.values()}, **{slug(n): "CA" for n in CANADIAN_PROVINCES.values()}}
 _POSTAL_CODE = re.compile(r"\s+(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z]\s?\d[A-Z]\d)$")
 
 # A city that has a state's name is trusted only next to its own state. There is a

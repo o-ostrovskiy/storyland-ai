@@ -68,6 +68,9 @@ class ExecutorConfig:
     retry_exp_base: float = 2.0
     retry_max_delay: float = 12.0
     retry_attempts: int = 4
+    # Replace a region name that puts a town in a state or on a First Nations
+    # country it is not in with the names of the region's own towns (ai-private#171).
+    region_name_check: bool = True
     # Book-recommendation floor (parity with common.config.Config).
     rec_min_results: int = 3
 
@@ -103,6 +106,7 @@ class ExecutorConfig:
             retry_exp_base=_config_value(config, "retry_exp_base"),
             retry_max_delay=_config_value(config, "retry_max_delay"),
             retry_attempts=_config_value(config, "retry_attempts"),
+            region_name_check=_config_value(config, "region_name_check"),
             rec_min_results=_config_value(config, "rec_min_results"),
         )
 

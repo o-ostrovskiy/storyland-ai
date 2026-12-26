@@ -128,6 +128,7 @@ from .cache_version import (
     compute_side_flow_cache_version,
 )
 from .guardrails.region_cities import keep_discovered_cities
+from .guardrails.region_names import correct_region_names
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
 from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .research_places import build_places
@@ -755,16 +756,16 @@ class WorkflowExecutor:
         )
         yield WorkflowComplete(job_id=job_id)
 
-    @staticmethod
-    def _guard_regions(region_analysis: Optional[dict], bundle: dict, job_id: str) -> Optional[dict]:
+    def _guard_regions(self, region_analysis: Optional[dict], bundle: dict, job_id: str) -> Optional[dict]:
         """The region options after their checks. ``bundle`` holds the discovery
         payloads under their session-state names (a cached bundle, or a job's
         state). Returns the same object when nothing changed. A fault in a check
         lets the regions through: it must never cost a reader the journey."""
         try:
-            return keep_discovered_cities(
-                region_analysis, [bundle.get(key) for key in RESEARCHER_PAYLOAD_KEYS.values()]
-            )
+            payloads = [bundle.get(key) for key in RESEARCHER_PAYLOAD_KEYS.values()]
+            checked = keep_discovered_cities(region_analysis, payloads)
+            # After the cities: a name is checked against the towns that stay (ai-private#171).
+            return correct_region_names(checked, payloads) if self._config.region_name_check else checked
         except Exception as exc:  # noqa: BLE001 - see the docstring
             logger.error(
                 "region_guard_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__
