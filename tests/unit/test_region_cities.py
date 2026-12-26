@@ -32,9 +32,44 @@ def test_a_city_no_output_names_is_taken_out():
     assert analysis == before, "the input is not mutated"
 
 
-def test_a_region_left_with_no_city_is_not_offered():
-    out = keep_discovered_cities({"regions": [_region("Dublin"), _region("Galway")]}, [CITIES])
+def test_a_region_is_never_dropped_only_logged():
+    """Its one city can be a found city under a name we do not know."""
+    analysis = {"regions": [_region("Dublin"), _region("Galway")]}
+    with capture_logs() as logs:
+        assert keep_discovered_cities(analysis, [CITIES]) is analysis
+    (line,) = [e for e in logs if e["event"] == "region_city_unmatched_kept"]
+    assert line["cities"] == ["Galway"]
+
+
+@pytest.mark.parametrize("found, offered", [
+    ("Florence", "Firenze"), ("Cologne", "Köln"), ("Prague", "Praha"), ("Moscow", "Москва"), ("Kiev", "Kyiv"),
+    ("Bombay", "Mumbai"), ("Constantinople", "Istanbul"), ("Peking", "Beijing"), ("Tokyo", "東京"),
+])
+def test_a_city_under_another_name_keeps_its_region_and_its_place_in_it(found, offered):
+    """Alone in its region, and beside a city that the research spells the same way."""
+    research = {"cities": [{"name": n, "country": "X"} for n in ("Dublin", "Siena", found)]}
+    for region in (_region(offered), _region("Siena", offered)):
+        analysis = {"regions": [_region("Dublin"), region]}
+        assert keep_discovered_cities(analysis, [research]) is analysis
+
+
+def test_a_city_that_only_the_books_context_names_counts_as_found():
+    research = [{"cities": [{"name": "Siena", "country": "Italy"}]}, {"primary_locations": ["Florence, Italy", "Italy"]}]
+    region = {"region_name": "Tuscany", "cities": [{"name": n, "country": "Italy"} for n in ("Siena", "Firenze")]}
+    assert keep_discovered_cities({"regions": [region]}, research)["regions"] == [region]
+
+
+def test_a_city_goes_only_when_every_found_city_has_its_place():
+    """Then it cannot be a found city under another name: the discovery has none left."""
+    research = {"cities": [{"name": "Dublin", "country": "Ireland"}, {"name": "Florence", "country": "Italy"}]}
+    analysis = {"regions": [_region("Dublin", "Galway"), _region("Florence")]}
+    assert _names(keep_discovered_cities(analysis, [research])) == [["Dublin"], ["Florence"]]
+    # Florence has no region: Galway might be it, were they not in different countries.
+    out = keep_discovered_cities({"regions": [_region("Dublin", "Galway")]}, [research])
     assert _names(out) == [["Dublin"]]
+    unknown = {"cities": [{"name": "Dublin", "country": "Ireland"}, {"name": "Florence"}]}
+    analysis = {"regions": [_region("Dublin", "Galway")]}
+    assert keep_discovered_cities(analysis, [unknown]) is analysis
 
 
 def test_nothing_changed_gives_the_same_object_back():
@@ -56,7 +91,7 @@ def test_another_form_of_a_found_name_is_the_same_city(found, offered):
 
 @pytest.mark.parametrize("found, offered", [("Yorkshire", "York"), ("Bath House Row", "Bathurst")])
 def test_part_of_a_word_is_not_the_city(found, offered):
-    analysis = {"regions": [_region(offered), _region("Dublin")]}
+    analysis = {"regions": [_region("Dublin", offered)]}
     out = keep_discovered_cities(analysis, [CITIES, {"landmarks": [{"name": found, "city": "Dublin"}]}])
     assert _names(out) == [["Dublin"]]
 
@@ -74,13 +109,6 @@ def test_a_gateway_town_of_a_place_outside_towns_is_kept_and_logged():
     with capture_logs() as logs:
         assert keep_discovered_cities(analysis, [trail, CITIES]) is analysis
     assert [e["event"] for e in logs] == ["region_gateway_city_kept"]
-
-
-def test_when_every_city_would_go_the_list_is_left_alone():
-    analysis = {"regions": [_region("Galway")]}
-    with capture_logs() as logs:
-        assert keep_discovered_cities(analysis, [CITIES]) is analysis
-    assert [e["event"] for e in logs] == ["region_cities_all_unfound"]
 
 
 @pytest.mark.parametrize("payloads", [[], [None, None], [{}], ["", None]])

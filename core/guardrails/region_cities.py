@@ -7,19 +7,22 @@ to the reader as part of the book's world, and then be saved and replayed.
 A city stays when one of this discovery's outputs names it: the city list, a
 landmark, an author site or the book's context. Names are compared as whole
 words, without case and accents, and a longer or shorter form of the same name
-counts ("New York" and "New York City"), because a lost real city costs a reader
-more than this check saves. The check can only take a city out. It adds none and
-marks none as found.
+counts ("New York" and "New York City").
 
-Two cases are kept on purpose:
+A city that no output names may still be a found one under another name: Firenze
+is Florence, Kyiv is Kiev, 東京 is Tokyo, and nothing here holds all such pairs. So
+it is taken out only when that is ruled out:
 
-* **A gateway town.** A place outside any town has a region and no city, and the
-  analyzer may name the town next to it. When the region holds such a place, a
-  city we cannot find is kept and logged.
-* **Everything would go.** Then the names differ in form, or the outputs are
-  broken; the list is left as it is and a warning is logged.
+* every found city that could be it (one with the same country, or with no known
+  country) already has its own place in a region; and
+* another city of its region stays. **A region is never dropped.**
 
-It runs on a fresh discovery and again on every saved one.
+It is also kept when its region holds a place outside any town (a region and no city):
+the analyzer may name the gateway town next to it. Every city that is kept without a
+match is logged (``region_city_unmatched_kept``, ``region_gateway_city_kept``).
+
+The check can only take a city out. It adds none and marks none as found. It runs on a
+fresh discovery and again on every saved one.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from difflib import SequenceMatcher
 from typing import Iterable, Iterator, List, Optional
 
 from common.logging import get_logger
-from models.place_key import transliterate
+from models.place_key import resolve_country_name, transliterate
 
 logger = get_logger("storyland.guardrails.region_cities")
 
@@ -101,11 +104,31 @@ def _has_a_place_outside_towns(region: dict, landmarks: Iterable[dict]) -> bool:
     )
 
 
+def _found_cities(payloads: List[object]) -> List[tuple]:
+    """``(words of the name, country code or None)`` of every city the discovery found."""
+    found = [(words(e.get("name")), resolve_country_name(e.get("country"))) for p in payloads for e in _entries(p, "cities")]
+    for payload in payloads:
+        context = as_data(payload)
+        for field in ("primary_locations", "story_locations", "filming_locations"):
+            for place in (context.get(field) if isinstance(context, dict) else None) or []:
+                parts = [p.strip() for p in place.split(",")] if isinstance(place, str) else [""]
+                if resolve_country_name(parts[0]) is None:  # "Italy" is no city
+                    found.append((words(parts[0]), resolve_country_name(parts[-1])))
+    listed = [name for name, _country in found]
+    for payload in payloads:
+        for entry in (*_entries(payload, "landmarks"), *_entries(payload, "author_sites")):
+            name = words(entry.get("city"))
+            if name and name not in listed:
+                listed.append(name)
+                found.append((name, None))
+    return [f for f in found if f[0]]
+
+
 def keep_discovered_cities(region_analysis: Optional[dict], payloads: Iterable[object]) -> Optional[dict]:
-    """The analysis without the cities, and the regions, that no payload names.
+    """The analysis without the cities that are surely not the discovery's.
 
     Returns the very same object when nothing has to go, so an unchanged region is
-    sent on byte for byte. Never mutates its input.
+    sent on byte for byte. Never mutates its input, and never drops a region.
     """
     regions = region_analysis.get("regions") if isinstance(region_analysis, dict) else None
     if not isinstance(regions, list) or not regions:
@@ -115,41 +138,46 @@ def keep_discovered_cities(region_analysis: Optional[dict], payloads: Iterable[o
     if not any(texts):
         return region_analysis  # nothing to compare with, so nothing can be called unfound
     landmarks = [e for p in payloads for e in _entries(p, "landmarks")]
-    towns = [words(e.get("name")) for p in payloads for e in _entries(p, "cities")]
-    towns += [words(e.get("city")) for p in payloads for e in _entries(p, "author_sites")]
-    towns = [t for t in towns + [words(m.get("city")) for m in landmarks] if t]
+    found = _found_cities(payloads)
+    towns = [name for name, _country in found]
 
-    kept_regions, removed = [], []
+    offered = [
+        words(c.get("name")) for r in regions if isinstance(r, dict)
+        for c in (r.get("cities") if isinstance(r.get("cities"), list) else []) if isinstance(c, dict)
+    ]
+    # Found cities that no region offers under the name we know.
+    unplaced = [country for name, country in found if not any(_is_named(o, [], [name]) for o in offered if o)]
+
+    def may_be_a_found_city(city: dict) -> bool:
+        country = resolve_country_name(city.get("country"))
+        return any(country is None or other is None or other == country for other in unplaced)
+
+    out, removed = [], []
     for region in regions:
         cities = region.get("cities") if isinstance(region, dict) else None
-        if not isinstance(cities, list) or not cities:
-            kept_regions.append(region)
-            continue
         unnamed = [
-            c for c in cities
+            c for c in (cities if isinstance(cities, list) else [])
             if isinstance(c, dict) and words(c.get("name")) and not _is_named(words(c["name"]), texts, towns)
         ]
-        if unnamed and _has_a_place_outside_towns(region, landmarks):
-            logger.info("region_gateway_city_kept", count=len(unnamed), cities=[c["name"] for c in unnamed])
-            unnamed = []
         if not unnamed:
-            kept_regions.append(region)
+            out.append(region)
             continue
-        removed += [c["name"] for c in unnamed]
-        kept = [c for c in cities if c not in unnamed]
-        if kept:
-            kept_regions.append(_without(region, kept, unnamed))
+        if _has_a_place_outside_towns(region, landmarks):
+            logger.info("region_gateway_city_kept", count=len(unnamed), cities=[c["name"] for c in unnamed])
+            out.append(region)
+            continue
+        gone = [c for c in unnamed if not may_be_a_found_city(c)]
+        if len(gone) == len(cities):
+            gone = []
+        if left := [c["name"] for c in unnamed if c not in gone]:
+            logger.warning("region_city_unmatched_kept", count=len(left), cities=left)
+        removed += [c["name"] for c in gone]
+        out.append(_without(region, [c for c in cities if c not in gone], gone) if gone else region)
 
     if not removed:
         return region_analysis
-    if not kept_regions:
-        logger.warning("region_cities_all_unfound", count=len(removed), cities=removed)
-        return region_analysis
-    logger.warning(
-        "region_cities_dropped",
-        count=len(removed), cities=removed, dropped=len(regions) - len(kept_regions), kept=len(kept_regions),
-    )
-    return {**region_analysis, "regions": kept_regions}
+    logger.warning("region_cities_dropped", count=len(removed), cities=removed)
+    return {**region_analysis, "regions": out}
 
 
 def _without(region: dict, kept: List[dict], gone: List[dict]) -> dict:
