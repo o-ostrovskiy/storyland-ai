@@ -285,6 +285,7 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `RESEARCH_STORE_ENABLED` | Save each researcher's searched answer and the places it found under `CACHE_DIR/research`, and reuse them until the research itself changes (ADR #52); they do not expire. `false` searches live every time; `CACHE_ENABLED=false` turns it off too | `true` |
 | `REGION_NAME_CHECK` | Replace a region name that puts a town in a state, or on a First Nations country, that it is not in with the names of the region's own towns (ai-private#171). `false` keeps the model's name | `true` |
 | `WRITTEN_HERE_CHECK` | When a stop may say that the author wrote the book there (ai-private#170). `research`: the research on that place says so, with or without a year, and its dates do not conflict. `dates`: the research must also give a year that fits. `off` checks nothing | `research` |
+| `FORBID_FORMATTER_TOOL_CALLS` | Also send function calling mode `NONE` with the requests of the agents that have no tools (ai-private#15). Off until a paid run has shown that the API accepts it there; their prompt line and the dropped stray calls work without it | `false` |
 | `SOURCE_LINK_MAX_AGE_DAYS` | A stop that claims a place in the book links the web page behind it, when the search that found it is at most this many days old (ai-private#9). `0` adds no links | `30` |
 | `USE_DATABASE` | Enable SQLite persistence | `false` |
 | `DATABASE_URL` | SQLite database path | `sqlite+aiosqlite:///storyland_sessions_v2.db` |
@@ -336,6 +337,7 @@ storyland-ai/
 │   ├── place_to_story_agent.py       # Researcher + formatter for the films and series of a place
 │   ├── wikidata_nodes.py             # Wikidata lookup + evidence graph nodes for place→book (no model call)
 │   ├── region_analyzer_agent.py     # Geographic region grouping
+│   ├── no_tools.py                  # Tells an agent without tools so, and forbids function calls
 │   ├── search_retry.py              # Asks a discovery researcher again, once, when it did not search
 │   ├── saved_research.py            # Replays a researcher's saved answer instead of searching again (ADR #52)
 │   ├── orchestrator.py              # Two-phase + local-atmosphere + expansion + book-rec + place→book workflows
@@ -356,17 +358,21 @@ storyland-ai/
 │       ├── v13.json              # + plainer book recommendations
 │       ├── v14.json              # + place→book sections (kind, classic, pick, moments)
 │       ├── v15.json              # v14 + the fixed text that was in code ("blocks", "messages"); renders byte-identical to v14
-│       ├── v18.json              # Current prompts (CURRENT_PROMPT_VERSION): v17 + every book suggestion names a journey city or a book theme; two new agents for the films of a place
+│       ├── v20.json              # Current prompts (CURRENT_PROMPT_VERSION): v19 + filming-only places, the author's years, places outside towns, plain wording
+│       ├── v19.json              # v18 + the reader's location is quoted as data (near me)
+│       ├── v18.json              # v17 + every book suggestion names a journey city or a book theme; two new agents for the films of a place
 │       ├── v17.json              # v16 + the typed place is quoted as data (place→book)
 │       ├── v16.json              # v15 + landmark_researcher writes one line per place (faster discovery)
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
-│       ├── journey_rewrite_v2.json  # The journey text rewrite prompt (JOURNEY_REWRITE_PROMPT_VERSION): v1 + the travel note rule
+│       ├── journey_rewrite_v3.json  # The journey text rewrite prompt (JOURNEY_REWRITE_PROMPT_VERSION): v2 + a rule for near-me outings
+│       ├── journey_rewrite_v2.json  # v1 + the travel note rule
 │       ├── journey_rewrite_v1.json  # The first journey text rewrite prompt (history, never edited)
 │       ├── screen_v1.json        # Film and series overlay, kept for history
 │       ├── screen_v2.json        # Film and series overlay (history)
 │       ├── screen_v3.json        # Film and series overlay (history)
 │       ├── screen_v4.json        # Film and series overlay (history): story places searched as hard as filming places
-│       └── screen_v5.json        # Film and series overlay in use (agents/work_prompts.py): + no filming words on a story-only stop, every listed place kept in a region
+│       ├── screen_v6.json        # Film and series overlay in use (agents/work_prompts.py): v5 + no target number of places, labels for filmed and set, neighborhoods, region names
+│       └── screen_v5.json        # v4 + no filming words on a story-only stop, every listed place kept in a region
 │
 ├── core/                # Transport-agnostic orchestration & SDK
 │   ├── executor.py      # WorkflowExecutor (discover/compose/expand/recommend)
@@ -376,7 +382,7 @@ storyland-ai/
 │   ├── wikipedia.py     # The Wikipedia article of a film or series, the outside source for its place labels
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, side-flow, place→book stores)
 │   ├── journey_rewrite.py  # New text for a saved journey, same stops (services#378)
-│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, docs/decisions; "the author wrote it here")
+│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, places that were only filmed, docs/decisions; "the author wrote it here")
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
@@ -445,7 +451,7 @@ Agent prompts include reliability improvements:
 - **Error handling:** `"If the tool returns an error, report it clearly and explain what went wrong"`
 - **Disambiguation:** Book title and author injected into search queries to avoid confusion with similarly-named books
 
-**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v18.json` (`v1.json`–`v17.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v18`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
+**Versioned prompts** — no text a model receives is written in code. Agent instructions, the fixed pieces added to them and every flow's user message live in `agents/prompts/v20.json` (`v1.json`–`v19.json` kept for history), the film overlay in `screen_vN.json`, the journey rewrite in `journey_rewrite_vN.json` and the eval judges in `evaluation/judges/` (see [evaluation/README.md](evaluation/README.md#prompt-versioning)). To add a new prompt version, create the next `agents/prompts/vN.json` and pass `--prompt-version vN` to the eval runner. The current version (`v20`) is controlled by `CURRENT_PROMPT_VERSION` in `agents/prompts.py`. Prompt change history is in [`evaluation/PROMPT_CHANGELOG.md`](evaluation/PROMPT_CHANGELOG.md). Git is the only source of prompts; a read-only mirror is pushed to Langfuse for the playground (`make prompts-sync`, auto on merge to `main` — see [evaluation/README.md](evaluation/README.md#prompt-versioning)).
 
 ## Deployment
 

@@ -25,6 +25,8 @@ MODEL = "gemini-render-check"
 #: what v15 renders. Every case below renders at this version, never at
 #: ``CURRENT_PROMPT_VERSION``, so a version bump leaves the pin green.
 RENDER_VERSION = "v15"
+#: The film overlay that origin/main had then; a later overlay does not touch these cases.
+RENDER_OVERLAY = "screen_v5"
 
 # Inputs. Titles with braces, quotes and non-ASCII on purpose: a template
 # change from f-strings to str.format must not trip on them.
@@ -284,7 +286,16 @@ RENDERERS: Dict[str, Callable[[Dict[str, str]], None]] = {
 def render_all() -> Dict[str, str]:
     """Every case, rendered at ``RENDER_VERSION`` whatever version is current."""
     out: Dict[str, str] = {}
-    with pinned_version(RENDER_VERSION):
-        for render in RENDERERS.values():
-            render(out)
+    from agents import work_prompts
+
+    current = work_prompts._SCREEN_OVERLAY
+    work_prompts._cache.clear()
+    work_prompts._SCREEN_OVERLAY = current.with_name(f"{RENDER_OVERLAY}.json")
+    try:
+        with pinned_version(RENDER_VERSION):
+            for render in RENDERERS.values():
+                render(out)
+    finally:
+        work_prompts._SCREEN_OVERLAY = current
+        work_prompts._cache.clear()
     return out

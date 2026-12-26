@@ -7,6 +7,7 @@ based on geographic proximity using LLM world knowledge.
 
 from google.adk.agents import LlmAgent
 from models.discovery import RegionAnalysis
+from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, book_identity_block, load_prompts
 
 
@@ -36,7 +37,7 @@ def create_region_analyzer_agent(
     """
     if prompts is None:
         prompts = load_prompts()
-    return LlmAgent(
+    analyzer = LlmAgent(
         name="region_analyzer",
         model=model,
         output_schema=RegionAnalysis,
@@ -46,3 +47,4 @@ def create_region_analyzer_agent(
         )
         + prompts.region_analyzer,
     )
+    return without_tools(analyzer, prompts.version)

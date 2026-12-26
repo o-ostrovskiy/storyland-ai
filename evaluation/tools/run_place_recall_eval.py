@@ -200,7 +200,7 @@ async def generate_outputs(
         record["research"] = case_research(state.research_source)
         record["regions"] = [
             {"region_id": r.get("region_id"), "region_name": r.get("region_name"),
-             "cities": [c.get("name") for c in r.get("cities", [])]}
+             "cities": [c.get("name") for c in r.get("cities", [])], "highlights": r.get("highlights")}
             for r in regions_ev.regions
         ]
 
@@ -421,6 +421,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     (out_dir / f"place_recall_{stamp}.md").write_text(table + "\n")
 
     print(table)
+    for c in results:
+        for problem in c.get("filming_only_problems") or []:
+            print(f"  [FILMING ONLY] {c['book_title']}: {problem}")
     print(f"\nMetrics: {json.dumps(summary['metrics'])}")
     if "generation_cost_usd" in meta:
         print(f"generation_cost_usd: ${meta['generation_cost_usd']}")
@@ -455,6 +458,10 @@ def release_verdict(
     if route.get("filler_rate") is not None:  # judged runs only
         flat["route_non_filler_rate"] = round(1 - route["filler_rate"], 3)
         floors["route_non_filler_rate"] = round(1 - max_filler_rate, 3)
+    filming_only = (summary.get("metrics") or {}).get("filming_only_clean")
+    if filming_only is not None:  # ai-private#85: no city that was only filmed is a place of the story
+        flat["filming_only_clean"] = filming_only
+        floors["filming_only_clean"] = 1.0
     gate_summary = {
         "total": summary.get("total", 0),
         "evaluated": summary.get("evaluated", 0),

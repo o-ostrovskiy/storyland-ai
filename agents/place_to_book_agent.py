@@ -15,6 +15,7 @@ from google.adk.agents import LlmAgent
 
 from common.place_text import place_for_prompt
 from models.place_to_book import PlaceToBookCandidates
+from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, load_prompts, prompt_block
 
 
@@ -105,4 +106,4 @@ def create_place_to_book_agents(
         instruction=formatter_instruction,
     )
 
-    return researcher, formatter
+    return researcher, without_tools(formatter, prompts.version)

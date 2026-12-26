@@ -25,6 +25,7 @@ from core.guard_counts import record_guard_counts
 from core.reading_highlights import apply_reading_highlights, known_names
 from core.prompts import build_composition_prompt
 from core.retry import build_retry_options
+from core.route_backfill import with_gateway_towns
 from core.session_state import SessionStateAccessor, SessionStateKeys
 from services.session_service import create_session_service
 from core.executor import DISCOVERY_RESEARCHER_AUTHORS, RESEARCHER_PAYLOAD_KEYS
@@ -1262,7 +1263,9 @@ Find cities, landmarks, and author-related sites, then group them into practical
                 selected_regions,
                 book_context=grounding_state.book_context,
                 city_discovery=grounding_state.city_discovery,
-                landmark_discovery=grounding_state.landmark_discovery,
+                landmark_discovery=with_gateway_towns(
+                    grounding_state.landmark_discovery, region_analysis.get("regions"), selected_regions
+                ),
                 author_sites=grounding_state.author_sites,
                 preferences=grounding_state.user_preferences,
                 version=prompt_version,

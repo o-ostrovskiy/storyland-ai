@@ -4,6 +4,83 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## screen_v6: every sourced place, and a label for "filmed and set" — 2026-12-26
+
+**Why:** ai-private#113, #129 and #140. The landmark researcher for films still aimed for "3-5 landmarks". *Amélie*'s café came back as "filmed here" only. Regions were called "Italian Filming Sites".
+
+| Agent | Change |
+|---|---|
+| `landmark_researcher` | Every filming spot tied to a named scene and every real place of the story; no target number. A mood-only place only for a city with fewer than 3 sourced places, at most 2. One line per place, as in the book prompt v16, with the neighborhood in the address and a label: FILMED, SET, FILMED_AND_SET or MOOD_ONLY. |
+| `landmark_formatter` | Keeps that label and every sourced place, and fills the address. |
+| `trip_composer` (Step 6) | Reads the new labels: `filmed_and_set` is always `set_here` with its `filming_scene`. Addresses carry the neighborhood when the place has one. A mood-only place may be a stop in a city with one or two claimed stops, at most two. Step 2c of v20 and its limit on the type `filming_location` are for books. |
+| `region_analyzer` | A region is named after its town, landscape or part of the country, never after a category or the film. |
+
+**Why Amélie lost the claim** (read in the code, #129): the researcher wrote "FILMED and SET", and the formatter had no label for it. Then `demote_set_here_described_as_filming` turned a "set here" stop into "filmed here" because its text said that a scene was filmed there. A stop that the searched research labels `filmed_and_set` now keeps its claim.
+
+In code, a film region that is still named after a category gets its towns' names (`name_film_regions_after_towns`). `SCREEN_PROMPT_VERSION = "screen_v6"`; saved film discoveries refill, and books do not read this file. **Eval (2026-12-26):** `screen_v1`, 17 titles, one run: `RELEASE: ALLOWED`, 12 pass (9 on screen_v5), `claim_precision` 0.95, `named_claims` 0.83. *Amélie* and *Before Sunrise* pass three runs of three. The before and after with the journeys on the site was not done.
+
+---
+
+## v20: eight cards in one version — 2026-12-26
+
+**Why:** the P2 run. The cards that need a new book prompt share one version, so that one set of paid evals covers them. The results of the paid evals are at the end of this entry.
+
+### Changes
+| Agent or message | Card | Change |
+|---|---|---|
+| `city_researcher`, `city_formatter` | ai-private#85 | Each city is a SETTING, the AUTHOR's, or FILMED ONLY (only a film or series was shot there). The formatter writes it as `city_role`. |
+| `landmark_researcher`, `landmark_formatter` | ai-private#85 | New label FILMED_ONLY (`filmed_only`), with the scene that was shot. One search for filming spots when the book has a film or series: without it, a filming-only city had no spots, and the composer filled it with other sights. |
+| `region_analyzer` | ai-private#85 | `highlights` never describe a filming-only place as part of the story. |
+| `trip_composer` | ai-private#85 | New Step 2c: a filming-only stop is typed `filming_location`, names its filmed scene, and is never `literal` or `historical`. `filmed_only` places rank after `scenic_stop` and before `mood_only`. |
+| `author_researcher`, `author_formatter` | ai-private#170 | The years the author had each place (`author_years`), what was written there by title (`written_here`), and the year the book came out (`book_published`). |
+| `landmark_researcher`, `landmark_formatter` | ai-private#170 | `author_years` for a landmark where the author lived or worked. |
+| `trip_composer` | ai-private#170 | "Wrote this book here" only when the research says so and the years fit. |
+| `trip_composer` | ai-private#45 | A landmark outside any town arrives with a `gateway_town` that code chose, and its stop goes under that town. The text never says that the place is in the town. |
+| `trip_composer`, `region_analyzer` | ai-private#183 | No text says that a story is "set in" a place. The text check refuses it in every field, so such a journey gets one text-only rewrite. |
+| `trip_composer` | ai-private#186 | Never "trip" or "trips"; the prompt's own "trip" is now "journey". `summary_text` is statements about the story, with no command to the reader and none of the frame words that the text check refuses. The check also refuses an opening with "Start…" or "Begin…". |
+| New block `no_tools`, added to `region_analyzer` and the six formatters whose text did not say it yet | ai-private#15 | "You have no tools in this step…". With `FORBID_FORMATTER_TOOL_CALLS=true` their requests also forbid function calls; off by default. |
+| `local_atmosphere_formatter`, new `journey_rewrite_v3` | ai-private#172 | The near-me texts follow the composer's wording rules, and the same text check runs on them. The rewrite prompt gets a rule for outings only: these places are not in the book, so no scene is claimed for them. For every other journey the rewrite prompt is v2's, byte for byte. |
+
+**The label is required (after the paid runs of 2026-12-26).** `landmark_formatter` had left `landmark_type` out for 56 of 329 places in 6 of 23 books, although the researcher had labeled them: the field was optional in the output schema. The schema now requires it, and requires `city_role` with null allowed. No prompt text changed. `landmarks_without_label` logs an answer that still has none.
+
+ai-private#184 changed no prompt text: the composer's message now carries ø and æ as letters, not as escapes.
+
+**Cache impact:** the discovery, compose, near-me and expansion caches refill. Book suggestions and place answers do not: their texts are unchanged. For books, the city, landmark and author research is searched again, because those prompts changed; the saved book-context research is reused. For films only the landmark research is searched again (`screen_v6`). Expansions refill only because their formatter got the `no_tools` line.
+
+**Eval runs (2026-12-26, Olga's yes, one run each, research on `gemini-3.8-flash` thinking low):**
+
+| Eval | Result |
+|---|---|
+| `place_recall_v1`, 17 books, judged, before the label fix | `ALLOWED`: route recall in book 73%, discovery 76%, filler 6%, `filming_only_clean` 1.0; 28 of 237 places had no label |
+| **The same after the fix** | **`ALLOWED`: route recall in book 77%, discovery 79%, filler 8%, `filming_only_clean` 1.0; all 262 places labeled** |
+| `storyland_eval`, 10 books | judge average 4.74 of 5; "set in" 0 times in the drafts, "trips" once |
+| `local_atmosphere_v1` | `ALLOWED`, 8 of 8 |
+| `expansion_v1`, one case | `ALLOWED` |
+| One book with `FORBID_FORMATTER_TOOL_CALLS=true` | the API accepts it; every later v20 run had it on |
+
+The place→book eval was not run: that flow sends v18's request. Weak spots: *On the Road* 2 of 8 places on the route, *The Name of the Rose* 1 of 3, and *The Glass Room* 55% filler. Nearly every composed draft still needs the text rewrite (42 of 46 in each of the two 17-book runs).
+
+---
+
+## v19: the reader's location is data in the near-me flow — 2026-12-25
+
+**Why:** ai-private#174. The near-me flow (`POST /itinerary/local-atmosphere`) put the reader's location label into its instructions three times, uncleaned: the same weakness that v17 fixed for the typed place (ai-private#8).
+
+### Changes
+| Agent or message | Change |
+|---|---|
+| `local_atmosphere_researcher` | The location is quoted once, inside a `<location>` block that says it is data and never an instruction. The rest of the text says LOCATION. Every other line is v18's. |
+| `local_atmosphere_formatter` | The same. |
+| message `local_atmosphere` | No longer carries the location: only the two agents above need it. |
+
+Every other agent, block and message is v18's (`tests/unit/test_location_label_is_data.py`). The label is cleaned like a typed place (`common/place_text.py`, ADR #62).
+
+**Cache impact:** the saved near-me outings refill, which this change needs. The discovery and compose caches refill once, and the place→book key moves to `place2book:v3:v19:…`, so saved place answers refill too, which this change does not need.
+
+**Not run:** no paid eval. The near-me flow has no eval set of its own; whether the outings read as well as v18's is `needs eval (spend)`.
+
+---
+
 ## v18: a reason needs something behind it — 2026-12-21
 
 **Why:** ai-private#167. The book-suggestions eval of 2026-12-16 (v15) passed 5 of 10 books. Its four bad reasons were all on books suggested for their author: two named only the author's style, one was too general, and one gave the suggested book the subject of the reader's book.

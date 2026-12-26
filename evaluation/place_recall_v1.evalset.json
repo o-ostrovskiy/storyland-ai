@@ -496,6 +496,18 @@
               "https://bulgakovmuseum.ru/en/projects/moscow/route/4"
             ]
           }
+        ],
+        "filming_only_cities": [
+          {
+            "name": "St. Petersburg",
+            "aliases": [
+              "Saint Petersburg"
+            ],
+            "why": "The 1930s scenes of the 2005 miniseries were shot here; the novel never goes there.",
+            "sources": [
+              "https://en.wikipedia.org/wiki/The_Master_and_Margarita_(miniseries)"
+            ]
+          }
         ]
       },
       "sources": [
@@ -2079,6 +2091,16 @@
             "scene": "seen as ferries arrive",
             "sources": [
               "https://www.google.com/search?udm=50&q=real+places+in+My+Brilliant+Friend+by+Elena+Ferrante+that+I+can+visit"
+            ]
+          }
+        ],
+        "filming_only_cities": [
+          {
+            "name": "Marcianise",
+            "aliases": [],
+            "why": "The series was shot here (2017-2018); the novel never goes there.",
+            "sources": [
+              "https://it.wikipedia.org/wiki/L%27amica_geniale_(serie_televisiva)"
             ]
           }
         ]

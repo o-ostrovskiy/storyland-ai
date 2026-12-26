@@ -351,7 +351,8 @@ class TestPrompts:
         )
         assert "Wuthering Heights" in prompt
         assert "Emily Brontë" in prompt
-        assert "New York, NY 10013" in prompt
+        # From v19 the location is only in the agents' instructions, quoted as data (ai-private#174).
+        assert "New York, NY 10013" not in prompt
         assert "80" in prompt
         # The flow's defining instruction is to skip the actual setting.
         assert "atmospheric" in prompt.lower()

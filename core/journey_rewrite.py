@@ -36,7 +36,7 @@ logger = get_logger("storyland.core.journey_rewrite")
 #: word of it (2026-12-13, "every prompt we use must be versioned"). A wording
 #: change is a new file and a bump here, with an entry in
 #: evaluation/PROMPT_CHANGELOG.md and a run of ``make eval-journey-rewrite``.
-JOURNEY_REWRITE_PROMPT_VERSION = "journey_rewrite_v2"
+JOURNEY_REWRITE_PROMPT_VERSION = "journey_rewrite_v3"
 _PROMPTS_DIR = Path(__file__).resolve().parents[1] / "agents" / "prompts"
 
 
@@ -73,6 +73,26 @@ STOCK_OPENING = re.compile(
 #: all. Told only "no sentence starts with This journey", the model wrote it in
 #: the second sentence eight times out of nine, three tries each.
 FRAME_WORD = re.compile(r"\b(?:journey|journeys|trip|trips|route|routes|itinerary|tour)\b", re.IGNORECASE)
+#: ai-private#183 (Olga's rule): no text says that a story is "set in" a place. "Prague
+#: serves as the location for the scenes set in Zurich" was on prod. The story has to be
+#: what is set: "Lines from the book are set in the pavement", "a series of plaques is set
+#: in the wall", "Emma is set on finding a husband", "a film set in Malta" and "the fog sets
+#: the scene" are ordinary sentences, and each false hit costs a paid rewrite
+#: (``_story_set_in``).
+_STORY = (
+    r"(?:scenes?|stor(?:y|ies)|novels?|novellas?|books?|films?|movies?|series(?!\s+of\b)|chapters?|episodes?|plots?|"
+    r"memoirs?|plays?|poems?|tales?|sagas?|sequences?|finale|adaptation)"
+)
+_NAME = r"(?-i:(?:(?:the|a|an|early|late)\s+)*[A-Z0-9])"
+#: Not a place of a story: "set in motion", "set in the pavement", "set in her ways".
+_NO_PLACE = (
+    r"(?!\s+(?:(?:the|a|its|this)\s+)?(?:motion|stone|type|fire|place|gold|silver|bronze|marble|glass|concrete|brick|course|"
+    r"pavement|sidewalk|walls?|floor|ground|window|frame|sand)\b|\s+(?:his|her|their|its|my|your)\b)"
+)
+_WHERE = rf"(?:in\b{_NO_PLACE}|(?:on|at)\s+{_NAME})"
+#: Before the story's word: then something else is set ("Lines from the book are set").
+_PART_OF_IT = re.compile(r"\b(?P<of>from|of|in|to|by|with|on|about)\s+(?:(?:the|this|that|his|her|its|their|a|an)\s+)?$", re.IGNORECASE)
+_SHARE = re.compile(r"\b(?:much|most|half|parts?|all|some|rest|bulk|third|quarter|end|beginning|opening|start)\s+$", re.IGNORECASE)
 #: QA 167 (design review round 8): stock travel words and the AI fingerprints
 #: from storyland_marketing's ANTI-AI-WRITING-GUIDE §1, §1b ("real" and its
 #: family) and §1c (travel-copy clichés). "Towering peaks echo the isolation and
@@ -108,9 +128,10 @@ VAGUE_SOURCE = re.compile(
 )
 #: QA 169: an opening made of commands to the reader ("Follow the film
 #: production… See the sites…") instead of the story. Headlines may still
-#: start with a plain verb.
+#: start with a plain verb. "Start in the Dublin suburb…" (ai-private#186).
 IMPERATIVE = re.compile(
-    r"(?:^|[.!?]\s+)(follow|see|visit|walk|explore|discover|ride|take|stroll|head|tour|trace|step|stop)\b",
+    r"(?:^|[.!?]\s+)(follow|see|visit|walk|explore|discover|ride|take|stroll|head|tour|trace|step|stop|"
+    r"(?:start|begin)(?=\s+(?:in|at|on|with|from|by|near|here|where|outside|inside|along|your|the)\b))\b",
     re.IGNORECASE,
 )
 #: QA 169 point 5: "These locations served as the physical model for Galt's
@@ -149,6 +170,10 @@ def new_years(old: dict, old_note: str, new: dict, new_note: str) -> list[str]:
 #: Stop fields that hold a place's identity, not prose: never checked for old language.
 _NOT_PROSE = {"name", "address", "country", "type", "source", "match_type", "grounding_source",
               "time_of_day", "screen_claim", "url", "image_url", "place_id"}
+#: Prose that the rewrite sends along and never changes (``merge``). A word in it is no
+#: reason to ask for a rewrite: the answer would be refused three times for a text it may
+#: not touch, and the reader would lose the good new texts too (Codex on ai#401).
+_KEPT_AS_IS = {"filming_scene", "world_name"}
 _BROKEN = re.compile(r"%[0-9a-fA-F]{2}|�|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -168,6 +193,35 @@ def _shape(itinerary: dict) -> list:
     ]
 
 
+@lru_cache(maxsize=64)
+def _set_in(title: str) -> tuple[re.Pattern, re.Pattern]:
+    story = rf"(?:{_STORY}|{re.escape(title)})" if title else _STORY
+    is_ = r"(?:is|are|was|were|be|been)\s+(?:\w+ly\s+)?"
+    # "the novel is set in", "the story of the two sisters is mostly set in"
+    being = re.compile(rf"\b{story}\b(?:,?\s+(?:that|which))?(?:\s+(?:of|about|in|from)\s[^.!?;,]{{1,30}}?)?\s+{is_}set\s+{_WHERE}", re.IGNORECASE)
+    other = re.compile(
+        # "scenes set in", "the novel, set in"
+        rf"\b(?!(?:films?|movies?|series)\s+set\b){story}\b(?:,\s+|\s+)(?:\w+ly\s+)?set\s+{_WHERE}"
+        # "Set in Paris, the novel follows"
+        rf"|(?:^|(?<=[.!?]\s))set\s+{_WHERE}(?=[^.!?]*\b{story}\b)"
+        # "sets her novel in Naples"
+        rf"|\bset(?:s|ting)?\s+(?:his|her|its|their|the|this|that|most of the|much of the)\s+(?:\w+\s+)?(?!scenes?\b){story}\s+(?:in|on|at)\s+{_NAME}",
+        re.IGNORECASE,
+    )
+    return being, other
+
+
+def _story_set_in(text: str, title: str = "") -> Optional[re.Match]:
+    """Where ``text`` says "set in" for the place of a story, or None."""
+    being, other = _set_in(title.strip())
+    for hit in being.finditer(text):
+        before = text[: hit.start()]
+        part = _PART_OF_IT.search(before)
+        if part is None or (part.group("of").lower() == "of" and _SHARE.search(before[: part.start()])):
+            return hit
+    return other.search(text)
+
+
 def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list[str]:
     """The banned phrases the old text itself uses, so the prompt can name them.
     Told only the rules, the model copied "the real places that inspired…" and a
@@ -182,6 +236,8 @@ def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list
                 phrase = hit.group(0).strip(" .!?:;").lower()
                 if phrase and phrase not in found:
                     found.append(phrase)
+        if (hit := _story_set_in(text, title)) and (phrase := hit.group(0).strip().lower()) not in found:
+            found.append(phrase)
     return found
 
 
@@ -192,10 +248,15 @@ def build_prompt(
     kind: str,
     travel_note: Optional[str] = "",
     version: str = JOURNEY_REWRITE_PROMPT_VERSION,
+    near_me: bool = False,
 ) -> str:
     """``travel_note=None``: the journey has no travel note of its own (a fresh
     composition), so the prompt neither shows nor asks for one. The words come
-    from the ``version`` file; this function only assembles them."""
+    from the ``version`` file; this function only assembles them.
+
+    ``near_me``: the stops are places near the reader that only resemble the work
+    (ai-private#172). The other rules ask which scene belongs to a place, and an
+    answer to that would be made up here."""
     text = rewrite_prompt_text(version)
     work = "film" if kind == "film" else "series" if kind == "series" else "book"
     by = text["creator_word"][work]
@@ -233,6 +294,7 @@ def build_prompt(
         + ("" if travel_note is None else text["travel_note_field"])
         + text["keep_after_fields"]
         + text["rules"].format(work=work)
+        + (text["near_me"].format(work=work) if near_me else "")
         + (text["avoid"].format(phrases=", ".join(repr(p) for p in avoid)) if avoid else "")
         + text["clarity_block"]
         + text["return_shape"]
@@ -302,6 +364,16 @@ def _texts(value: Any, key: str = "") -> list[str]:
     return []
 
 
+def _checked_texts(itinerary: dict) -> list[str]:
+    """The texts that the rewrite can change, which are the ones that ``check`` reads."""
+    def kept(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: kept(v) for k, v in value.items() if k not in _KEPT_AS_IS}
+        return [kept(v) for v in value] if isinstance(value, list) else value
+
+    return _texts(kept(itinerary))
+
+
 def _linked(stop: dict) -> bool:
     return isinstance(stop.get("grounding_source"), str) and stop["grounding_source"].strip().lower().startswith("http")
 
@@ -324,7 +396,7 @@ def clear_vague_sources(itinerary: dict) -> None:
 
 def check(itinerary: dict, travel_note: str, title: str = "") -> None:
     titled = re.compile(rf"\b{re.escape(title.strip())}\b", re.IGNORECASE) if title.strip() else None
-    for text in _texts(itinerary) + _texts(travel_note):
+    for text in _checked_texts(itinerary) + _texts(travel_note):
         plain = titled.sub(" ", text) if titled else text  # "The Enchanted April" is a title, not a cliché
         stock = STOCK_WORDS.search(plain) or MIRROR.search(plain)
         if stock:
@@ -333,6 +405,11 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
             )
         if OLD_LANGUAGE.search(text):
             raise RewriteError(f"old language left: {OLD_LANGUAGE.search(text).group(0)!r}")
+        if hit := _story_set_in(text, title):
+            raise RewriteError(
+                f"old language left: {hit.group(0).strip()[:60]!r}; for where the story happens write "
+                "\"happens in\" or \"takes place in\""
+            )
         if _BROKEN.search(text):
             raise RewriteError("broken characters in the text")
     framing = [("summary_text", itinerary.get("summary_text")), ("headline", itinerary.get("headline")),
@@ -429,6 +506,7 @@ async def rewrite_journey_text(
     travel_note: Optional[str] = "",
     attempts: int = 3,
     version: str = JOURNEY_REWRITE_PROMPT_VERSION,
+    near_me: bool = False,
 ) -> dict:
     """``{"itinerary", "travel_note"}`` with new text and the same stops.
 
@@ -445,7 +523,7 @@ async def rewrite_journey_text(
     """
     if not isinstance(itinerary, dict) or not itinerary.get("cities"):
         raise RewriteError("no journey to rewrite")
-    prompt = build_prompt(itinerary, title, creator, kind, travel_note, version=version)
+    prompt = build_prompt(itinerary, title, creator, kind, travel_note, version=version, near_me=near_me)
     last: Optional[Exception] = None
     for attempt in range(attempts):
         try:

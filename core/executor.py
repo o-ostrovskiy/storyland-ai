@@ -65,6 +65,7 @@ from agents.orchestrator import (
 )
 from google.adk.tools import google_search
 from common.author_key import author_key
+from common.place_text import place_for_prompt
 from common.config import COMPOSER_MAX_OUTPUT_TOKENS
 from common.logging import get_logger
 from common.title_key import title_key
@@ -128,11 +129,13 @@ from .cache_version import (
     compute_compose_cache_version,
     compute_side_flow_cache_version,
 )
+from .guardrails.filming_places import name_filming_only_cities
 from .guardrails.region_cities import keep_discovered_cities
-from .guardrails.region_names import correct_region_names
+from .guardrails.region_names import correct_region_names, name_film_regions_after_towns
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
 from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .research_places import build_places
+from .route_backfill import with_gateway_towns
 from .regions import (
     enrich_region_analysis,
     get_valid_region_ids,
@@ -703,7 +706,7 @@ class WorkflowExecutor:
         # Checked on every replay too (ai-private#47): a region saved before the
         # check existed must not stay in circulation until its entry expires.
         region_analysis = await self._guard_regions(
-            cached.get("region_analysis") or {}, cached, job_id
+            cached.get("region_analysis") or {}, cached, job_id, _work_kind(work)
         )
         # A cache HIT must never replay a region with no place_key: hits land
         # hardest on popular, repeated titles — exactly the book-club case the
@@ -765,7 +768,9 @@ class WorkflowExecutor:
             state_delta[SessionStateKeys.UNVERIFIED_DISCOVERY] = replayed_verdict
         return state_delta
 
-    async def _guard_regions(self, region_analysis: Optional[dict], bundle: dict, job_id: str) -> Optional[dict]:
+    async def _guard_regions(
+        self, region_analysis: Optional[dict], bundle: dict, job_id: str, kind: str
+    ) -> Optional[dict]:
         """The region options after their checks. ``bundle`` holds the discovery
         payloads under their session-state names (a cached bundle, or a job's
         state). Returns the same object when nothing changed. A fault in a check
@@ -778,7 +783,16 @@ class WorkflowExecutor:
         def check() -> Optional[dict]:
             checked = keep_discovered_cities(region_analysis, payloads)
             # After the cities: a name is checked against the towns that stay (ai-private#171).
-            return correct_region_names(checked, payloads) if self._config.region_name_check else checked
+            if self._config.region_name_check:
+                checked = correct_region_names(checked, payloads)
+            if kind in SCREEN_WORK_KINDS:
+                # Its own overlay says which places are filmed and which are story.
+                return name_film_regions_after_towns(checked) if self._config.region_name_check else checked
+            # ai-private#85. Without a search, "only filmed there" is model memory.
+            unverified = bundle.get(SessionStateKeys.UNVERIFIED_DISCOVERY) or ()
+            return name_filming_only_cities(
+                checked, [bundle.get(key) for key in RESEARCHER_PAYLOAD_KEYS.values() if key not in unverified]
+            )
 
         try:
             return await asyncio.to_thread(check)
@@ -1278,7 +1292,9 @@ class WorkflowExecutor:
             screen_regions, dropped_regions = keep_evidenced_screen_regions(
                 run_state.region_analysis, _work_kind(work), run_state.book_context
             )
-            checked_regions = await self._guard_regions(screen_regions, session.state, job_id)
+            checked_regions = await self._guard_regions(
+                screen_regions, session.state, job_id, _work_kind(work)
+            )
             if dropped_regions or checked_regions is not screen_regions:
                 await self._session_service.append_event(
                     session,
@@ -1547,6 +1563,11 @@ class WorkflowExecutor:
             # Graph-runtime history is scoped per invocation (ADR #24): the
             # composer sees none of the discovery conversation, so its
             # grounded inputs are passed explicitly from session state.
+            landmarks = state.landmark_discovery
+            if state.work_kind not in SCREEN_WORK_KINDS:
+                # ai-private#45: the town that a place outside any town is filed under.
+                landmarks = with_gateway_towns(landmarks, all_regions, selected_regions)
+
             def composer_prompt(title: str, author: str) -> str:
                 return build_composition_prompt(
                     title,
@@ -1554,7 +1575,7 @@ class WorkflowExecutor:
                     selected_regions,
                     book_context=state.book_context,
                     city_discovery=state.city_discovery,
-                    landmark_discovery=state.landmark_discovery,
+                    landmark_discovery=landmarks,
                     author_sites=state.author_sites,
                     preferences=state.user_preferences,
                 )
@@ -1691,7 +1712,7 @@ class WorkflowExecutor:
             )
 
     async def _clean_journey_text(
-        self, itinerary: dict, title: str, author: str, kind: object, job_id: str
+        self, itinerary: dict, title: str, author: str, kind: object, job_id: str, near_me: bool = False
     ) -> dict:
         """QA 186: a fresh journey still opened with "Follow… See…" and said
         "eerie" and "sinister". The prompt already asks for plain words; this
@@ -1715,6 +1736,7 @@ class WorkflowExecutor:
                 itinerary, title=title or "", creator=author or "",
                 kind=kind if isinstance(kind, str) else "book", generate=generate,
                 travel_note=None,  # a composition has no travel note of its own
+                near_me=near_me,
             )
         except Exception as exc:  # noqa: BLE001 - never fail a journey here
             logger.warning("compose_text_rewrite_failed", job_id=job_id[:8], error=str(exc)[:200])
@@ -2027,6 +2049,9 @@ class WorkflowExecutor:
             user_id: User identifier for session isolation.
         """
         job_id = str(uuid.uuid4())
+        # ai-private#174: the label is data in the prompts (v19), cleaned like a typed place.
+        # The API has cleaned it already; this covers callers that skip the API.
+        location_label = place_for_prompt(location_label)
 
         initial_state = {
             SessionStateKeys.BOOK_TITLE: book_title,
@@ -2091,13 +2116,16 @@ class WorkflowExecutor:
                 detail=f"within ~{radius_km} km of {location_label}",
             )
 
-            # lat and lng reach no prompt, so they are not in the key.
+            # lat and lng reach no prompt, so they are not in the key. From v19 the
+            # label is in the agents' instructions, not in the message, so it is a
+            # key input of its own (ai-private#174).
             cache_key = self._side_flow_key(
                 "local_atmosphere",
                 build_local_atmosphere_prompt(
                     title_key(book_title), author_key(author), location_label, radius_km,
                     preferences=preferences,
                 ),
+                location_label,
                 preferences_block(preferences),
             )
             langfuse_plugin = None
@@ -2157,6 +2185,18 @@ class WorkflowExecutor:
                 result = extract_itinerary_from_response(
                     capture.final_response, run_state, flow="local_atmosphere"
                 )
+                # ai-private#172: the composer's wording check. Once, on the fresh
+                # outing; what is saved is the checked text, so a repeat pays nothing.
+                envelope = run_state.composer_envelope
+                if result is not None:
+                    itinerary, chips = result
+                    checked = await self._clean_journey_text(
+                        itinerary, book_title, author, run_state.work_kind, job_id, near_me=True
+                    )
+                    if checked is not itinerary and isinstance(envelope, dict):
+                        envelope = {**envelope, "itinerary": checked}
+                        await self._write_state(job_id, user_id, {SessionStateKeys.COMPOSER_ENVELOPE: envelope})
+                    result = checked, chips
                 # Like compose: only an envelope that validates on its own, and
                 # only one that gave the reader a place to go.
                 if (
@@ -2164,7 +2204,7 @@ class WorkflowExecutor:
                     and result[0].get("cities")
                     and validate_composer_envelope(run_state.composer_envelope) is not None
                 ):
-                    answer = {SessionStateKeys.COMPOSER_ENVELOPE: run_state.composer_envelope}
+                    answer = {SessionStateKeys.COMPOSER_ENVELOPE: envelope}
                     if run_state.book_context:
                         # recommend_books() reads its themes from here.
                         answer[SessionStateKeys.BOOK_CONTEXT] = run_state.book_context
@@ -2882,7 +2922,9 @@ class WorkflowExecutor:
             SessionStateKeys.LAST_SUGGESTIONS: [chip],
         }
         if cached is not None:
-            regions = await self._guard_regions(cached.get("region_analysis") or {}, cached, job_id)
+            regions = await self._guard_regions(
+                cached.get("region_analysis") or {}, cached, job_id, _work_kind(work)
+            )
             state.update(self._replayed_discovery(cached, regions))
         if request_source is not None:
             state[SessionStateKeys.REQUEST_SOURCE] = request_source.to_state()

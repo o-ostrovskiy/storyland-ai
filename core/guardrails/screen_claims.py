@@ -350,7 +350,7 @@ def _filming_text(stop: dict) -> Optional[str]:
 
 
 def demote_set_here_described_as_filming(
-    holder: Optional[dict], work_kind: object, story_only: Iterable[dict] = ()
+    holder: Optional[dict], work_kind: object, story_only: Iterable[dict] = (), both: Iterable[dict] = ()
 ) -> Optional[dict]:
     """Downgrade a ``set_here`` stop whose own text says it was a filming location.
 
@@ -363,12 +363,14 @@ def demote_set_here_described_as_filming(
     of being dropped by ``drop_filmed_here_without_filming_scene``.
     ``story_only`` holds the stops ``clear_scenes_filmed_elsewhere`` found:
     there the filming line is false, so it is no evidence and the stop is
-    skipped. Never upgrades. No-op unless ``work_kind`` is film or series. Mutates and
+    skipped. ``both`` holds the stops that the research calls filmed and set
+    (ai-private#129): there the line is true and so is the claim, so the stop
+    keeps ``set_here``, and only a blank ``filming_scene`` is filled. Never upgrades. No-op unless ``work_kind`` is film or series. Mutates and
     returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS:
         return holder
-    false_filming = list(story_only)
+    false_filming, both = list(story_only), list(both)
     demoted = 0
     for stop in _stops(holder, "itinerary"):
         if stop.get("screen_claim") != "set_here" or any(stop is s for s in false_filming):
@@ -377,10 +379,12 @@ def demote_set_here_described_as_filming(
         if line is None:
             continue
         scene = stop.get("filming_scene")
-        _demote(stop)
+        keeps_claim = any(stop is s for s in both)
+        if not keeps_claim:
+            _demote(stop)
+            demoted += 1
         if not (isinstance(scene, str) and scene.strip()):
             stop["filming_scene"] = line.strip()
-        demoted += 1
     if demoted:
         logger.info("screen_set_here_downgraded", downgraded=demoted, reason="text_describes_filming")
     return holder

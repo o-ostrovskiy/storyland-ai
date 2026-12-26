@@ -5,7 +5,7 @@ Contains models for cities, landmarks, and author sites discovered during
 the research phase of itinerary creation.
 """
 
-from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 from typing import Any, List, Optional
 
 from common.logging import get_logger
@@ -19,6 +19,22 @@ def _is_blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+def _label_required(schema: dict) -> None:
+    """In the schema that the model is sent, a landmark's label is required and never null.
+    Validation still accepts a place without one, so an older saved answer loads."""
+    label = schema["properties"]["landmark_type"]
+    label.pop("anyOf", None)
+    label.pop("default", None)
+    label["type"] = "string"
+    schema["required"] = [*schema.get("required", []), "landmark_type"]
+
+
+def _role_required(schema: dict) -> None:
+    """The same for a city's role, which may be null: the research does not always say."""
+    schema["properties"]["city_role"].pop("default", None)
+    schema["required"] = [*schema.get("required", []), "city_role"]
+
+
 # The docstrings and field texts of the classes below are sent to the model as its
 # output schema. A comment is not, so notes for us belong in comments.
 
@@ -26,9 +42,16 @@ def _is_blank(value: Any) -> bool:
 class CityInfo(BaseModel):
     """Information about a city to visit"""
 
+    model_config = ConfigDict(json_schema_extra=_role_required)
+
     name: str = Field(description="City name")
     country: str = Field(description="Country name")
     relevance: str = Field(description="How this city relates to the book")
+    # ai-private#85. A string, not a Literal: one odd word must not fail the discovery.
+    city_role: Optional[str] = Field(
+        default=None,
+        description="'setting', 'author' or 'filmed_only' (only a film or series was shot there). Null if the research does not say.",
+    )
 
 
 class CityDiscovery(BaseModel):
@@ -39,6 +62,10 @@ class CityDiscovery(BaseModel):
 
 class LandmarkInfo(BaseModel):
     """Information about a landmark"""
+
+    # The paid evals of 2026-12-26: while the label was optional here, the formatter left it
+    # out for a sixth of the places, and nothing after it could tell a book's own place.
+    model_config = ConfigDict(json_schema_extra=_label_required)
 
     name: str = Field(description="Landmark or place name")
     city: Optional[str] = Field(
@@ -61,9 +88,17 @@ class LandmarkInfo(BaseModel):
         description=(
             "Type of stop. Prompt v8: 'in_book' (named in the book or a scene happens there), "
             "'model' (documented real model for a place in the book), 'experience', "
-            "'scenic_stop', 'route_point', 'mood_only' (mood link only; ranks last). "
+            "'scenic_stop', 'route_point', 'filmed_only' (only a screen adaptation was shot there), "
+            "'mood_only' (mood link only; ranks last). "
+            "A film or series: 'filmed', 'set', 'filmed_and_set', 'mood_only'. "
             "Before v8: 'mentioned in book', 'related to setting', 'suggested for atmosphere'."
         )
+    )
+
+    # ai-private#170: what the "author wrote it here" check compares (core/guardrails/written_here.py).
+    author_years: Optional[str] = Field(
+        default=None,
+        description="Years the author lived, stayed or worked here, as the research states them ('1864 to 1870'). Null if not stated.",
     )
 
     # ai-private#46: with neither, the place cannot be put on a map or in a day.
@@ -96,6 +131,9 @@ class LandmarkDiscovery(BaseModel):
         ]
         if len(kept) < len(value):
             logger.warning("landmarks_without_location_dropped", count=len(value) - len(kept), total=len(value))
+        bare = sum(isinstance(item, dict) and _is_blank(item.get("landmark_type")) for item in kept)
+        if bare:
+            logger.warning("landmarks_without_label", count=bare, total=len(kept))
         return kept
 
 
@@ -105,6 +143,13 @@ class AuthorSiteInfo(BaseModel):
     name: str = Field(description="Site name")
     type: str = Field(description="Type of site (museum, birthplace, etc.)")
     city: str = Field(description="City where site is located")
+    author_years: Optional[str] = Field(
+        default=None,
+        description="Years the author lived, stayed or worked here, as the research states them ('1864 to 1870'). Null if not stated.",
+    )
+    written_here: Optional[str] = Field(
+        default=None, description="What the author wrote at this site, one sentence with titles. Null if the research does not say."
+    )
 
 
 class AuthorSites(BaseModel):
@@ -113,6 +158,15 @@ class AuthorSites(BaseModel):
     author_sites: List[AuthorSiteInfo] = Field(
         description="List of author-related sites"
     )
+    book_published: Optional[str] = Field(
+        default=None, description="Year the book first came out, as the research states it. Null if not stated, or for a film or series."
+    )
+
+    # A model may answer 1859 as a number, and one such field must not fail the discovery.
+    @field_validator("book_published", mode="before")
+    @classmethod
+    def _year_as_text(cls, value: Any) -> Any:
+        return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
 
 
 class RegionCity(BaseModel):
