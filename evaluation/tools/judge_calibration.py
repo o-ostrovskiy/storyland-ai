@@ -319,6 +319,10 @@ _EVAL_ID_GROUP_REQUEST_FIELDS = {
 # guarantee termination against a misbehaving cursor, not to trim a real run.
 _ITEM_PAGE_BOUND = 20
 
+# The same promise for the run list (50 per page, ai-private#4). The corpus was
+# 54 runs over all datasets in August 2026.
+_RUN_PAGE_BOUND = 20
+
 
 class CalibrationDataError(LookupError):
     """A data-contract violation in the experiments leg: the wrong dataset, or
@@ -471,6 +475,39 @@ def _experiment_items(langfuse: Any, experiment: Any) -> List[Any]:
     return items
 
 
+def _experiment_runs(langfuse: Any, dataset_name: str) -> List[Any]:
+    """Every experiment run of one dataset, paged to exhaustion.
+
+    The rule `_experiment_items` states for items: a list cut at the bound must
+    not present itself as complete, because a short calibration pack has no
+    error anywhere (ai-private#4). `run_prefix` is applied by the caller, over
+    all pages: `experiments.list` documents no prefix filter.
+    """
+    dataset_id = resolve_dataset_id(langfuse, dataset_name)
+    runs: List[Any] = []
+    cursor = None
+    for _ in range(_RUN_PAGE_BOUND):
+        page = langfuse.api.experiments.list(
+            from_start_time=_EXPERIMENTS_FLOOR,
+            dataset_id=dataset_id,
+            limit=50,
+            cursor=cursor,
+        )
+        data = getattr(page, "data", None)
+        if data is None:
+            raise CalibrationDataError(
+                f"the run list of dataset {dataset_name!r} answered a page with no data"
+            )
+        runs.extend(data)
+        cursor = getattr(getattr(page, "meta", None), "cursor", None)
+        if not cursor:
+            return runs
+    raise CalibrationTruncatedError(
+        f"dataset {dataset_name!r} still had more runs after {_RUN_PAGE_BOUND} "
+        "pages of 50 -- refusing to treat a truncated run list as a complete one"
+    )
+
+
 def collect_experiment_candidates(
     langfuse: Any,
     dataset_name: str,
@@ -480,11 +517,9 @@ def collect_experiment_candidates(
     """(start_time, candidates) pairs for `dataset_name`'s experiment-written
     runs, newest first. The timestamp travels with each run so
     `collect_candidates` can order runs by actual recency."""
-    dataset_id = resolve_dataset_id(langfuse, dataset_name)
-    page = langfuse.api.experiments.list(
-        from_start_time=_EXPERIMENTS_FLOOR, dataset_id=dataset_id, limit=50
-    )
-    matching = [e for e in page.data if e.name.startswith(run_prefix)]
+    matching = [
+        e for e in _experiment_runs(langfuse, dataset_name) if e.name.startswith(run_prefix)
+    ]
     matching.sort(key=lambda e: e.start_time, reverse=True)
 
     run_lists: List[Any] = []

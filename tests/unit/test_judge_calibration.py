@@ -13,6 +13,7 @@ import pytest
 
 from langfuse.api.core import ApiError
 
+from evaluation.tools import judge_calibration
 from evaluation.tools.judge_calibration import (
     DEFAULT_RUN_PREFIX,
     _normalize_ts,
@@ -602,6 +603,90 @@ def _paging_client(experiment_id, pages, dataset_id="ds-1"):
         list_items=list_items,
     )
     return _Obj(api=api), calls
+
+
+def _run_paging_client(pages, dataset_id="ds-1"):
+    """A double whose `experiments.list` hands back `pages` in order: a list of
+    `(run names, next_cursor)` pairs. Every run has one item. Returns
+    `(client, calls)`."""
+    calls = []
+
+    def list_runs(**kw):
+        calls.append(kw)
+        names, cursor = pages[len(calls) - 1]
+        return _Obj(
+            data=[_experiment(n, f"exp-{n}") for n in names], meta=_Obj(cursor=cursor)
+        )
+
+    api = _Obj()
+    api.datasets = _Obj(get=lambda name: _Obj(id=dataset_id))
+    api.experiments = _Obj(
+        list=list_runs,
+        list_items=lambda **kw: _Obj(
+            data=[_experiment_item("case-1", f"t-{kw['experiment_id']}")]
+        ),
+    )
+    return _Obj(api=api), calls
+
+
+class TestRunListPaging:
+    """ai-private#4: the run list is paged like the item list. One page of 50
+    was read, so a dataset with more runs gave a calibration pack that looked
+    complete and was short."""
+
+    def _traces(self, client, max_runs=8):
+        leg = collect_experiment_candidates(client, "books_v1", "run-", max_runs)
+        return [c["trace_id"] for _start, candidates in leg for c in candidates]
+
+    def test_matching_runs_on_the_third_page_are_found(self):
+        client, calls = _run_paging_client([
+            ([f"probe-{i}" for i in range(50)], "c1"),
+            ([f"other-{i}" for i in range(50)], "c2"),
+            (["run-late"], None),
+        ])
+        assert self._traces(client) == ["t-exp-run-late"]
+        assert [c.get("cursor") for c in calls] == [None, "c1", "c2"]
+
+    def test_newest_first_and_the_cap_apply_across_pages(self):
+        client, _ = _run_paging_client([(["run-a", "run-b"], "c1"), (["run-c"], None)])
+        leg = collect_experiment_candidates(client, "books_v1", "run-", 2)
+        # `_experiment` uses the name as the start time, so run-c is the newest.
+        assert [start for start, _ in leg] == ["run-c", "run-b"]
+
+    def test_the_bound_with_a_page_outstanding_raises_and_names_the_dataset(self):
+        client, _ = _run_paging_client([(["run-a"], "more")] * judge_calibration._RUN_PAGE_BOUND)
+        with pytest.raises(CalibrationTruncatedError, match="books_v1"):
+            collect_experiment_candidates(client, "books_v1", "run-", 8)
+
+    def test_a_list_that_ends_exactly_on_the_bound_is_complete(self):
+        """The converse: or the row above is satisfied by always raising."""
+        bound = judge_calibration._RUN_PAGE_BOUND
+        pages = [([f"probe-{i}"], "more") for i in range(bound - 1)] + [(["run-a"], None)]
+        client, calls = _run_paging_client(pages)
+        assert self._traces(client) == ["t-exp-run-a"]
+        assert len(calls) == bound
+
+    def test_an_empty_list_is_an_empty_leg(self):
+        client, _ = _run_paging_client([([], None)])
+        assert collect_experiment_candidates(client, "books_v1", "run-", 8) == []
+
+    def test_a_page_with_no_data_is_a_data_error(self):
+        client, _ = _run_paging_client([([], None)])
+        client.api.experiments.list = lambda **kw: _Obj(meta=_Obj(cursor=None))
+        with pytest.raises(CalibrationDataError, match="books_v1"):
+            collect_experiment_candidates(client, "books_v1", "run-", 8)
+
+    def test_the_sdk_takes_a_cursor_and_answers_one_at_meta_cursor(self):
+        """The double above defines the shape it tests, so only the pinned SDK
+        can say the shape is right (the same row exists for `list_items`)."""
+        import inspect
+
+        from langfuse.api.experiments.client import ExperimentsClient
+
+        signature = inspect.signature(ExperimentsClient.list)
+        assert "cursor" in signature.parameters
+        meta = signature.return_annotation.model_fields["meta"].annotation
+        assert "cursor" in meta.model_fields
 
 
 class TestSymbolPresence:
