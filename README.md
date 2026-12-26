@@ -284,6 +284,7 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `DISCOVERY_RESEARCH_THINKING_LEVEL` | Thinking level for the same two researchers only: `minimal`, `low`, `medium` or `high` (any other value stops the boot; whether a model accepts a level is the API's call, e.g. `gemini-3.8-flash` rejects `minimal`) | Unset: no thinking config, the model's default |
 | `RESEARCH_STORE_ENABLED` | Save each researcher's searched answer and the places it found under `CACHE_DIR/research`, and reuse them until the research itself changes (ADR #52); they do not expire. `false` searches live every time; `CACHE_ENABLED=false` turns it off too | `true` |
 | `REGION_NAME_CHECK` | Replace a region name that puts a town in a state, or on a First Nations country, that it is not in with the names of the region's own towns (ai-private#171). `false` keeps the model's name | `true` |
+| `SOURCE_LINK_MAX_AGE_DAYS` | A stop that claims a place in the book links the web page behind it, when the search that found it is at most this many days old (ai-private#9). `0` adds no links | `30` |
 | `USE_DATABASE` | Enable SQLite persistence | `false` |
 | `DATABASE_URL` | SQLite database path | `sqlite+aiosqlite:///storyland_sessions_v2.db` |
 | `SESSION_MAX_EVENTS` | Max events in session | `20` |
@@ -378,6 +379,7 @@ storyland-ai/
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
+│   ├── source_links.py # The page behind a saved place, on the stop that names it (ai-private#9)
 │   ├── research_places.py # Validated discovery output → one entity per place (ADR #52)
 │   ├── shared_runs.py   # Requests for the same book share one discovery run (ADR #53)
 │   └── session_state.py # Typed session-state accessor

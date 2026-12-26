@@ -71,7 +71,7 @@ from common.title_key import title_key
 from models.book import BookMetadata
 from models.work import DEFAULT_WORK_KIND, WorkRef
 from plugins.langfuse_plugin import LangfusePlugin
-from services.research_store import build_research_store
+from services.research_store import build_research_store, work_id
 from services.session_service import create_session_service
 
 from .book_identity import (
@@ -147,6 +147,7 @@ from .run_harness import (
 )
 from .session_state import SessionStateAccessor, SessionStateKeys
 from .shared_runs import Seat, SharedRuns
+from .source_links import attach_source_links
 from .types import ExecutorConfig
 
 logger = get_logger("storyland.core.executor")
@@ -1610,6 +1611,9 @@ class WorkflowExecutor:
                 ):
                     yield ev
                 return
+            # After the guards, which read a source line as evidence, and before
+            # the text check, which lets a linked stop say "documented".
+            await self._attach_source_links(itinerary_data, state, job_id)
             itinerary_data = await self._clean_journey_text(
                 itinerary_data, exact_title, exact_author, state.work_kind, job_id
             )
@@ -1653,6 +1657,26 @@ class WorkflowExecutor:
         )
         async for ev in run_guarded(body(), spec):
             yield ev
+
+    async def _attach_source_links(
+        self, itinerary: dict, state: SessionStateAccessor, job_id: str
+    ) -> None:
+        """Link each claimed stop to the page behind its saved place
+        (ai-private#9, core/source_links.py). A fault costs the links, never the
+        journey."""
+        max_age = self._config.source_link_max_age_days
+        if self._research_store is None or max_age <= 0:
+            return
+        try:
+            places = await self._research_store.places(
+                work_id(state.work_kind, state.book_title, state.author)
+            )
+            if places:
+                attach_source_links(itinerary, places, max_age)
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            logger.error(
+                "source_links_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__
+            )
 
     async def _clean_journey_text(
         self, itinerary: dict, title: str, author: str, kind: object, job_id: str
