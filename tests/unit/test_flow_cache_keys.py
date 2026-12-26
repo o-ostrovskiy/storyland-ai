@@ -157,10 +157,3 @@ def test_the_wikidata_texts_move_only_the_wikidata_runs(version_file):
     for name in WIKIDATA_ONLY:
         version_file("messages", name)
         assert cache_key("Dublin") == production and cache_key("Dublin", "both") != both, name
-
-
-def test_place_answers_saved_under_the_version_number_are_still_read():
-    """The change of keys refills nothing by itself. When one of these goes red, the texts
-    of that flow changed: its saved answers must refill, and its line here can go."""
-    assert cache_key("Lisbon") == "place2book:v3:v18:lisbon"
-    assert story_cache_key("Lisbon") == "place2story:v2:v18:lisbon"

@@ -159,7 +159,7 @@ FLOW_TEXTS = {
         ),
         blocks=(
             "same_title_rule", "book_identity", "book_facts", "book_facts_vibe", "book_facts_loved",
-            "book_facts_moods", "book_context_ref", "book_context_ref_with_author", "book_context_search_hint",
+            "book_facts_moods", "book_context_ref", "book_context_ref_with_author", "book_context_search_hint", "no_tools",
         ),
     ),
     "compose": FlowTexts(
@@ -174,13 +174,13 @@ FLOW_TEXTS = {
         messages=("place_to_book", "place_to_book_no_research"),
         blocks=(
             "place_to_book_crime_history_searches", "place_to_book_nonfiction_searches",
-            "place_to_book_love_family_searches",
+            "place_to_book_love_family_searches", "no_tools",
         ),
     ),
     "place_to_story": FlowTexts(
         agents=("place_to_story_researcher", "place_to_story_formatter"),
         messages=("place_to_story", "place_to_story_again"),
-        blocks=("place_to_story_searches",),
+        blocks=("place_to_story_searches", "no_tools"),
     ),
 }
 # A Wikidata run also sends the records note; production runs without it.
@@ -188,14 +188,6 @@ FLOW_TEXTS["place_to_book_wikidata"] = replace(
     FLOW_TEXTS["place_to_book"],
     messages=(*FLOW_TEXTS["place_to_book"].messages, "wikidata_records_note", "place_to_book_no_evidence"),
 )
-
-# Place answers saved before ai-private#187 sit under the version number. While the
-# texts are the ones that number stood for, the key keeps it, so the change of keys
-# itself refills nothing. Any edit of those texts gives another digest and a new key.
-_SAVED_UNDER_VERSION = {
-    "296adc0d7e4d": "v18",  # place_to_book
-    "501624e3f50e": "v18",  # place_to_story
-}
 
 
 def _prompt_data(texts: FlowTexts, flow: str) -> str:
@@ -215,8 +207,7 @@ def _prompt_data(texts: FlowTexts, flow: str) -> str:
 
 def flow_prompt_label(flow: str) -> str:
     """The part of a place key that moves when the flow's own prompt texts change."""
-    digest = hashlib.sha1(_prompt_data(FLOW_TEXTS[flow], flow).encode("utf-8")).hexdigest()[:12]
-    return _SAVED_UNDER_VERSION.get(digest, digest)
+    return hashlib.sha1(_prompt_data(FLOW_TEXTS[flow], flow).encode("utf-8")).hexdigest()[:12]
 
 
 def compute_cache_version(
@@ -267,6 +258,7 @@ SIDE_FLOWS = {
         modules=("agents.expansion_agent", "models.itinerary"),
         agents=("expansion_researcher", "expansion_formatter"),
         messages=("expansion", "expansion_no_existing_places"),
+        blocks=("no_tools",),
     ),
     "local_atmosphere": _SideFlow(
         modules=(
@@ -288,12 +280,14 @@ SIDE_FLOWS = {
             "book_context_search_hint",
             "book_identity",
             "same_title_rule",
+            "no_tools",
         ),
     ),
     "recommend_books": _SideFlow(
         modules=("agents.book_recommendation_agent", "models.book"),
         agents=("book_recommendation_researcher", "book_recommendation_formatter"),
         messages=("book_recommendation",),
+        blocks=("no_tools",),
     ),
 }
 

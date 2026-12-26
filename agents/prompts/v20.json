@@ -45,7 +45,8 @@
     "place_to_book_crime_history_searches": "- \"crime novels set in DESTINATION\"\n- \"spy thriller set in DESTINATION\"\n- \"historical novels set in DESTINATION\"",
     "place_to_book_nonfiction_searches": "- \"nonfiction books about DESTINATION history\"\n- \"memoir DESTINATION book\"\n- \"travel writing DESTINATION book\"",
     "place_to_book_love_family_searches": "- \"love story novel set in DESTINATION\"\n- \"family saga set in DESTINATION\"\n- \"contemporary novels by writers from DESTINATION\"",
-    "place_to_story_searches": "- \"films set in DESTINATION\"\n- \"TV series set in DESTINATION\"\n- \"movies and series filmed in DESTINATION\"\n- \"DESTINATION filming locations\""
+    "place_to_story_searches": "- \"films set in DESTINATION\"\n- \"TV series set in DESTINATION\"\n- \"movies and series filmed in DESTINATION\"\n- \"DESTINATION filming locations\"",
+    "no_tools": "\n\nYou have no tools in this step. Do not call google_search or any other function: everything you need is already in the conversation. Answer with the requested JSON object only."
   },
   "messages": {
     "discovery": "Discover travel locations for \"{book_title}\" by {author}.\n\nFind cities, landmarks, and author-related sites, then group them into practical travel regions.",

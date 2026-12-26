@@ -6,6 +6,7 @@ Three researcher/formatter agent pairs (run as parallel graph branches) that dis
 
 from google.adk.agents import LlmAgent
 from models.discovery import CityDiscovery, LandmarkDiscovery, AuthorSites
+from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, book_facts_block, book_identity_block, load_prompts
 
 
@@ -52,7 +53,7 @@ def create_city_agents(
         instruction=book_identity_block(book_title, author, version=prompts.version) + prompts.city_formatter,
     )
 
-    return city_researcher, city_formatter
+    return city_researcher, without_tools(city_formatter, prompts.version)
 
 
 def create_landmark_agents(
@@ -98,7 +99,7 @@ def create_landmark_agents(
         instruction=book_identity_block(book_title, author, version=prompts.version) + prompts.landmark_formatter,
     )
 
-    return landmark_researcher, landmark_formatter
+    return landmark_researcher, without_tools(landmark_formatter, prompts.version)
 
 
 def create_author_agents(
@@ -144,4 +145,4 @@ def create_author_agents(
         instruction=book_identity_block(book_title, author, version=prompts.version) + prompts.author_formatter,
     )
 
-    return author_researcher, author_formatter
+    return author_researcher, without_tools(author_formatter, prompts.version)

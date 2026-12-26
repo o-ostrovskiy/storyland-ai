@@ -17,7 +17,7 @@ from agents.orchestrator import (
     create_book_to_place_composition_workflow,
     create_book_to_place_discovery_workflow,
 )
-from agents.prompts import AgentPrompts, _inject_clarity_rules, _inject_tone_guardrail, load_prompts
+from agents.prompts import AgentPrompts, _inject_clarity_rules, _inject_tone_guardrail, load_prompts, prompt_block
 from agents.work_prompts import _SCREEN_OVERLAY, for_kind, is_screen_kind, screen_prompt_hash
 from models.book import BookContext
 from models.screen import ScreenContext, ScreenResearch
@@ -198,8 +198,10 @@ class TestWorkflows:
             assert screen[name].instruction != book[name].instruction
         # ai-private#106: the region analyzer keeps the book text and adds the
         # rule that a creator's biography city is no region of the work
+        # (ai-private#15: the line about tools is the last one of both).
+        no_tools = prompt_block("no_tools")
         assert screen["region_analyzer"].instruction == (
-            book["region_analyzer"].instruction + OVERLAY["append"]["region_analyzer"]
+            book["region_analyzer"].instruction.removesuffix(no_tools) + OVERLAY["append"]["region_analyzer"] + no_tools
         )
         assert screen["book_context_formatter"].output_schema is ScreenResearch
 

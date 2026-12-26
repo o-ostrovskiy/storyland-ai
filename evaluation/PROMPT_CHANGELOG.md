@@ -21,6 +21,7 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 | `trip_composer` | ai-private#45 | A landmark outside any town arrives with a `gateway_town` that code chose, and its stop goes under that town. The text never says that the place is in the town. |
 | `trip_composer`, `region_analyzer` | ai-private#183 | No text says that a story is "set in" a place. The text check refuses it in every field, so such a journey gets one text-only rewrite. |
 | `trip_composer` | ai-private#186 | Never "trip" or "trips"; the prompt's own "trip" is now "journey". `summary_text` is statements about the story, with no command to the reader and none of the frame words that the text check refuses. The check also refuses an opening with "Start…" or "Begin…". |
+| New block `no_tools`, added to the nine formatters and `region_analyzer` | ai-private#15 | "You have no tools in this step…". Their requests also forbid function calls. |
 
 ---
 

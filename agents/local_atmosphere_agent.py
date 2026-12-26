@@ -9,6 +9,7 @@ cannot travel to the book's actual setting.
 from google.adk.agents import LlmAgent
 
 from models.itinerary import ComposerEnvelope
+from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, load_prompts, preferences_block
 from common.place_text import place_for_prompt
 
@@ -68,4 +69,4 @@ def create_local_atmosphere_agents(
         instruction=formatter_instruction,
     )
 
-    return researcher, formatter
+    return researcher, without_tools(formatter, prompts.version)
