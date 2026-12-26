@@ -362,7 +362,8 @@ storyland-ai/
 │       ├── v17.json              # v16 + the typed place is quoted as data (place→book)
 │       ├── v16.json              # v15 + landmark_researcher writes one line per place (faster discovery)
 │       ├── legacy_shared.json    # Blocks and messages for v2-v14, frozen as the code held them (never edited)
-│       ├── journey_rewrite_v2.json  # The journey text rewrite prompt (JOURNEY_REWRITE_PROMPT_VERSION): v1 + the travel note rule
+│       ├── journey_rewrite_v3.json  # The journey text rewrite prompt (JOURNEY_REWRITE_PROMPT_VERSION): v2 + a rule for near-me outings
+│       ├── journey_rewrite_v2.json  # v1 + the travel note rule
 │       ├── journey_rewrite_v1.json  # The first journey text rewrite prompt (history, never edited)
 │       ├── screen_v1.json        # Film and series overlay, kept for history
 │       ├── screen_v2.json        # Film and series overlay (history)

@@ -36,7 +36,7 @@ logger = get_logger("storyland.core.journey_rewrite")
 #: word of it (2026-12-13, "every prompt we use must be versioned"). A wording
 #: change is a new file and a bump here, with an entry in
 #: evaluation/PROMPT_CHANGELOG.md and a run of ``make eval-journey-rewrite``.
-JOURNEY_REWRITE_PROMPT_VERSION = "journey_rewrite_v2"
+JOURNEY_REWRITE_PROMPT_VERSION = "journey_rewrite_v3"
 _PROMPTS_DIR = Path(__file__).resolve().parents[1] / "agents" / "prompts"
 
 
@@ -223,10 +223,15 @@ def build_prompt(
     kind: str,
     travel_note: Optional[str] = "",
     version: str = JOURNEY_REWRITE_PROMPT_VERSION,
+    near_me: bool = False,
 ) -> str:
     """``travel_note=None``: the journey has no travel note of its own (a fresh
     composition), so the prompt neither shows nor asks for one. The words come
-    from the ``version`` file; this function only assembles them."""
+    from the ``version`` file; this function only assembles them.
+
+    ``near_me``: the stops are places near the reader that only resemble the work
+    (ai-private#172). The other rules ask which scene belongs to a place, and an
+    answer to that would be made up here."""
     text = rewrite_prompt_text(version)
     work = "film" if kind == "film" else "series" if kind == "series" else "book"
     by = text["creator_word"][work]
@@ -264,6 +269,7 @@ def build_prompt(
         + ("" if travel_note is None else text["travel_note_field"])
         + text["keep_after_fields"]
         + text["rules"].format(work=work)
+        + (text["near_me"].format(work=work) if near_me else "")
         + (text["avoid"].format(phrases=", ".join(repr(p) for p in avoid)) if avoid else "")
         + text["clarity_block"]
         + text["return_shape"]
@@ -465,6 +471,7 @@ async def rewrite_journey_text(
     travel_note: Optional[str] = "",
     attempts: int = 3,
     version: str = JOURNEY_REWRITE_PROMPT_VERSION,
+    near_me: bool = False,
 ) -> dict:
     """``{"itinerary", "travel_note"}`` with new text and the same stops.
 
@@ -481,7 +488,7 @@ async def rewrite_journey_text(
     """
     if not isinstance(itinerary, dict) or not itinerary.get("cities"):
         raise RewriteError("no journey to rewrite")
-    prompt = build_prompt(itinerary, title, creator, kind, travel_note, version=version)
+    prompt = build_prompt(itinerary, title, creator, kind, travel_note, version=version, near_me=near_me)
     last: Optional[Exception] = None
     for attempt in range(attempts):
         try:

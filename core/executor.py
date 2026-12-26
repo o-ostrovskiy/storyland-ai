@@ -1711,7 +1711,7 @@ class WorkflowExecutor:
             )
 
     async def _clean_journey_text(
-        self, itinerary: dict, title: str, author: str, kind: object, job_id: str
+        self, itinerary: dict, title: str, author: str, kind: object, job_id: str, near_me: bool = False
     ) -> dict:
         """QA 186: a fresh journey still opened with "Follow… See…" and said
         "eerie" and "sinister". The prompt already asks for plain words; this
@@ -1735,6 +1735,7 @@ class WorkflowExecutor:
                 itinerary, title=title or "", creator=author or "",
                 kind=kind if isinstance(kind, str) else "book", generate=generate,
                 travel_note=None,  # a composition has no travel note of its own
+                near_me=near_me,
             )
         except Exception as exc:  # noqa: BLE001 - never fail a journey here
             logger.warning("compose_text_rewrite_failed", job_id=job_id[:8], error=str(exc)[:200])
@@ -2183,6 +2184,18 @@ class WorkflowExecutor:
                 result = extract_itinerary_from_response(
                     capture.final_response, run_state, flow="local_atmosphere"
                 )
+                # ai-private#172: the composer's wording check. Once, on the fresh
+                # outing; what is saved is the checked text, so a repeat pays nothing.
+                envelope = run_state.composer_envelope
+                if result is not None:
+                    itinerary, chips = result
+                    checked = await self._clean_journey_text(
+                        itinerary, book_title, author, run_state.work_kind, job_id, near_me=True
+                    )
+                    if checked is not itinerary and isinstance(envelope, dict):
+                        envelope = {**envelope, "itinerary": checked}
+                        await self._write_state(job_id, user_id, {SessionStateKeys.COMPOSER_ENVELOPE: envelope})
+                    result = checked, chips
                 # Like compose: only an envelope that validates on its own, and
                 # only one that gave the reader a place to go.
                 if (
@@ -2190,7 +2203,7 @@ class WorkflowExecutor:
                     and result[0].get("cities")
                     and validate_composer_envelope(run_state.composer_envelope) is not None
                 ):
-                    answer = {SessionStateKeys.COMPOSER_ENVELOPE: run_state.composer_envelope}
+                    answer = {SessionStateKeys.COMPOSER_ENVELOPE: envelope}
                     if run_state.book_context:
                         # recommend_books() reads its themes from here.
                         answer[SessionStateKeys.BOOK_CONTEXT] = run_state.book_context
