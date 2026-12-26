@@ -90,6 +90,33 @@ def test_one_stop_counts_for_one_gold_place():
 # --- normalization and deterministic matching --------------------------------
 
 def test_normalize_strips_accents_and_punctuation():
+@pytest.mark.parametrize("gold_order", [("Red Square", "Kremlin"), ("Kremlin", "Red Square")])
+@pytest.mark.parametrize("stop_order", [(0, 1), (1, 0)])
+def test_a_match_on_the_name_beats_an_equal_match_on_the_address(gold_order, stop_order):
+    """ai-private#162: "The Moscow Kremlin" has Red Square in its address, so it
+    tied with the real Red Square stop, and the list order gave it away."""
+    places = {
+        "Red Square": _gold("Red Square", city="Moscow"),
+        "Kremlin": _gold("Kremlin", aliases=["Moscow Kremlin"], city="Moscow"),
+    }
+    both = [
+        {"name": "The Moscow Kremlin", "city": "Moscow", "address": "Red Square, Moscow, Russia"},
+        {"name": "Red Square", "city": "Moscow", "address": "Red Square, Moscow, Russia"},
+    ]
+    stops = [both[i] for i in stop_order]
+    matches = match_places([places[n] for n in gold_order], stops)
+    assert {name: stops[i]["name"] for name, i in matches.items() if i is not None} == {
+        "Red Square": "Red Square", "Kremlin": "The Moscow Kremlin",
+    }
+
+
+def test_the_more_specific_gold_place_still_wins_through_the_address():
+    """The name rule only breaks a tie: a longer match keeps its stop."""
+    gold = [_gold("Tibidabo"), _gold("Aldaya mansion", aliases=["Avinguda del Tibidabo 32"])]
+    stops = [{"name": "Tibidabo house", "city": "Barcelona", "address": "Avinguda del Tibidabo 32"}]
+    assert match_places(gold, stops) == {"Tibidabo": None, "Aldaya mansion": 0}
+
+
     assert normalize("Plaça de Sant Felip Neri") == "placa de sant felip neri"
     assert normalize("Sweny’s Pharmacy!") == "sweny s pharmacy"
 
