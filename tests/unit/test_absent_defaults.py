@@ -113,9 +113,10 @@ def test_an_unreadable_module_changes_the_cache_version(monkeypatch):
 def test_an_unreadable_prompt_hash_is_logged(monkeypatch):
     import agents.prompts as prompts
 
-    monkeypatch.setattr(prompts, "prompt_content_hash", lambda: (_ for _ in ()).throw(FileNotFoundError("v9.json")))
+    monkeypatch.setattr(prompts, "load_prompts", lambda: (_ for _ in ()).throw(FileNotFoundError("v9.json")))
     with structlog.testing.capture_logs() as logs:
-        assert cache_version._prompt_data_hash() == cache_version._UNREADABLE
+        texts = cache_version.FLOW_TEXTS["discovery"]
+        assert cache_version._prompt_data(texts, "discovery") == cache_version._UNREADABLE
     assert _warnings(logs, "cache_version_prompt_unreadable")
 
 

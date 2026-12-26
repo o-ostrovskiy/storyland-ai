@@ -10,9 +10,11 @@ To make that impossible, every cache key is namespaced by a **version hash**
 derived from the inputs that determine the recommendation output:
 
 * the active model name,
-* the source text of the prompt modules that build the discovery request and
-  the agent instructions, and
-* the content of the active agent-prompt JSON (``agents/prompts/vN.json``).
+* the source text of the code that builds the flow's requests and instructions, and
+* the prompt texts that THIS flow sends (its agents, blocks and messages in
+  ``agents/prompts/vN.json``), not the version number and not the other flows' texts
+  (ai-private#187): a prompt version that leaves a flow's texts alone leaves its
+  saved answers alone.
 
 Any change to the model or those prompts changes the hash, so all prior entries
 simply stop matching (they are ignored and eventually TTL-evicted) and fresh
@@ -32,7 +34,7 @@ import hashlib
 import importlib
 import inspect
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from common.logging import get_logger
 
@@ -54,11 +56,12 @@ _UNREADABLE = f"<unreadable:{uuid.uuid4().hex}>"
 # identity — and a persistent, cross-user cache would have gone on serving those
 # keyless regions forever, hardest on the popular repeated titles the combined
 # readaway is for. Hashing the schema module makes that self-invalidating instead
-# of a thing someone has to remember. ``agents.prompts`` also carries
-# CURRENT_PROMPT_VERSION, so a prompt-version bump changes this hash too. The
-# vN.json *content* is data, not source, so inspect.getsource() can't see it —
-# compute_cache_version() hashes it separately via prompt_content_hash() (MYS-462),
-# so an in-place JSON edit flushes the cache like any other prompt change.
+# of a thing someone has to remember. The prompt *texts* are data, not source, so
+# inspect.getsource() can't see them: compute_cache_version() hashes the ones the
+# flow sends (FLOW_TEXTS), so an in-place JSON edit flushes the cache like any
+# other prompt change (MYS-462). ``module:function`` names one function: the rest of
+# ``core.prompts`` and ``agents.prompts`` serves other flows, and the second holds
+# CURRENT_PROMPT_VERSION and its long history (ai-private#187).
 #
 # ``models.place_key`` and ``core.regions`` are in this list for the same reason,
 # one seam deeper (MYS-460 review round 7). The cached payload doesn't just have
@@ -81,8 +84,9 @@ _UNREADABLE = f"<unreadable:{uuid.uuid4().hex}>"
 # stopped before the write). A stricter guard must not be bypassed by entries
 # the looser one let in, so its source is an input too.
 _PROMPT_MODULES = (
-    "core.prompts",
-    "agents.prompts",
+    "core.prompts:build_discovery_prompt",
+    "agents.prompts:book_facts_block",
+    "agents.prompts:book_identity_block",
     "models.discovery",
     "models.place_key",
     "core.regions",
@@ -101,15 +105,17 @@ _PROMPT_MODULES = (
     "agents.region_analyzer_agent",
 )
 
-# Extra inputs to a COMPOSED envelope (ADR #40), on top of _PROMPT_MODULES:
+# The inputs to a COMPOSED envelope (ADR #40): the function that builds its message,
 # the composer agent (instruction wiring, output_key, output ceiling), the
 # response schema the model is constrained to, and the truncation detector that
-# decides which outputs are complete enough to store. They are hashed only into
-# the compose namespace, so a composer-only change re-pays composes but never
-# the costlier discovers. The guards that run AFTER the model (core.extraction,
+# decides which outputs are complete enough to store. A composer-only change
+# re-pays composes but never the costlier discovers. The Discovery inputs are not
+# here (ai-private#187): the compose key holds a digest of the whole composer
+# message, so a discovery that found something else is another key anyway. The guards that run AFTER the model (core.extraction,
 # core.guardrails) are deliberately absent: a cache hit stores the raw envelope
 # and re-runs them on every replay, so a guard fix applies to hits at once.
 _COMPOSE_MODULES = (
+    "core.prompts:build_composition_prompt",
     "agents.trip_composer_agent",
     "models.itinerary",
     "agents.composer_truncation",
@@ -117,54 +123,126 @@ _COMPOSE_MODULES = (
 
 
 def _module_source(module_name: str) -> str:
-    """Return a module's source text, or ``_UNREADABLE`` (logged) if it can't be read."""
+    """The source of a module, or of one function in it (``module:function``);
+    ``_UNREADABLE`` (logged) if it can't be read."""
     try:
-        module = importlib.import_module(module_name)
-        return inspect.getsource(module)
+        name, _, function = module_name.partition(":")
+        module = importlib.import_module(name)
+        return inspect.getsource(getattr(module, function) if function else module)
     except Exception as exc:  # noqa: BLE001 - versioning must not break boot; logged below
         logger.warning("cache_version_source_unreadable", module=module_name, error_type=type(exc).__name__)
         return _UNREADABLE
 
 
-def _prompt_data_hash() -> str:
-    """Hash of the active prompt JSON's content, or ``_UNREADABLE`` (logged) if it can't be read."""
-    try:
-        from agents.prompts import prompt_content_hash
+@dataclass(frozen=True)
+class FlowTexts:
+    """The prompt texts one flow sends, by their names in the version file."""
 
-        return prompt_content_hash()
+    agents: tuple[str, ...]
+    messages: tuple[str, ...] = ()
+    blocks: tuple[str, ...] = ()
+
+
+# The two main flows and the two place flows (ai-private#187). The clarity block and
+# the tone guardrail are not listed: load_prompts() writes them into the agents that
+# get them, so they are in those agents' texts. A film's own texts are in its
+# discovery key (screen_prompt_hash). ``tests/unit/test_flow_cache_keys.py`` edits every
+# text of the version file and fails when a flow sends one that is not listed here.
+FLOW_TEXTS = {
+    "discovery": FlowTexts(
+        agents=(
+            "book_context_researcher", "book_context_formatter", "city_researcher", "city_formatter",
+            "landmark_researcher", "landmark_formatter", "author_researcher", "author_formatter", "region_analyzer",
+        ),
+        messages=(
+            "discovery", "discovery_vibe", "discovery_taste", "discovery_taste_books", "discovery_taste_moods",
+        ),
+        blocks=(
+            "same_title_rule", "book_identity", "book_facts", "book_facts_vibe", "book_facts_loved",
+            "book_facts_moods", "book_context_ref", "book_context_ref_with_author", "book_context_search_hint",
+        ),
+    ),
+    "compose": FlowTexts(
+        agents=("trip_composer",),
+        messages=(
+            "composition_header", "composition_regions", "composition_book_context", "composition_grounded",
+            "composition_footer",
+        ),
+    ),
+    "place_to_book": FlowTexts(
+        agents=("place_to_book_researcher", "place_to_book_story_researcher", "place_to_book_formatter"),
+        messages=("place_to_book", "place_to_book_no_research"),
+        blocks=(
+            "place_to_book_crime_history_searches", "place_to_book_nonfiction_searches",
+            "place_to_book_love_family_searches",
+        ),
+    ),
+    "place_to_story": FlowTexts(
+        agents=("place_to_story_researcher", "place_to_story_formatter"),
+        messages=("place_to_story", "place_to_story_again"),
+        blocks=("place_to_story_searches",),
+    ),
+}
+# A Wikidata run also sends the records note; production runs without it.
+FLOW_TEXTS["place_to_book_wikidata"] = replace(
+    FLOW_TEXTS["place_to_book"],
+    messages=(*FLOW_TEXTS["place_to_book"].messages, "wikidata_records_note", "place_to_book_no_evidence"),
+)
+
+# Place answers saved before ai-private#187 sit under the version number. While the
+# texts are the ones that number stood for, the key keeps it, so the change of keys
+# itself refills nothing. Any edit of those texts gives another digest and a new key.
+_SAVED_UNDER_VERSION = {"296adc0d7e4d": "v18"}
+
+
+def _prompt_data(texts: FlowTexts, flow: str) -> str:
+    """The prompt texts, or ``_UNREADABLE`` (logged)."""
+    try:
+        from agents.prompts import load_prompts, prompt_block, prompt_message
+
+        prompts = load_prompts()
+        found = [getattr(prompts, name) for name in texts.agents]
+        found += [prompt_message(name) for name in texts.messages]
+        found += [prompt_block(name) for name in texts.blocks]
+        return "\x00".join(found)
     except Exception as exc:  # noqa: BLE001 - versioning must not break boot; logged below
-        logger.warning("cache_version_prompt_unreadable", error_type=type(exc).__name__)
+        logger.warning("cache_version_prompt_unreadable", flow=flow, error_type=type(exc).__name__)
         return _UNREADABLE
+
+
+def flow_prompt_label(flow: str) -> str:
+    """The part of a place key that moves when the flow's own prompt texts change."""
+    digest = hashlib.sha1(_prompt_data(FLOW_TEXTS[flow], flow).encode("utf-8")).hexdigest()[:12]
+    return _SAVED_UNDER_VERSION.get(digest, digest)
 
 
 def compute_cache_version(
     model_name: str, prompt_modules=_PROMPT_MODULES, prompt_data: str | None = None
 ) -> str:
-    """A short, stable hash over the model name + prompt module sources + the
-    active prompt JSON content.
+    """A short, stable hash over the model name + the code that builds the prompts +
+    the prompt texts; by default the Discovery flow's.
 
     Deterministic for a given (model, prompt-source, prompt-data) triple and 12
-    hex chars long so it stays readable in logs and keys. Changing the model
-    name, editing any prompt module, or editing the active vN.json changes the
-    result. ``prompt_data`` overrides the JSON content hash (tests).
+    hex chars long so it stays readable in logs and keys. ``prompt_data`` is
+    another flow's texts.
     """
     parts = [model_name or ""]
     parts.extend(_module_source(name) for name in prompt_modules)
-    parts.append(_prompt_data_hash() if prompt_data is None else prompt_data)
+    parts.append(_prompt_data(FLOW_TEXTS["discovery"], "discovery") if prompt_data is None else prompt_data)
     digest = hashlib.sha1("\x00".join(parts).encode("utf-8")).hexdigest()
     return digest[:12]
 
 
 def compute_compose_cache_version(model_name: str, max_output_tokens: int) -> str:
-    """The compose cache namespace: everything that flips the Discovery
-    namespace, plus the composer's own modules and its output ceiling.
+    """The compose cache namespace: the composer's own code, texts and output ceiling.
 
     ``max_output_tokens`` lives in ``common.config``; hashing that whole module
     would flush the cache on any unrelated config edit, so only the value goes in.
     """
     return compute_cache_version(
         f"{model_name or ''}|compose|max_output_tokens={max_output_tokens}",
-        prompt_modules=_PROMPT_MODULES + _COMPOSE_MODULES,
+        prompt_modules=_COMPOSE_MODULES,
+        prompt_data=_prompt_data(FLOW_TEXTS["compose"], "compose"),
     )
 
 
@@ -178,10 +256,7 @@ class _SideFlow:
     blocks: tuple[str, ...] = ()
 
 
-# The flows that start after or beside a journey (ADR #54). Unlike the two
-# namespaces above, these hash only their OWN prompt texts, not the whole
-# version file: a prompt version that does not touch a flow leaves its saved
-# answers alone. Guards that run after the model are absent for the same reason
+# The flows that start after or beside a journey (ADR #54). Guards that run after the model are absent for the same reason
 # as in _COMPOSE_MODULES: they run again on every hit. A schema module can serve
 # two flows, so an edit to ``models.itinerary`` or ``models.book`` empties both.
 SIDE_FLOWS = {
@@ -223,17 +298,7 @@ SIDE_FLOWS = {
 def _side_flow_prompt_data(flow: str) -> str:
     """The prompt texts ``flow`` sends, or ``_UNREADABLE`` (logged)."""
     spec = SIDE_FLOWS[flow]
-    try:
-        from agents.prompts import load_prompts, prompt_block, prompt_message
-
-        prompts = load_prompts()
-        texts = [getattr(prompts, name) for name in spec.agents]
-        texts += [prompt_message(name) for name in spec.messages]
-        texts += [prompt_block(name) for name in spec.blocks]
-        return "\x00".join(texts)
-    except Exception as exc:  # noqa: BLE001 - versioning must not break boot; logged below
-        logger.warning("cache_version_prompt_unreadable", flow=flow, error_type=type(exc).__name__)
-        return _UNREADABLE
+    return _prompt_data(FlowTexts(spec.agents, spec.messages, spec.blocks), flow)
 
 
 def compute_side_flow_cache_version(flow: str, model_name: str) -> str:
