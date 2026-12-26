@@ -18,9 +18,10 @@ One rule replaces both. Reading from the end of the address:
 segment one further back is offered as well, because most countries' provinces are
 not in the lists here (``Ciénaga, Magdalena, Colombia``).
 
-A two-letter ending can be read two ways: "MA" is Massachusetts and Morocco. Both
-readings are kept, and a city must fit one of them, so "Brookline, MA" fits a
-Brookline in the USA and "London, CA" still never fits a London in the UK.
+A two-letter ending can be read in several ways: "MA" is Massachusetts and Morocco,
+"SA" is South Australia, Salerno and Saudi Arabia. Every reading is kept, and a city
+must fit one of them, so "Brookline, MA" fits a Brookline in the USA and "London, CA"
+still never fits a London in the UK.
 
 Unsure means no answer. A caller may then miss a wrong city, which is the state of
 things without the guard; it must never move a stop on a guess.
@@ -54,9 +55,26 @@ CANADIAN_PROVINCES = {
     "NU": "Nunavut", "ON": "Ontario", "PE": "Prince Edward Island", "QC": "Quebec",
     "SK": "Saskatchewan", "YT": "Yukon",
 }
-_ABBREVIATIONS = {**{a: "US" for a in US_STATES}, **{a: "CA" for a in CANADIAN_PROVINCES}}
+# Regions that an address writes as two letters, and that are also some country's code:
+# "Adelaide, SA" is not Saudi Arabia, "Firenze, FI" not Finland, "Genève, GE" not Georgia.
+_REGION_CODES = {
+    "US": " ".join(US_STATES), "CA": " ".join(CANADIAN_PROVINCES),
+    "AU": "SA WA NT",
+    "IT": (
+        "AG AL AN AO AP AQ AR AT AV BA BG BI BL BN BO BR BS BT BZ CA CB CE CH CL CN CO CR CS CT CZ EN FC FE FG FI FM FR "
+        "GE GO GR IM IS KR LC LE LI LO LT LU MB MC ME MI MN MO MS MT NA NO NU OR PA PC PD PE PG PI PN PO PR PT PU PV PZ "
+        "RA RC RE RG RI RM RN RO SA SI SO SP SR SS SU SV TA TE TN TO TP TR TS TV UD VA VB VC VE VI VR VT VV"
+    ),
+    "CH": "AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH",
+    "DE": "BB BE BW BY HB HE HH MV NI NW RP SH SL SN ST TH",
+    "BR": "AC AL AM AP BA CE DF ES GO MA MG MS MT PA PB PE PI PR RJ RN RO RR RS SC SE SP TO",
+}
+_ABBREVIATIONS = {
+    code: frozenset(c for c, codes in _REGION_CODES.items() if code in codes.split())
+    for code in {code for codes in _REGION_CODES.values() for code in codes.split()}
+}
 _NAMES = {**{slug(n): "US" for n in US_STATES.values()}, **{slug(n): "CA" for n in CANADIAN_PROVINCES.values()}}
-_POSTAL_CODE = re.compile(r"\s+(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z]\s?\d[A-Z]\d)$")
+_POSTAL_CODE = re.compile(r"\s+(?:\d{4,5}(?:-\d{4})?|[A-Z]\d[A-Z]\s?\d[A-Z]\d)$")
 
 # A city that has a state's name is trusted only next to its own state. There is a
 # Washington in Virginia and in Pennsylvania, and neither is the capital.
@@ -79,14 +97,15 @@ class AddressPlace:
         return not self.countries or resolved is None or resolved in self.countries
 
 
-def _admin_area(segment: str) -> Optional[Tuple[str, str]]:
-    """``(country, slug of the state)`` when the segment is a US state or a Canadian province."""
+def _admin_area(segment: str) -> Optional[Tuple[frozenset, str]]:
+    """``(countries, slug of the region)`` when the segment is a US state, a Canadian province or
+    a region's two-letter code. "WA" is a region of two countries, and both are given."""
     text = _POSTAL_CODE.sub("", segment)
     code = re.sub(r"[.\s]", "", text)
     if code in _ABBREVIATIONS:  # as typed in capitals: "in" and "me" are words
         return _ABBREVIATIONS[code], code.lower()
     name = slug(text)
-    return (_NAMES[name], name) if name in _NAMES else None
+    return (frozenset({_NAMES[name]}), name) if name in _NAMES else None
 
 
 def _city_slugs(segment: str, admin: Optional[str], countries: frozenset) -> Tuple[str, ...]:
@@ -116,7 +135,7 @@ def read_address(address: object) -> Optional[AddressPlace]:
     country, area = resolve_country_name(last), _admin_area(last)
     if area is not None and _POSTAL_CODE.search(last):
         country = None  # "MA 02445" is not Morocco
-    countries = frozenset(c for c in (country, area[0] if area else None) if c)
+    countries = (frozenset({country}) if country else frozenset()) | (area[0] if area else frozenset())
     admin = area[1] if area else None
     if country or area:
         slots.pop()
@@ -125,9 +144,9 @@ def read_address(address: object) -> Optional[AddressPlace]:
         slots.pop()
     if slots and admin is None:
         area = _admin_area(slots[-1])
-        if area is not None and (not countries or area[0] in countries):
+        if area is not None and (not countries or area[0] & countries):
             admin = area[1]
-            countries = countries or frozenset({area[0]})
+            countries = countries or area[0]
             slots.pop()
 
     candidates = [_city_slugs(s, admin, countries) for s in reversed(slots[-1:] if admin else slots[-2:])]

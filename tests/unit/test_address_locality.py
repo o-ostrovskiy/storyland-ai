@@ -74,8 +74,10 @@ def test_an_unclear_address_moves_nothing(address, own, others):
 
 
 @pytest.mark.parametrize("address, countries", [
-    ("24 Heath St, Brookline, MA", {"US", "MA"}),
-    ("24 Heath St, Brookline, MA 02445", {"US"}),
+    ("24 Heath St, Brookline, MA", {"US", "MA", "BR"}),  # Massachusetts, Morocco, Maranhão
+    ("24 Heath St, Brookline, MA 02445", {"US", "BR"}),  # a postal code behind it: no country
+    ("North Terrace, Adelaide, SA 5000", {"AU", "IT"}),
+    ("Piazza del Duomo, Firenze, FI", {"IT", "FI"}),
     ("1 Djemaa el-Fna, Marrakesh, Morocco", {"MA"}),
     ("1 Djemaa el-Fna, Marrakesh", set()),
 ])

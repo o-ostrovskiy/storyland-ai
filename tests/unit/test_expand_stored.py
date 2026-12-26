@@ -18,8 +18,9 @@ from api.dependencies import AppState
 from api.ratelimit import InFlightLimiter, SlidingWindowRateLimiter
 from common.config import load_config
 from core.events import ExpansionReady, JobStarted, WorkflowComplete, WorkflowError
+from core.extraction import drop_places_in_other_countries
 from core.session_state import SessionStateKeys as Keys
-from core.stored_journey import MAX_STOPS, UnusableJourney, session_journey
+from core.stored_journey import MAX_CITIES, MAX_NAME, MAX_STOPS, MAX_TEXT, UnusableJourney, session_journey
 from models.work import WorkRef
 from tests.unit.test_side_flow_cache import FlowDesk, _stop, errors, ready
 
@@ -200,3 +201,43 @@ async def test_a_bad_request_is_a_422_before_anything_is_spent(monkeypatch, chan
     desk = FlowDesk(monkeypatch)
     assert (await _post(monkeypatch, desk, body={**BODY, **change})).status_code == 422
     assert desk.calls == []
+
+
+# --- region codes and sizes (review of the P2 run) ---------------------------------
+
+
+@pytest.mark.parametrize("country, city, address, kept", [
+    ("Australia", "Adelaide", "North Terrace, Adelaide, SA", True),
+    ("Australia", "Perth", "Barrack Street, Perth, WA 6000", True),
+    ("Italy", "Florence", "Piazza del Duomo, Firenze, FI", True),
+    ("Italy", "Rome", "Via Appia, 00179 Roma RM", True),
+    ("Switzerland", "Geneva", "Rue du Rhône, Genève, GE", True),
+    ("Germany", "Berlin", "Unter den Linden, Berlin, BE", True),
+    ("Brazil", "Salvador", "Pelourinho, Salvador, BA", True),
+    ("USA", "Boston", "24 Heath St, Brookline, MA", True),
+    # A real country code of another country is still evidence.
+    ("Ireland", "Dublin", "47 Chandos Place, London, GB", False),
+    ("Ireland", "Dublin", "Barrack Street, Perth, WA", False),
+    ("Australia", "Adelaide", "47 Chandos Place, London, UK", False),
+    ("Italy", "Florence", "Rue de Rivoli, Paris, France", False),
+])
+def test_a_region_code_is_not_another_country(country, city, address, kept):
+    place = {"name": "A place", "address": address}
+    out, dropped = drop_places_in_other_countries([{"name": city, "country": country}], [place])
+    assert (out, dropped) == (([place], []) if kept else ([], [place]))
+
+
+@pytest.mark.parametrize("stored, says", [
+    ({"cities": [{"name": "D" * (MAX_NAME + 1), "stops": []}]}, "name"),
+    ({"cities": [{"name": "Dublin", "stops": [{"name": "s" * (MAX_NAME + 1)}]}]}, "name"),
+    ({"cities": [{"name": f"c{i}", "stops": []} for i in range(MAX_CITIES + 1)]}, "cities"),
+])
+def test_names_and_counts_are_bounded_here_too(stored, says):
+    with pytest.raises(UnusableJourney, match=says):
+        session_journey(stored)
+
+
+def test_the_longest_allowed_name_passes_and_long_texts_are_cut():
+    stop = {"name": "s" * MAX_NAME, "reason": "r" * (MAX_TEXT + 1)}
+    (city,) = session_journey({"cities": [{"name": "Dublin", "overview": "o" * (MAX_TEXT + 1), "stops": [stop]}]})["cities"]
+    assert (len(city["stops"][0]["name"]), len(city["stops"][0]["reason"]), len(city["overview"])) == (MAX_NAME, MAX_TEXT, MAX_TEXT)

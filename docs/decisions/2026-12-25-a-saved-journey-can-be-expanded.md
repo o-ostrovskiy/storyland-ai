@@ -19,12 +19,12 @@ session, so a reader had to pay the wait, and we the price, of a full discovery 
    be paid for (two model calls and a search) and read by nobody.
 4. Added places come from the journey's own cities. The off-trip check has no city list to compare with when there is no
    discovery, so on a stored journey a place whose address ends in a country that no city of the journey is in is
-   dropped too.
+   dropped too. A two-letter region code is not a country: "Adelaide, SA" and "Firenze, FI" stay.
 5. The stored stops are not sent back. The session works on a copy that fills in fields an old journey lacks and leaves
    out the gateway's own (photos, coordinates). The caller adds the new places to its own journey.
 6. The chip's text reaches an agent, so the gateway must send the chip it stored, never what the browser sent (MYS-167).
-   A journey with no named city, more than 30 cities or more than 300 stops is refused with 422 before anything is
-   spent.
+   A journey with no named city, more than 30 cities, more than 150 stops or a name over 200 characters is refused
+   with 422 before anything is spent.
 
 ## Consequences
 
