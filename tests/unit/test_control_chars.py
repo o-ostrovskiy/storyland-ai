@@ -197,3 +197,43 @@ class TestLangfuseScore:
         plugin = _plugin(json.dumps(CLEAN, ensure_ascii=False))
         await plugin.after_run_callback(invocation_context=SimpleNamespace())
         assert plugin.client.scores == []
+
+
+# --- ai-private#184: a name reaches the model with its own letters -------------------------------
+
+BJERKEBAEK = "Bjerkebæk"
+
+
+async def test_no_agent_is_sent_an_escaped_letter(monkeypatch):
+    """Kristin Lavransdatter, 2026-12-24: sent "Bjerkeb\\\\u00e6k", the composer wrote "Bjerkebk"."""
+    from tests.unit.test_research_store import ScriptedLlm
+    from tests.unit.test_side_flow_cache import FlowDesk, _envelope as answer, errors, job_of
+
+    sent, real = [], ScriptedLlm.generate_content_async
+
+    async def watched(self, llm_request, stream=False):
+        sent.append("\n".join(p.text for c in llm_request.contents for p in c.parts or [] if p.text))
+        async for response in real(self, llm_request, stream):
+            yield response
+
+    monkeypatch.setattr(ScriptedLlm, "generate_content_async", watched)
+    desk = FlowDesk(monkeypatch)
+    desk.answers["city_formatter"] = {"cities": [{"name": "Jørundgård", "country": "Norway", "relevance": "Kristin's farm."}]}
+    desk.answers["landmark_formatter"] = {"landmarks": [
+        {"name": BJERKEBAEK, "city": "Jørundgård", "connection": "Sigrid Undset wrote here."}]}
+    desk.answers["region_analyzer"]["regions"][0].update(cities=[{"name": "Jørundgård", "country": "Norway"}])
+    desk.answers["trip_composer"] = answer("Jørundgård", BJERKEBAEK)
+    events, _calls = await desk.run("discover", "Kristin Lavransdatter", "Sigrid Undset")
+    events, _calls = await desk.run("compose", job_of(events), [1])
+    assert not errors(events)
+    assert BJERKEBAEK in sent[-1] and "Jørundgård" in sent[-1], "the composer is the last one asked"
+    assert not [text for text in sent if "\\u" in text]
+
+
+def test_a_broken_half_character_cannot_stop_the_request():
+    """Escapes also hid a lone surrogate, which no request can carry as UTF-8."""
+    from core.prompts import build_composition_prompt
+
+    prompt = build_composition_prompt("t", "a", [{"region_name": "Sel \ud83d Øst"}], book_context={"a": "\udc00"})
+    prompt.encode("utf-8")
+    assert "Øst" in prompt

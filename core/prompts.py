@@ -66,6 +66,16 @@ def build_discovery_prompt(
     return prompt
 
 
+def _as_json(value: object) -> str:
+    """JSON with every letter as it is written (ai-private#184).
+
+    With the default escapes the model read "Bjerkeb\\u00e6k", copied the escape
+    wrongly, and the journey said "Bjerkebk". A lone surrogate, which UTF-8 cannot
+    carry, becomes "?" here so that it cannot stop the request.
+    """
+    return json.dumps(value, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8")
+
+
 def build_composition_prompt(
     book_title: str,
     author: str,
@@ -94,11 +104,11 @@ def build_composition_prompt(
     """
     sections = [
         _message("composition_header", version).format(book_title=book_title, author=author),
-        _message("composition_regions", version).format(regions_json=json.dumps(selected_regions)),
+        _message("composition_regions", version).format(regions_json=_as_json(selected_regions)),
     ]
     if book_context:
         sections.append(
-            _message("composition_book_context", version).format(book_context_json=json.dumps(book_context))
+            _message("composition_book_context", version).format(book_context_json=_as_json(book_context))
         )
     grounded = {
         "cities": city_discovery,
@@ -112,7 +122,7 @@ def build_composition_prompt(
     # not let readers set it. Bring it back here when that changes.
     del preferences
     if grounded:
-        sections.append(_message("composition_grounded", version).format(grounded_json=json.dumps(grounded)))
+        sections.append(_message("composition_grounded", version).format(grounded_json=_as_json(grounded)))
     sections.append(_message("composition_footer", version))
     return "\n".join(sections)
 
