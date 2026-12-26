@@ -18,6 +18,7 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 | `author_researcher`, `author_formatter` | ai-private#170 | The years the author had each place (`author_years`), what was written there by title (`written_here`), and the year the book came out (`book_published`). |
 | `landmark_researcher`, `landmark_formatter` | ai-private#170 | `author_years` for a landmark where the author lived or worked. |
 | `trip_composer` | ai-private#170 | "Wrote this book here" only when the research says so and the years fit. |
+| `trip_composer` | ai-private#45 | A landmark outside any town arrives with a `gateway_town` that code chose, and its stop goes under that town. The text never says that the place is in the town. |
 
 ---
 

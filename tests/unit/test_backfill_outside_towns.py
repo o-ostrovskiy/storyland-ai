@@ -8,7 +8,7 @@ import copy
 import pytest
 
 from core.events import ItineraryReady
-from core.route_backfill import backfill_book_places
+from core.route_backfill import backfill_book_places, with_gateway_towns
 from tests.unit.test_side_flow_cache import FlowDesk, _envelope, errors, job_of, ready
 
 MEADOWS = {"name": "Kennedy Meadows", "region": "Sierra Nevada, California", "landmark_type": "in_book",
@@ -91,3 +91,62 @@ async def test_a_composed_trail_journey_keeps_the_place_fresh_and_saved(monkeypa
         assert not errors(events)
         (town,) = ready(events, ItineraryReady).itinerary["cities"]
         assert [s["name"] for s in town["stops"]] == ["Sierra Diner", "Kennedy Meadows"]
+
+
+# --- what the composer is sent (prompt v20) ----------------------------------------------------
+
+
+def test_the_composer_gets_the_same_town_as_the_backfill():
+    diner = {"name": "Whitney Portal", "city": "Lone Pine", "landmark_type": "in_book", "connection": "She looks up."}
+    elsewhere = {**MEADOWS, "name": "Crater Lake", "region": "Southern Oregon"}
+    found = {"landmarks": [MEADOWS, diner, elsewhere]}
+    before = copy.deepcopy(found)
+    for _ in range(3):
+        out = with_gateway_towns(found, [SIERRA, OREGON], [SIERRA])
+        # A place in a town, and one of a region that was not chosen, are sent as they are.
+        assert out["landmarks"] == [{**MEADOWS, "gateway_town": "Lone Pine"}, diner, elsewhere]
+    assert found == before
+    assert _filled(_route("Tehachapi", "Lone Pine"), MEADOWS)["Lone Pine"] == ["Kennedy Meadows"]
+
+
+@pytest.mark.parametrize("found", [
+    {"landmarks": [{"name": "Whitney Portal", "city": "Lone Pine"}]}, {"landmarks": []}, {}, None, "text",
+    {"landmarks": [{**MEADOWS, "region": "Mojave Desert"}, "not a landmark"]},
+])
+def test_with_nothing_to_place_the_same_payload_is_sent(found):
+    assert with_gateway_towns(found, [SIERRA, OREGON], [SIERRA]) is found
+
+
+@pytest.mark.parametrize("kind", ["book", "film"])
+async def test_the_composers_message_names_the_town_for_a_book(monkeypatch, kind):
+    import core.executor as ex
+    from models.work import WorkRef
+
+    sent = []
+    real = ex.build_composition_prompt
+    monkeypatch.setattr(ex, "build_composition_prompt", lambda *a, **k: sent.append(real(*a, **k)) or sent[-1])
+    desk = FlowDesk(monkeypatch)
+    desk.answers["landmark_formatter"] = {"landmarks": [MEADOWS]}
+    desk.answers["city_formatter"] = {"cities": [{"name": "Lone Pine", "country": "USA", "relevance": "Near the trail."}]}
+    desk.answers["region_analyzer"] = {"analysis_note": "", "regions": [{
+        **SIERRA, "cities": [{"name": "Lone Pine", "country": "USA"}], "country_code": "US", "estimated_days": 1,
+        "travel_note": "By car.", "highlights": "The trail."}]}
+    desk.answers["trip_composer"] = _envelope("Lone Pine", "Sierra Diner")
+    extra = {}
+    if kind == "film":
+        desk.answers["book_context_formatter"] = {
+            "story_locations": ["Lone Pine, California, USA"], "filming_locations": ["Lone Pine, California, USA"],
+            "is_fictional_world": False, "time_period": None}
+        extra = {"work": WorkRef(kind="film", title="Wild", creator="Jean-Marc Vallée", year=2014)}
+    events, _calls = await desk.run("discover", "Wild", "Cheryl Strayed", **extra)
+    await desk.run("compose", job_of(events), [1])
+    assert sent and all(('"gateway_town": "Lone Pine"' in text) is (kind == "book") for text in sent)
+
+
+def test_the_composer_is_told_what_a_gateway_town_is():
+    from agents.prompts import load_prompts
+
+    text = load_prompts("v20").trip_composer
+    assert "put its stop under the CityPlan of that town and under no other" in text
+    assert "its text never says that the place is in that town" in text
+    assert "gateway_town" not in load_prompts("v19").trip_composer

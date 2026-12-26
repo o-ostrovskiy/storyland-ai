@@ -135,6 +135,7 @@ from .guardrails.region_names import correct_region_names
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
 from .guardrails.screen_regions import keep_evidenced_screen_regions
 from .research_places import build_places
+from .route_backfill import with_gateway_towns
 from .regions import (
     enrich_region_analysis,
     get_valid_region_ids,
@@ -1561,6 +1562,11 @@ class WorkflowExecutor:
             # Graph-runtime history is scoped per invocation (ADR #24): the
             # composer sees none of the discovery conversation, so its
             # grounded inputs are passed explicitly from session state.
+            landmarks = state.landmark_discovery
+            if state.work_kind not in SCREEN_WORK_KINDS:
+                # ai-private#45: the town that a place outside any town is filed under.
+                landmarks = with_gateway_towns(landmarks, all_regions, selected_regions)
+
             def composer_prompt(title: str, author: str) -> str:
                 return build_composition_prompt(
                     title,
@@ -1568,7 +1574,7 @@ class WorkflowExecutor:
                     selected_regions,
                     book_context=state.book_context,
                     city_discovery=state.city_discovery,
-                    landmark_discovery=state.landmark_discovery,
+                    landmark_discovery=landmarks,
                     author_sites=state.author_sites,
                     preferences=state.user_preferences,
                 )
