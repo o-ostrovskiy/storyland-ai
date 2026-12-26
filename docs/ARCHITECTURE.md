@@ -1562,7 +1562,10 @@ query, with `isError` false.
    answer can reach the cap. An answer of `K` rows is treated as cut: a `WikidataError`, so the lookup reads it as
    `unavailable`, never as a shorter `found` than HTTP would give. Every search hit is kept, because more same-name
    places can only make `pick_place` more careful. A search answer with text but no `QID: label` line is also a
-   `WikidataError`, never zero hits (which would read as `not_found`).
+   `WikidataError`, never zero hits (which would read as `not_found`). Since 2026-12-25 the search also fetches the
+   English aliases of every hit whose label is not the name asked for, in one fixed query with one row per item
+   (ai-private#101): the server's text has no aliases, so "NYC" used to lose "New York City", which HTTP finds. The
+   exact-name rule is unchanged, and an alias answer that misses an item is `unavailable`, never "no aliases".
 4. The tools run with `tool_context=None`. The Wikidata nodes are plain code under no agent, and with no auth, no
    confirmation and no progress callback configured, `McpTool.run_async` never reads the context (checked on
    google-adk 2.12; the replay tests run the real parsing path but a fake toolset, so a bump that starts reading it
