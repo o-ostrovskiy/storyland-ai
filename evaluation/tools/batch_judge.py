@@ -24,9 +24,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, TypeVar, Union
 
-# Batch price of the pinned judge, USD per 1M tokens (gemini-3.1-pro-preview,
-# prompts up to 200k tokens, pricing page read 2026-12-16). An estimate, never a gate.
-BATCH_PRICE_PER_M = {"input": 1.00, "output": 6.00}
+# A batch request costs half the model's standard price (pricing page read 2026-12-16).
+BATCH_PRICE_FACTOR = 0.5
 
 MAX_INLINE_BYTES = 20_000_000
 POLL_SECONDS = 30
@@ -52,6 +51,37 @@ Answer = Union[str, BatchRequestError]
 
 def prompt_key(prompt: str) -> str:
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:32]
+
+
+def judge_cost_usd(model: str, input_tokens: int, output_tokens: int, factor: float = 1.0) -> Optional[float]:
+    """What a judge's calls cost at that model's own price (ai-private#116).
+
+    The prices are the service's (``plugins/langfuse_plugin.py``). ``None`` for a
+    model with no price row: unknown, never another model's rate. An estimate,
+    printed as such, never a gate. Thinking tokens bill as output.
+    """
+    from plugins.langfuse_plugin import _calculate_cost
+
+    cost = _calculate_cost(input_tokens, output_tokens, model)
+    return None if cost is None else round(cost * factor, 4)
+
+
+def cost_text(cost: Optional[float], model: Optional[str]) -> str:
+    return f"${cost}" if cost is not None else f"unknown (no price for {model})"
+
+
+def quota_spent_message(exc: BaseException, outputs_file: str) -> Optional[str]:
+    """One line for a judge refused with 429 RESOURCE_EXHAUSTED; None for any other error.
+
+    The outputs were saved before the judge was asked anything, so nothing that
+    was paid for is lost and the scoring can run again later.
+    """
+    if getattr(exc, "code", None) != 429 or getattr(exc, "status", None) != "RESOURCE_EXHAUSTED":
+        return None
+    return (
+        f"The judge's quota is spent (429 RESOURCE_EXHAUSTED). The outputs are saved at {outputs_file}. "
+        f"Score them later with: --outputs {outputs_file} --judge-model <model>"
+    )
 
 
 class BatchJudge:
@@ -83,12 +113,8 @@ class BatchJudge:
         self.input_tokens = 0
         self.output_tokens = 0
 
-    def cost_usd(self) -> float:
-        return round(
-            self.input_tokens / 1e6 * BATCH_PRICE_PER_M["input"]
-            + self.output_tokens / 1e6 * BATCH_PRICE_PER_M["output"],
-            4,
-        )
+    def cost_usd(self) -> Optional[float]:
+        return judge_cost_usd(self.model_name, self.input_tokens, self.output_tokens, BATCH_PRICE_FACTOR)
 
     def answer(self, prompts: Sequence[str], json_mode: bool = False) -> Dict[str, Answer]:
         """``{prompt: answer text}``; a request that failed maps to its error."""

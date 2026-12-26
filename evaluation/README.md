@@ -133,6 +133,14 @@ most finish much sooner; a job still waiting after 48 hours expires with no resu
 | `run_place_recall_eval.py` | a live run or `--outputs` |
 | `run_book_recommendation_eval.py` | a live run or `--outputs` |
 
+**What a judge costs.** The place-recall and book-recommendation runners print `judge_cost_usd_estimate` from the price
+of the judge that ran (`_GEMINI_PRICING` in `plugins/langfuse_plugin.py`; a batch job at half of it). For a model
+with no price row the line says `unknown (no price for <model>)`, and the results file holds `null`.
+
+**When the judge's quota is spent** (429 `RESOURCE_EXHAUSTED`), both runners stop with one line and exit code 1. The
+line names the saved outputs file and the command that scores it later (`--outputs <file> --judge-model <model>`).
+The outputs are written before the first judge call, so nothing that was paid for is lost.
+
 The local-atmosphere runner cannot score a saved file, so it has no batch option. The screen and journey-rewrite
 runners have no judge.
 
@@ -358,7 +366,7 @@ python evaluation/tools/run_place_recall_eval.py --outputs <file> --no-judge
 
 A live run writes three files to `evaluation/results/` (gitignored): `place_recall_outputs_<stamp>.json` (the raw discovery and route output per book), `place_recall_<stamp>.json` (scores, stamped with `prompt_version`, `model_under_test`, `research_model`, `research_thinking_level`, `judge_model`, `--label` and both costs) and `place_recall_<stamp>.md` (the table).
 
-**Release gate (2026-12-10).** A book has no pass/fail, so the run ends with a `RELEASE:` line on the pooled route numbers and exits 1 when blocked: route recall of in-book places must reach `--min-route-recall` (default 0.65), and on a judged run the route filler rate must stay at or under `--max-filler-rate` (default 0.15). Every book must be scored. The defaults come from the 17-book run behind ai-private#108 (prompt v9 + route backfill, research on `gemini-3.8-flash` thinking low): 76.5% judged recall, 74.2% name-match recall, 9.7% filler. `--judge-model` swaps the judge when the pinned one's daily quota is spent (`gemini-3.1-pro` allows 250 requests a day on our tier); a different judge's filler labels are not comparable 1:1, so say which judge a number came from. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
+**Release gate (2026-12-10).** A book has no pass/fail, so the run ends with a `RELEASE:` line on the pooled route numbers and exits 1 when blocked: route recall of in-book places must reach `--min-route-recall` (default 0.65), and on a judged run the route filler rate must stay at or under `--max-filler-rate` (default 0.15). Every book must be scored. The defaults come from the 17-book run behind ai-private#108 (prompt v9 + route backfill, research on `gemini-3.8-flash` thinking low): 76.5% judged recall, 74.2% name-match recall, 9.7% filler. `--judge-model` swaps the judge when the pinned one's daily quota is spent; a different judge's filler labels are not comparable 1:1, so say which judge a number came from. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
 
 ### Book recommendation eval ("Find books like this")
 

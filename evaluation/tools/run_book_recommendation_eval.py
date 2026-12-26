@@ -48,7 +48,13 @@ from typing import Any, Callable, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from evaluation.tools.batch_judge import BatchJudge, BatchJudgeError, add_batch_args  # noqa: E402
+from evaluation.tools.batch_judge import (  # noqa: E402
+    BatchJudge,
+    BatchJudgeError,
+    add_batch_args,
+    cost_text,
+    quota_spent_message,
+)
 from evaluation.tools.eval_tracing import add_trace_args, configure_tracing  # noqa: E402
 from evaluation.tools.judge_prompts import (  # noqa: E402
     BOOK_RECOMMENDATION_JUDGE_VERSION,
@@ -825,15 +831,21 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
     )
     library = library or Catalogs(OpenLibrary(), GoogleBooks(os.getenv("GOOGLE_BOOKS_API_KEY")))
 
-    if isinstance(judge, BatchJudge):
-        try:
+    try:
+        if isinstance(judge, BatchJudge):
             results = judge.score(lambda ask: score_outputs(cases, outputs, library, judge=ask))
-        except BatchJudgeError as exc:
-            print(f"Batch judge failed: {exc}. Outputs kept at {meta['outputs_file']}")
-            return 1
-        meta["judge_batch"] = True
-    else:
-        results = score_outputs(cases, outputs, library, judge=judge)
+            meta["judge_batch"] = True
+        else:
+            results = score_outputs(cases, outputs, library, judge=judge)
+    except BatchJudgeError as exc:
+        print(f"Batch judge failed: {exc}. Outputs kept at {meta['outputs_file']}")
+        return 1
+    except Exception as exc:
+        message = quota_spent_message(exc, meta["outputs_file"])
+        if message is None:
+            raise
+        print(message)
+        return 1
     if judge is not None and hasattr(judge, "cost_usd"):  # pragma: no cover - live only
         meta["judge_calls"] = judge.calls
         meta["judge_cost_usd_estimate"] = judge.cost_usd()
@@ -853,9 +865,10 @@ def main(argv: Optional[List[str]] = None, library=None, judge: Optional[JudgeFn
 
     print(table)
     print(f"\nResult: {summary['passed']}/{summary['evaluated']} PASS | Metrics: {json.dumps(summary['metrics'])}")
-    for key in ("generation_cost_usd", "judge_cost_usd_estimate"):
-        if key in meta:
-            print(f"{key}: {meta[key]}")
+    if "generation_cost_usd" in meta:
+        print(f"generation_cost_usd: {meta['generation_cost_usd']}")
+    if "judge_cost_usd_estimate" in meta:
+        print(f"judge_cost_usd_estimate: {cost_text(meta['judge_cost_usd_estimate'], meta['judge_model'])}")
     print(f"Results: {results_path}")
     return exit_with_verdict(summary, args.min_pass_rate, HARD_METRICS, results_path=results_path)
 
