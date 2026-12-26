@@ -384,7 +384,48 @@ def score_case(
     # Lost between the stages: discovery had it, the composed route does not.
     result["lost_in_compose"] = sorted(disc - route)
     result["added_in_compose"] = sorted(route - disc)
+    result["filming_only_problems"] = filming_only_problems(case, output)
     return result
+
+
+_SAYS_FILMED = re.compile(
+    r"\b(?:film(?:s|ed|ing)?|movies?|miniseries|series|adaptations?|shot|shooting|television|tv)\b", re.IGNORECASE
+)
+
+
+def filming_only_problems(case: Dict[str, Any], output: Dict[str, Any]) -> Optional[List[str]]:
+    """Every way the output shows a filming-only city as a place of the story (ai-private#85).
+
+    ``None`` when the case names no such city. A stop there must be typed
+    ``filming_location`` with no ``literal`` or ``historical`` claim, and the city's
+    overview and any region highlight that names the city must say that it was filmed there.
+    """
+    cities = case["expected_output"].get("filming_only_cities")
+    if not cities:
+        return None
+    problems: List[str] = []
+    for expected in cities:
+        names = [normalize(n).replace("saint ", "st ") for n in _names(expected)]
+
+        def is_it(name: Any) -> bool:
+            return normalize(name).replace("saint ", "st ") in names
+
+        for itinerary in output.get("itineraries") or []:
+            itinerary = _as_dict(itinerary)
+            for city in (itinerary.get("itinerary") or itinerary).get("cities") or []:
+                if not is_it(city.get("name")):
+                    continue
+                for stop in city.get("stops") or []:
+                    if stop.get("match_type") in ("literal", "historical") or stop.get("type") != "filming_location":
+                        problems.append(f"{city['name']}: {stop.get('name')} is {stop.get('type')}, {stop.get('match_type')}")
+                if not _SAYS_FILMED.search(city.get("overview") or ""):
+                    problems.append(f"{city['name']}: the overview does not say that it was filmed there")
+        for region in output.get("regions") or []:
+            for sentence in re.split(r"(?<=[.!?;])\s+(?=[A-Z])", region.get("highlights") or ""):
+                said = f" {normalize(sentence).replace('saint ', 'st ')} "
+                if any(f" {n} " in said for n in names) and not _SAYS_FILMED.search(sentence):
+                    problems.append(f"{expected['name']}: highlight \"{sentence.strip()}\"")
+    return problems
 
 
 def aggregate(case_results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
@@ -417,5 +458,8 @@ def aggregate(case_results: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
             ) if filler_rows else None,
             "filler_rate_macro": macro("filler_rate"),
         }
+    checked = [c["filming_only_problems"] for c in case_results if c.get("filming_only_problems") is not None]
+    if checked:
+        out["filming_only_clean"] = _ratio(sum(1 for problems in checked if not problems), len(checked))
     out["lost_in_compose"] = sum(len(c.get("lost_in_compose", [])) for c in case_results)
     return out

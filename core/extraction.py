@@ -32,6 +32,7 @@ from core.guardrails import (
 )
 from core.guardrails.author_site_labels import cap_literal_on_author_sites
 from core.guardrails.city_days import fit_days_to_stops
+from core.guardrails.filming_places import label_filming_only_stops
 from core.guardrails.journey_text import (
     drop_care_facility_stops,
     drop_removed_city_mentions,
@@ -878,6 +879,31 @@ def _without_unsupported_writing_claims(itinerary_dict: Optional[dict], state_ac
         return itinerary_dict
 
 
+def _with_filming_only_stops_labeled(
+    holder: Optional[dict], state_accessor, stops_path: str = "itinerary"
+) -> Optional[dict]:
+    """``label_filming_only_stops`` on this job's research (ai-private#85). A fault in
+    the check keeps the journey as it is."""
+    if not holder or state_accessor.work_kind in _SCREEN_WORK_KINDS:
+        return holder
+    unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
+    found = {
+        key: getattr(state_accessor, key, None)
+        for key in ("book_context", "city_discovery", "landmark_discovery", "author_sites")
+    }
+    try:
+        return label_filming_only_stops(
+            holder,
+            [value for key, value in found.items() if value and key not in unverified],
+            [value for key, value in found.items() if value and key in unverified],
+            author=getattr(state_accessor, "author", "") or "",
+            stops_path=stops_path,
+        )
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.error("filming_only_check_failed", error=str(exc), error_type=type(exc).__name__)
+        return holder
+
+
 def extract_itinerary_from_response(
     final_response, state_accessor, *, flow: str = "compose"
 ) -> Optional[Tuple[dict, list]]:
@@ -939,6 +965,7 @@ def extract_itinerary_from_response(
                 getattr(state_accessor, "author_sites", None),
                 author=getattr(state_accessor, "author", "") or "",
             )
+        itinerary_dict = _with_filming_only_stops_labeled(itinerary_dict, state_accessor)
         # ai-private#67: a screen journey's "set here" must carry its evidence.
         # Source-less strong set_here stops go first; those that cite evidence the
         # book-path downgrade then rejects follow it (see core/guardrails/screen_claims.py).
@@ -1153,6 +1180,7 @@ def extract_expansion_from_state(
         state_accessor.work_kind,
         stops_path="expansion",
     )
+    expansion = _with_filming_only_stops_labeled(expansion, state_accessor, stops_path="expansion")
     expansion = _downgrade_ungrounded_expansion(
         expansion, state_accessor, researcher_text, searched
     )

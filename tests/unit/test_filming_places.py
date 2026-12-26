@@ -1,0 +1,246 @@
+"""A filming-only place is never shown as a place of the book (storyland-ai-private#85)."""
+
+import copy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from agents.prompts import load_prompts
+from core.events import ItineraryReady, RegionsReady
+from core.extraction import extract_expansion_from_state, extract_itinerary_from_response
+from core.guardrails.filming_places import label_filming_only_stops, name_filming_only_cities
+from core.research_places import build_places
+from core.session_state import SessionStateAccessor, SessionStateKeys as Keys
+from evaluation.tools.place_recall_scorers import aggregate, filming_only_problems
+from evaluation.tools.run_place_recall_eval import EVALSET_FILE, main, release_verdict
+from tests.unit.test_research_store import BOOK, _finding
+from tests.unit.test_side_flow_cache import FlowDesk, _stop, job_of, ready
+
+# The Master and Margarita as prod showed it on 2026-11-21, with the research v20 asks for.
+FILMED_LINE = "The 2005 series was filmed in St. Petersburg."
+CITIES = {"cities": [
+    {"name": "Moscow", "country": "Russia", "relevance": "The novel happens here.", "city_role": "setting"},
+    {"name": "St. Petersburg", "country": "Russia", "relevance": FILMED_LINE, "city_role": "filmed_only"},
+]}
+LANDMARKS = {"landmarks": [
+    {"name": "Patriarch's Ponds", "city": "Moscow", "connection": "Berlioz meets Woland.", "landmark_type": "in_book"},
+    {"name": "Yusupov Palace", "city": "St. Petersburg", "landmark_type": "filmed_only",
+     "connection": "The ball scene of the 2005 series was shot in its rooms."},
+]}
+CONTEXT = {"primary_locations": ["Moscow", "Jerusalem"]}
+PAYLOADS = [CONTEXT, CITIES, LANDMARKS]
+CLAIM = {"match_type": "literal", "grounding_source": "Chapter 23", "book_hook": "Where Satan's ball takes place."}
+
+
+def _labeled(stop, city="St. Petersburg", payloads=PAYLOADS, **kwargs):
+    stop = copy.deepcopy(stop)
+    label_filming_only_stops({"cities": [{"name": city, "stops": [stop]}]}, payloads, **kwargs)
+    return stop
+
+
+def _state(stops, city="St. Petersburg", **more):
+    return SessionStateAccessor({
+        Keys.CITY_DISCOVERY: CITIES, Keys.LANDMARK_DISCOVERY: LANDMARKS, Keys.BOOK_CONTEXT: CONTEXT,
+        Keys.UNVERIFIED_DISCOVERY: [], Keys.COMPOSER_ENVELOPE: {"itinerary": {
+            "cities": [{"name": city, "country": "Russia", "days_suggested": 1, "overview": "o", "stops": stops}],
+            "summary_text": "s"}, "suggestions": []}, **more})
+
+
+# --- the stops -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stop_type", ["museum", "filming_location"])
+def test_a_filming_only_stop_never_leaves_as_a_place_of_the_book(stop_type):
+    state = _state([_stop("Yusupov Palace", **{**CLAIM, "type": stop_type})])
+    (stop,) = extract_itinerary_from_response(None, state)[0]["cities"][0]["stops"]
+    assert (stop["type"], stop["match_type"]) == ("filming_location", "vibe")
+    assert stop["book_hook"] is None and stop["grounding_source"] is None
+    assert stop["filming_scene"] == "The ball scene of the 2005 series was shot in its rooms."
+
+
+def test_what_the_composer_itself_calls_a_filming_location_makes_no_claim_on_the_book():
+    """Harry Potter on prod, 2026-12-10: Alnwick Castle, a filming location and "In the book"."""
+    out = _labeled(_stop("Alnwick Castle", **{**CLAIM, "type": "Filming location"}), city="Alnwick")
+    assert (out["type"], out["match_type"], out["book_hook"]) == ("filming_location", "vibe", None)
+
+
+def test_in_a_filming_only_city_a_claim_goes_and_the_type_stays():
+    out = _labeled(_stop("Hermitage", **CLAIM))
+    assert (out["type"], out["match_type"], out["book_hook"]) == ("landmark", "vibe", None)
+    out = _labeled(_stop("Hermitage", **{**CLAIM, "reason": "The hall was used as the location for the ball."}))
+    assert out["type"] == "filming_location"
+
+
+BOOK_STOP = _stop("Patriarch's Ponds", **CLAIM)
+
+
+@pytest.mark.parametrize("stop, city, payloads, kwargs", [
+    # The book names it, also when a scene was shot there.
+    (BOOK_STOP, "Moscow", PAYLOADS, {}),
+    ({**BOOK_STOP, "type": "filming_location"}, "Moscow", PAYLOADS, {}),
+    # Tied to the author: a museum in a city where the series was shot too.
+    (_stop("Anna Akhmatova Museum", **{**CLAIM, "type": "filming_location"}), "St. Petersburg",
+     [*PAYLOADS, {"author_sites": [{"name": "Akhmatova Museum", "type": "museum", "city": "St. Petersburg"}]}], {}),
+    # The book's own locations name the city, so it is not filming-only.
+    (_stop("Hermitage", **CLAIM), "St. Petersburg",
+     [{"primary_locations": ["Saint Petersburg, Russia"]}, CITIES], {}),
+    # Another place with a word in common is not this one; "York" is not "New York".
+    (_stop("Ponte Vecchio", **CLAIM), "Florence", [{"landmarks": [
+        {"name": "Palazzo Vecchio", "city": "Florence", "landmark_type": "filmed_only", "connection": "c"},
+        {"name": "Florence Cathedral", "city": "Florence", "landmark_type": "filmed_only", "connection": "c"}]}], {}),
+    (_stop("The Shambles", **CLAIM), "York",
+     [{"cities": [{"name": "New York", "country": "USA", "relevance": "Filmed.", "city_role": "filmed_only"}]}], {}),
+    # The researcher did not search: its label is no evidence, but it still protects.
+    (_stop("Yusupov Palace", **CLAIM), "St. Petersburg", [CONTEXT], {"unverified": [CITIES, LANDMARKS]}),
+    ({**BOOK_STOP, "type": "filming_location"}, "Moscow", [CONTEXT], {"unverified": [LANDMARKS]}),
+    # A mood stop claims nothing, so it keeps its line.
+    (_stop("Neva Embankment", match_type="vibe", book_hook="A wide river like Margarita's."), "St. Petersburg", PAYLOADS, {}),
+])
+def test_when_it_is_not_sure_the_stop_stays_as_it_is(stop, city, payloads, kwargs):
+    assert _labeled(stop, city, payloads, **kwargs) == stop
+
+
+def test_a_film_journey_is_left_to_its_own_rules():
+    stop = _stop("Yusupov Palace", type="palace", match_type="literal", grounding_source="The ball",
+                 screen_claim="set_here", filming_scene="The ball")
+    (out,) = extract_itinerary_from_response(None, _state([stop], work_kind="series"))[0]["cities"][0]["stops"]
+    assert out["type"] == "palace"
+
+
+def test_an_expansion_follows_the_same_rule():
+    places = [_stop("Yusupov Palace", **CLAIM)]
+    state = SessionStateAccessor({
+        Keys.CITY_DISCOVERY: CITIES, Keys.LANDMARK_DISCOVERY: LANDMARKS, Keys.UNVERIFIED_DISCOVERY: [],
+        Keys.LAST_EXPANSION: {"parent_city": "St. Petersburg", "places": places, "suggestions": []}})
+    (place,) = extract_expansion_from_state(state)["places"]
+    assert (place["type"], place["match_type"], place["book_hook"]) == ("filming_location", "vibe", None)
+
+
+# --- the region summaries ----------------------------------------------------------------
+
+
+def _highlights(text, *towns, payloads=PAYLOADS):
+    analysis = {"regions": [{"region_name": "r", "highlights": text, "cities": [{"name": t} for t in towns]}]}
+    before = copy.deepcopy(analysis)
+    out = name_filming_only_cities(analysis, payloads)["regions"][0]["highlights"]
+    assert analysis == before
+    return out
+
+
+BOTH = ("Moscow", "St. Petersburg")
+
+
+@pytest.mark.parametrize("text, towns, expected", [
+    ("Patriarch's Ponds opens the novel. St. Petersburg is where Margarita flies.", BOTH,
+     f"Patriarch's Ponds opens the novel. {FILMED_LINE}"),
+    ("The palaces where Margarita flies in St. Petersburg.", ("St. Petersburg",), FILMED_LINE),
+    # The place is named, not its city.
+    ("Yusupov Palace, where the ball takes place.", BOTH, FILMED_LINE),
+    # One sentence about both: nothing true is lost, and the fact follows.
+    ("Patriarch's Ponds and the St. Petersburg roofs where Margarita flies.", BOTH,
+     f"Patriarch's Ponds and the St. Petersburg roofs where Margarita flies. {FILMED_LINE}"),
+])
+def test_a_highlight_says_that_the_city_was_only_filmed(text, towns, expected):
+    assert _highlights(text, *towns) == expected
+
+
+@pytest.mark.parametrize("text, towns, payloads", [
+    ("Patriarch's Ponds; St. Petersburg, where the 2005 series was shot.", BOTH, PAYLOADS),
+    ("Patriarch's Ponds.", BOTH, PAYLOADS),
+    ("St. Petersburg is where Margarita flies.", ("Moscow",), PAYLOADS),
+    # Not known to be filming-only.
+    ("St. Petersburg is where Margarita flies.", BOTH, [CONTEXT, {"cities": [{**CITIES["cities"][1], "city_role": None}]}]),
+    # The research gives no sentence to use, and nothing else is left: logged, not emptied.
+    ("St. Petersburg is where Margarita flies.", ("St. Petersburg",),
+     [CONTEXT, {"cities": [{**CITIES["cities"][1], "relevance": "A city of the novel."}]}]),
+])
+def test_a_highlight_with_nothing_to_correct_is_unchanged(text, towns, payloads):
+    assert _highlights(text, *towns, payloads=payloads) == text
+
+
+async def test_the_regions_and_the_journey_are_checked_fresh_and_saved(monkeypatch):
+    desk = FlowDesk(monkeypatch)
+    desk.answers["book_context_formatter"] = {**desk.answers["book_context_formatter"], "primary_locations": ["Dublin"]}
+    desk.answers["city_formatter"] = {"cities": [
+        {"name": "Dublin", "country": "Ireland", "relevance": "Bloom walks it.", "city_role": "setting"},
+        {"name": "Galway", "country": "Ireland", "relevance": "The 1967 film was shot in Galway.", "city_role": "filmed_only"}]}
+    (region,) = desk.answers["region_analyzer"]["regions"]
+    region["cities"] = [{"name": "Dublin", "country": "Ireland"}, {"name": "Galway", "country": "Ireland"}]
+    region["highlights"] = "Bloom's Dublin. Galway is where Molly sings."
+    cities = desk.answers["trip_composer"]["itinerary"]["cities"]
+    cities.append({**copy.deepcopy(cities[0]), "name": "Galway", "stops": [_stop("Eyre Square", **CLAIM)]})
+    for _ in ("fresh", "saved"):
+        events, _calls = await desk.run("discover", "Ulysses", "James Joyce")
+        assert ready(events, RegionsReady).regions[0]["highlights"] == "Bloom's Dublin. The 1967 film was shot in Galway."
+        events, _calls = await desk.run("compose", job_of(events), [1])
+        (stop,) = ready(events, ItineraryReady).itinerary["cities"][1]["stops"]
+        assert stop["match_type"] == "vibe" and stop["book_hook"] is None
+
+
+# --- the saved places, the prompt --------------------------------------------------------
+
+
+def test_the_saved_place_of_a_filming_only_city_is_no_setting():
+    places = build_places(BOOK, {"city_researcher": _finding("city_researcher")}, {"city_researcher": CITIES})
+    assert {p.name: p.role for p in places} == {"Moscow": "setting", "St. Petersburg": "filming_location"}
+
+
+def test_every_step_of_the_prompt_keeps_the_label():
+    prompts = load_prompts("v20")
+    assert "FILMED ONLY" in prompts.city_researcher and "FILMED_ONLY" in prompts.landmark_researcher
+    assert 'city_role: "setting", "author" or "filmed_only"' in prompts.city_formatter
+    assert '"filmed_only"' in prompts.landmark_formatter
+    assert "only a film or series was shot there" in prompts.region_analyzer
+    composer = prompts.trip_composer
+    assert '"thematic" or "vibe", never "literal" or "historical". book_hook and grounding_source: null.' in composer
+    assert 'type: "filming_location". Use this type for no other stop' in composer
+    old = load_prompts("v19")
+    assert "FILMED" not in old.landmark_researcher and "Step 2c" not in old.trip_composer
+
+
+# --- the eval cases ------------------------------------------------------------------------
+
+CASES = {c["eval_id"]: c for c in json.loads(Path(EVALSET_FILE).read_text())["eval_cases"]}
+
+
+def _output(city, highlights="", overview="", **stop):
+    itinerary = {"cities": [{"name": city, "overview": overview, "stops": [_stop("A palace", **stop)]}]}
+    return {"itineraries": [itinerary], "regions": [{"cities": [city], "highlights": highlights}]}
+
+
+FILMED = {"type": "filming_location", "match_type": "vibe"}
+
+
+@pytest.mark.parametrize("case, city", [
+    ("pr_master_and_margarita", "Saint Petersburg"), ("pr_my_brilliant_friend", "Marcianise"),
+    ("pr_my_brilliant_friend", "Firenze"),
+])
+def test_the_eval_fails_a_filming_only_city_shown_as_a_place_of_the_story(case, city):
+    def problems(**kw):
+        return filming_only_problems(CASES[case], _output(city, **kw))
+
+    assert problems(match_type="literal") and problems(match_type="historical", type="filming_location")
+    assert problems(match_type="thematic"), "no label at all"
+    assert problems(**FILMED, highlights=f"{city}, where she flies.", overview="The series was shot here.")
+    assert problems(**FILMED, overview="A city of the novel."), "the overview must say it too"
+    assert problems(**FILMED, highlights=f"{city}, where the series was filmed.", overview="The series was shot here.") == []
+    assert filming_only_problems(CASES[case], _output("Moscow", match_type="literal")) == []
+    assert filming_only_problems(CASES["pr_ulysses"], _output(city, match_type="literal")) is None
+
+
+def test_one_such_city_blocks_the_release(tmp_path, capsys):
+    good = {"status": "ok", "research": None, "landmark_discovery": None, **_output("Moscow", match_type="literal")}
+    for output, clean in ((good, 1.0), ({**good, **_output("St. Petersburg", match_type="literal")}, 0.0)):
+        path = tmp_path / "outputs.json"
+        path.write_text(json.dumps({"pr_master_and_margarita": output}))
+        main(["--outputs", str(path), "--no-judge", "--books", "pr_master_and_margarita", "--output-dir", str(tmp_path)])
+        summary = json.loads(max(tmp_path.glob("place_recall_2*.json")).read_text())
+        assert summary["metrics"]["filming_only_clean"] == clean
+        gate = {"metrics": {"route": {"recall_in_book": 1.0}, "filming_only_clean": clean}, "total": 1, "evaluated": 1,
+                "research": "live"}
+        assert release_verdict(gate) == (0 if clean else 1)
+        for file in tmp_path.glob("place_recall_2*"):
+            file.unlink()
+    assert aggregate([{"filming_only_problems": None}]).get("filming_only_clean") is None

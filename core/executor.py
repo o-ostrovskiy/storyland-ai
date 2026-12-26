@@ -129,6 +129,7 @@ from .cache_version import (
     compute_compose_cache_version,
     compute_side_flow_cache_version,
 )
+from .guardrails.filming_places import name_filming_only_cities
 from .guardrails.region_cities import keep_discovered_cities
 from .guardrails.region_names import correct_region_names
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
@@ -704,7 +705,7 @@ class WorkflowExecutor:
         # Checked on every replay too (ai-private#47): a region saved before the
         # check existed must not stay in circulation until its entry expires.
         region_analysis = await self._guard_regions(
-            cached.get("region_analysis") or {}, cached, job_id
+            cached.get("region_analysis") or {}, cached, job_id, _work_kind(work)
         )
         # A cache HIT must never replay a region with no place_key: hits land
         # hardest on popular, repeated titles — exactly the book-club case the
@@ -766,7 +767,9 @@ class WorkflowExecutor:
             state_delta[SessionStateKeys.UNVERIFIED_DISCOVERY] = replayed_verdict
         return state_delta
 
-    async def _guard_regions(self, region_analysis: Optional[dict], bundle: dict, job_id: str) -> Optional[dict]:
+    async def _guard_regions(
+        self, region_analysis: Optional[dict], bundle: dict, job_id: str, kind: str
+    ) -> Optional[dict]:
         """The region options after their checks. ``bundle`` holds the discovery
         payloads under their session-state names (a cached bundle, or a job's
         state). Returns the same object when nothing changed. A fault in a check
@@ -779,7 +782,15 @@ class WorkflowExecutor:
         def check() -> Optional[dict]:
             checked = keep_discovered_cities(region_analysis, payloads)
             # After the cities: a name is checked against the towns that stay (ai-private#171).
-            return correct_region_names(checked, payloads) if self._config.region_name_check else checked
+            if self._config.region_name_check:
+                checked = correct_region_names(checked, payloads)
+            if kind in SCREEN_WORK_KINDS:
+                return checked  # its own overlay says which places are filmed and which are story
+            # ai-private#85. Without a search, "only filmed there" is model memory.
+            unverified = bundle.get(SessionStateKeys.UNVERIFIED_DISCOVERY) or ()
+            return name_filming_only_cities(
+                checked, [bundle.get(key) for key in RESEARCHER_PAYLOAD_KEYS.values() if key not in unverified]
+            )
 
         try:
             return await asyncio.to_thread(check)
@@ -1279,7 +1290,9 @@ class WorkflowExecutor:
             screen_regions, dropped_regions = keep_evidenced_screen_regions(
                 run_state.region_analysis, _work_kind(work), run_state.book_context
             )
-            checked_regions = await self._guard_regions(screen_regions, session.state, job_id)
+            checked_regions = await self._guard_regions(
+                screen_regions, session.state, job_id, _work_kind(work)
+            )
             if dropped_regions or checked_regions is not screen_regions:
                 await self._session_service.append_event(
                     session,
@@ -2889,7 +2902,9 @@ class WorkflowExecutor:
             SessionStateKeys.LAST_SUGGESTIONS: [chip],
         }
         if cached is not None:
-            regions = await self._guard_regions(cached.get("region_analysis") or {}, cached, job_id)
+            regions = await self._guard_regions(
+                cached.get("region_analysis") or {}, cached, job_id, _work_kind(work)
+            )
             state.update(self._replayed_discovery(cached, regions))
         if request_source is not None:
             state[SessionStateKeys.REQUEST_SOURCE] = request_source.to_state()

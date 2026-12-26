@@ -1,0 +1,229 @@
+"""A place where only a screen adaptation was shot is never shown as a place of the book (storyland-ai-private#85).
+
+The journey for The Master and Margarita had St. Petersburg in it: the 2005 series was
+filmed there, and the novel never goes there. Such stops stay (Olga, 2026-11-17, the
+design of storyland-web#726: keep and label). The label that the site reads is the
+stop's ``type``, ``filming_location``.
+
+``label_filming_only_stops`` makes a stop filming-only when one of these is sure:
+
+* the landmark research labels this very place ``filmed_only``;
+* the composer itself typed it ``filming_location``, and no research ties the place to
+  the book or the author.
+
+Such a stop is never ``literal`` or ``historical`` and has no ``book_hook`` (the page
+shows that line as "In the book"). In a city that the research knows only from filming,
+any other stop also loses a ``literal`` or ``historical`` claim, but keeps its type:
+nothing says that a scene was shot at that very spot.
+
+``name_filming_only_cities`` does the same for the region options: a highlight that names
+a filming-only city must say that it was filmed there. It uses the research's own
+sentence about that city, so no new text is made up here.
+
+Books only; films and series have ``screen_claims.py``. No stop, city or region is
+removed, and no claim is ever made stronger. Research from a researcher that did not
+search is no evidence against a place, but it still protects one.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Iterable, List, Optional, Set, Tuple
+
+from common.logging import get_logger
+from core.guardrails.region_cities import _entries, as_data, holds, strings, words
+from core.guardrails.screen_claims import _FILMING_TEXT, _stops
+from core.guardrails.written_here import split_sentences
+from core.route_backfill import _GENERIC, _STOPWORDS, _city_key, _same_city, names_match
+
+logger = get_logger("storyland.guardrails.filming_places")
+
+FILMING_TYPE = "filming_location"
+FILMED_ONLY = "filmed_only"
+_STRONG = ("literal", "historical")
+_WEAKEST = "vibe"
+#: Labels that say nothing for the book's claim on a place.
+_NO_TIE = frozenset({FILMED_ONLY, "mood_only", "suggested for atmosphere", ""})
+_SAYS_FILMED = re.compile(
+    r"\b(?:film(?:s|ed|ing)?|movies?|miniseries|series|adaptations?|screen|shot|shoot(?:ing)?|cinema|television|tv)\b",
+    re.IGNORECASE,
+)
+
+
+def _label(value: object) -> str:
+    return str(value or "").strip().lower()
+
+
+def _filled(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_city(a: object, b: object) -> bool:
+    """The same city, surely: ``_same_city`` also takes York for New York."""
+    return bool(_city_key(a)) and _city_key(a) == _city_key(b)
+
+
+def _is_place(a: object, b: object, ignore: Iterable[str]) -> bool:
+    """The same place, surely. ``names_match`` ignores the kind of place, so to it Palazzo
+    Vecchio is Ponte Vecchio: right for protecting a stop, too loose for weakening one."""
+    one, other = (set(words(re.sub(r"\([^)]*\)", " ", str(x or "")))) - _STOPWORDS for x in (a, b))
+    shorter = min(one, other, key=len)
+    return (one <= other or other <= one) and bool(shorter - _GENERIC - {w for i in ignore for w in words(i)})
+
+
+def _places(payloads: Iterable[object], field: str) -> List[dict]:
+    return [e for p in payloads for e in _entries(p, field)]
+
+
+def _is_named_in(city: object, texts: Iterable[str]) -> bool:
+    name = words(city)
+    return bool(name) and any(holds(words(t), name) for t in texts)
+
+
+def filming_only_cities(payloads: Iterable[object]) -> List[dict]:
+    """The researched cities whose only link to the book is filming.
+
+    The city list says so, and nothing else in the research disagrees: no place of the
+    book or the author is there, and the book's own locations do not name it.
+    """
+    payloads = list(payloads)
+    tied = [m.get("city") for m in _places(payloads, "landmarks") if _label(m.get("landmark_type")) not in _NO_TIE]
+    tied += [s.get("city") for s in _places(payloads, "author_sites")]
+    settings: List[str] = []
+    for payload in payloads:
+        data = as_data(payload)
+        if isinstance(data, dict):
+            settings += [t for t in strings(data.get("primary_locations") or [])]
+    return [
+        city for city in _places(payloads, "cities")
+        if _label(city.get("city_role")) == FILMED_ONLY and words(city.get("name"))
+        and not any(_same_city(city["name"], other) for other in tied)
+        and not _is_named_in(city["name"], settings)
+    ]
+
+
+def label_filming_only_stops(
+    holder: Optional[dict],
+    payloads: Iterable[object],
+    unverified: Iterable[object] = (),
+    author: str = "",
+    stops_path: str = "itinerary",
+) -> Optional[dict]:
+    """Type and weaken the filming-only stops of a book journey. Mutates and returns ``holder``.
+
+    ``payloads`` is the searched research, ``unverified`` what a researcher wrote
+    without a search.
+    """
+    if not isinstance(holder, dict):
+        return holder
+    payloads, every = list(payloads), [*payloads, *unverified]
+    filmed = [m for m in _places(payloads, "landmarks") if _label(m.get("landmark_type")) == FILMED_ONLY]
+    own = [m for m in _places(every, "landmarks") if _label(m.get("landmark_type")) not in _NO_TIE]
+    own += _places(every, "author_sites")
+    cities = [c.get("name") for c in filming_only_cities(payloads)]
+    city_of = {
+        id(stop): city.get("name")
+        for city in holder.get("cities") or [] if isinstance(city, dict)
+        for stop in city.get("stops") or []
+    }
+    typed, weakened = [], []
+    for stop in _stops(holder, stops_path):
+        town = city_of.get(id(stop), holder.get("parent_city"))
+        # "Oxford" in two names is the town they share, not the place.
+        ignore = (*author.split(), *str(town or "").split())
+
+        if any(names_match(stop.get("name"), place.get("name"), ignore) for place in own):
+            continue
+        researched = next((m for m in filmed if _is_place(stop.get("name"), m.get("name"), ignore)), None)
+        is_typed = re.sub(r"[\s_-]+", "_", _label(stop.get("type"))) == FILMING_TYPE
+        in_filming_city = any(_is_city(town, name) for name in cities)
+        if researched is None and not is_typed and not in_filming_city:
+            continue
+        if researched is not None or is_typed or _FILMING_TEXT.search(str(stop.get("reason") or "")):
+            if stop.get("type") != FILMING_TYPE:
+                stop["type"] = FILMING_TYPE
+                typed.append(stop.get("name"))
+            if researched is not None and not _filled(stop.get("filming_scene")) and _filled(researched.get("connection")):
+                stop["filming_scene"] = researched["connection"].strip()
+        strong = stop.get("match_type") in _STRONG
+        if strong:
+            stop["match_type"] = _WEAKEST
+            stop["grounding_source"] = None
+            weakened.append(stop.get("name"))
+        if stop.get("book_hook") is not None and (strong or stop.get("type") == FILMING_TYPE):
+            stop["book_hook"] = None
+    if typed or weakened:
+        logger.info("filming_only_stops_labeled", typed=typed, weakened=weakened)
+    return holder
+
+
+def _starts_with(sentence: str, names: Iterable[object]) -> bool:
+    head = words(sentence)
+    return any(n and n in (head[: len(n)], head[1 : len(n) + 1]) for n in map(words, names))
+
+
+def _names_any(sentence: str, names: Iterable[object]) -> bool:
+    return any(_is_named_in(name, [sentence]) for name in names)
+
+
+def _corrected(text: str, city: dict, here: List[object], others: List[object], alone: bool) -> Tuple[str, bool]:
+    """``(highlights, was it a story claim that stays)`` for one filming-only city."""
+    truth = city.get("relevance") if _SAYS_FILMED.search(str(city.get("relevance") or "")) else None
+    sentences = split_sentences(text)
+    wrong = [s for s in sentences if _names_any(s, here) and not _SAYS_FILMED.search(s)]
+    if not wrong:
+        return text, False
+    out = []
+    for sentence in sentences:
+        # Only a sentence that is about this city alone is replaced. One that also names
+        # another place of the region stays, and the research's sentence follows it.
+        if sentence in wrong and not _names_any(sentence, others) and (alone or _starts_with(sentence, here)):
+            continue
+        out.append(sentence)
+    if truth is None and not out:
+        return text, True
+    if truth is not None:
+        out.append(truth.strip())
+    return " ".join(out), truth is None and any(s in out for s in wrong)
+
+
+def name_filming_only_cities(region_analysis: Optional[dict], payloads: Iterable[object]) -> Optional[dict]:
+    """The analysis with highlights that never call a filming-only city a place of the story.
+
+    Returns the very same object when nothing changes. Never mutates its input.
+    """
+    regions = region_analysis.get("regions") if isinstance(region_analysis, dict) else None
+    payloads = list(payloads)
+    filming = filming_only_cities(payloads)
+    if not filming or not isinstance(regions, list):
+        return region_analysis
+    landmarks = _places(payloads, "landmarks")
+    filming_names: Set[str] = {str(c["name"]) for c in filming}
+    out, changed, left = [], [], []
+    for region in regions:
+        text = region.get("highlights") if isinstance(region, dict) else None
+        towns = [c.get("name") for c in region.get("cities") or [] if isinstance(c, dict)] if isinstance(region, dict) else []
+        if not _filled(text):
+            out.append(region)
+            continue
+        new = text
+        for city in filming:
+            if not any(_is_city(town, city["name"]) for town in towns):
+                continue
+            here = [city["name"], *(m.get("name") for m in landmarks if _is_city(m.get("city"), city["name"]))]
+            others = [t for t in towns if not _is_city(t, city["name"])]
+            alone = all(any(_is_city(t, name) for name in filming_names) for t in towns)
+            others += [m.get("name") for m in landmarks if any(_same_city(m.get("city"), t) for t in others)]
+            new, stays = _corrected(new, city, here, others, alone)
+            if stays:
+                left.append(city["name"])
+        if new != text:
+            changed.append(region.get("region_name"))
+            region = {**region, "highlights": new}
+        out.append(region)
+    if left:
+        logger.warning("filming_only_city_uncorrected", count=len(left), cities=left)
+    if not changed:
+        return region_analysis
+    logger.info("filming_only_cities_named", regions=changed)
+    return {**region_analysis, "regions": out}

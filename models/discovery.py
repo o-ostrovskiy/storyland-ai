@@ -29,6 +29,11 @@ class CityInfo(BaseModel):
     name: str = Field(description="City name")
     country: str = Field(description="Country name")
     relevance: str = Field(description="How this city relates to the book")
+    # ai-private#85. A string, not a Literal: one odd word must not fail the discovery.
+    city_role: Optional[str] = Field(
+        default=None,
+        description="'setting', 'author' or 'filmed_only' (only a film or series was shot there). Null if the research does not say.",
+    )
 
 
 class CityDiscovery(BaseModel):
@@ -61,7 +66,8 @@ class LandmarkInfo(BaseModel):
         description=(
             "Type of stop. Prompt v8: 'in_book' (named in the book or a scene happens there), "
             "'model' (documented real model for a place in the book), 'experience', "
-            "'scenic_stop', 'route_point', 'mood_only' (mood link only; ranks last). "
+            "'scenic_stop', 'route_point', 'filmed_only' (only a screen adaptation was shot there), "
+            "'mood_only' (mood link only; ranks last). "
             "Before v8: 'mentioned in book', 'related to setting', 'suggested for atmosphere'."
         )
     )

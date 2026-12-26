@@ -4,6 +4,20 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## v20: nine cards in one version — 2026-12-26
+
+**Why:** the P2 run. The cards that need a new book prompt share one version, so that one set of paid evals covers them. **No paid eval has run yet**; the list is at the end of this entry.
+
+### Changes
+| Agent or message | Card | Change |
+|---|---|---|
+| `city_researcher`, `city_formatter` | ai-private#85 | Each city is a SETTING, the AUTHOR's, or FILMED ONLY (only a film or series was shot there). The formatter writes it as `city_role`. |
+| `landmark_researcher`, `landmark_formatter` | ai-private#85 | New label FILMED_ONLY (`filmed_only`), with the scene that was shot. No extra searches for filming spots. |
+| `region_analyzer` | ai-private#85 | `highlights` never describe a filming-only place as part of the story. |
+| `trip_composer` | ai-private#85 | New Step 2c: a filming-only stop is typed `filming_location`, names its filmed scene, and is never `literal` or `historical`. `filmed_only` places rank after `scenic_stop` and before `mood_only`. |
+
+---
+
 ## v19: the reader's location is data in the near-me flow — 2026-12-25
 
 **Why:** ai-private#174. The near-me flow (`POST /itinerary/local-atmosphere`) put the reader's location label into its instructions three times, uncleaned: the same weakness that v17 fixed for the typed place (ai-private#8).

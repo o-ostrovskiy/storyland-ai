@@ -125,7 +125,8 @@ def build_places(
     if finding := findings.get("city_researcher"):
         for city in _items(payloads.get("city_researcher"), "cities", CityInfo):
             countries.setdefault(city.name.strip().casefold(), set()).add(city.country.strip())
-            add(finding, city.name, "city", "setting", city=city.name, country=city.country, scene=city.relevance)
+            role = "filming_location" if (city.city_role or "").strip().lower() == "filmed_only" else "setting"
+            add(finding, city.name, "city", role, city=city.name, country=city.country, scene=city.relevance)
 
     def country_of(city: Optional[str]) -> Optional[str]:
         known = countries.get((city or "").strip().casefold(), set())
