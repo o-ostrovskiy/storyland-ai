@@ -17,8 +17,8 @@ check, or when its role is not known. When the researcher of the places did not 
 from typing import Iterable, List, Optional, Tuple
 
 from common.logging import get_logger
-from core.guardrails.filming_places import _is_city, _is_filming, _is_named_in, _label, _places
-from core.guardrails.own_places import _holds, _looked_for_places
+from core.guardrails.filming_places import _is_city, _is_filming, _label, _places
+from core.guardrails.own_places import _holds, _looked_for_places, _may_hold
 from core.guardrails.region_cities import _entries
 from core.route_backfill import names_match
 from models.place_key import resolve_country_name
@@ -52,19 +52,6 @@ def _role(city: dict, found: List[dict]) -> str:
     return role if role in _ROLES else ""
 
 
-def _in_a_city_of_its_own(places: List[dict], found: List[dict]) -> bool:
-    """Is there a place in a town that the city list does not name? It may be one of them under
-    another name (München for Munich), and then "no places there" would be false."""
-    return any(
-        place.get("city") and not any(
-            _holds({"cities": [city]}, place)
-            or _is_named_in(city.get("name"), [str(place.get(key) or "") for key in ("city", "address", "region")])
-            for city in found
-        )
-        for place in places
-    )
-
-
 def keep_regions_with_researched_places(
     region_analysis: Optional[dict], payloads: Iterable[object], unverified: Iterable[object] = ()
 ) -> Tuple[Optional[dict], int]:
@@ -86,13 +73,13 @@ def keep_regions_with_researched_places(
     def goes(region: object) -> bool:
         cities = _entries(region, "cities")
         return bool(cities) and all(_role(c, found) in _STORY_ROLES for c in cities) and not any(
-            _holds(region, place) for place in places
+            _holds(region, place) or any(_may_hold(c, place) for c in cities) for place in places
         )
 
     kept = [r for r in regions if not goes(r)]
     dropped = len(regions) - len(kept)
     homeless = any(not place.get("city") and not any(_holds(r, place) for r in regions) for place in places)
-    if not kept or not dropped or homeless or _in_a_city_of_its_own(places, found):
+    if not kept or not dropped or homeless:
         return region_analysis, 0
     logger.info("regions_without_places_dropped", dropped=dropped, kept=len(kept))
     return {**region_analysis, "regions": kept}, dropped
@@ -116,12 +103,12 @@ def drop_cities_without_places(
         town = str(city.get("name") or "").split()
         return (
             any(s.get("match_type") in _STRONG or _is_filming(s) for s in stops)
-            or any(_holds({"cities": [city]}, place) for place in places)
+            or any(_may_hold(city, place) for place in places)
             or any(names_match(s.get("name"), place.get("name"), town) for s in stops for place in places)
         )
 
     kept = [c for c in cities if stays(c)]
-    if kept and len(kept) < len(cities) and not _in_a_city_of_its_own(places, found):
+    if kept and len(kept) < len(cities):
         itinerary["cities"] = kept
         logger.info("cities_without_places_dropped", dropped=len(cities) - len(kept), kept=len(kept))
     return itinerary
@@ -135,15 +122,12 @@ def passing_line(itinerary: Optional[dict], payloads: Iterable[object], unverifi
     places = _researched([*payloads, *unverified])
     on_route = [c.get("name") for c in itinerary.get("cities") or [] if isinstance(c, dict)]
     names: List[str] = []
-    found = _places(payloads, "cities")
-    if _in_a_city_of_its_own(places, found):
-        return None
-    for city in found:
+    for city in _places(payloads, "cities"):
         name = city.get("name")
         if (
             _label(city.get("city_role")) == "setting" and isinstance(name, str) and name.strip()
             and not any(_is_city(name, other) for other in (*on_route, *names))
-            and not any(_holds({"cities": [city]}, place) for place in places)
+            and not any(_may_hold(city, place) for place in places)
         ):
             names.append(name.strip())
     if not names or len(names) > _MAX_NAMES:

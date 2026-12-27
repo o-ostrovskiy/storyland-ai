@@ -17,11 +17,12 @@ label, or a researcher that never searched keeps the journey as it was.
 """
 
 import re
+from difflib import SequenceMatcher
 from typing import Iterable, List, Optional, Tuple
 
 from common.logging import get_logger
 from core.guardrails.filming_places import _is_city, _is_named_in, _is_place, _is_there, _label, _parts, _places
-from core.guardrails.region_cities import _has_a_place_outside_towns, as_data, strings
+from core.guardrails.region_cities import _has_a_place_outside_towns, as_data, strings, words
 from core.guardrails.screen_claims import _drop_stops
 from core.route_backfill import names_match
 
@@ -64,6 +65,31 @@ def _is_house_museum(site: dict) -> bool:
     return bool(_MUSEUM.search(text) and _HOME.search(text))
 
 
+#: Names of one city that share too few letters for the check below.
+_OTHER_NAMES = frozenset({frozenset({"koln", "cologne"}), frozenset({"wien", "vienna"}), frozenset({"den haag", "the hague"})})
+
+
+def _is_other_name(a: object, b: object) -> bool:
+    """May two names be one city, as Munich and München are? It guesses, so it only protects."""
+    one, other = (" ".join(w for w in words(x) if not w.isdigit()) for x in (a, b))  # "Praha 1"
+    if not one or not other:
+        return False
+    return frozenset({one, other}) in _OTHER_NAMES or (
+        one[0] == other[0] and SequenceMatcher(None, one, other).ratio() >= 0.5
+    )
+
+
+def _may_hold(city: dict, place: dict) -> bool:
+    """May ``place`` be in this city? Its town, its address or its region says so, or its town
+    is written in another way. For protecting a city, never for a claim."""
+    name = city.get("name")
+    return (
+        _holds({"cities": [city]}, place)
+        or _is_named_in(name, [str(place.get(key) or "") for key in ("city", "address", "region")])
+        or any(_is_other_name(name, town) for town in _parts(place.get("city"))[:1])
+    )
+
+
 def _is_errand(site: dict) -> bool:
     """The author's workplace, a shop or the place of a talk, where nothing was written."""
     kind = str(site.get("type") or "")
@@ -84,7 +110,7 @@ def has_no_places_of_its_own(payloads: Iterable[object], unverified: Iterable[ob
         return False
     settings = [c for c in _places(payloads, "cities") if _label(c.get("city_role")) == "setting"]
     sites = [s for s in _places(every, "author_sites") if not _is_errand(s)]
-    return not any(_holds({"cities": [city]}, site) for city in settings for site in sites)
+    return not any(_may_hold(city, site) for city in settings for site in sites)
 
 
 def _looked_for_places(payloads: Iterable[object]) -> bool:

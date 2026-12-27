@@ -110,6 +110,8 @@ def test_a_setting_where_the_author_wrote_has_a_place():
     assert has_no_places_of_its_own(_research([_city("Bologna", "setting")]))
     assert not has_no_places_of_its_own(_research([_city("Bologna", "setting")], sites=[site]))
     assert has_no_places_of_its_own(_research([_city("Bologna", "setting")], sites=[{**site, "written_here": None}]))
+    # Codex on ai#405: the same city under its own name.
+    assert not has_no_places_of_its_own(_research([_city("Munich", "setting")], sites=[{"name": "His flat", "type": "home", "city": "München"}]))
 
 
 def test_a_literary_walk_or_a_mood_is_no_place_of_the_book():

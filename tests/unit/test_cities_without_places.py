@@ -107,17 +107,23 @@ def test_a_city_whose_role_is_not_known_stays(more):
     assert len(drop_cities_without_places(journey, [{"cities": [*CITIES, *more]}, GLASS_ROOM[1]])["cities"]) == 2
 
 
-def test_a_place_in_a_town_with_another_name_stops_the_rule():
-    # The research may write München for Munich, and "no exact places there" would be false.
-    cities = [_city("Brno"), _city("Munich", country="Germany")]
-    marks = {"landmarks": [_mark("Villa Tugendhat", "Brno"), _mark("Marienplatz", "München")]}
-    analysis, journey = _regions(["Brno"], ["Munich"]), _journey(Brno=[_stop("Villa Tugendhat")], Munich=[_stop("A park", match_type="vibe")])
-    assert keep_regions_with_researched_places(analysis, [{"cities": cities}, marks]) == (analysis, 0)
-    assert len(drop_cities_without_places(journey, [{"cities": cities}, marks])["cities"]) == 2
-    assert passing_line(_journey(Brno=[]), [{"cities": cities}, marks]) is None
-    # A suburb whose address names its city is no other town.
-    marks["landmarks"][1] = _mark("Martello Tower", "Sandycove", address="Sandycove Point, Brno")
-    assert passing_line(_journey(Brno=[]), [{"cities": cities}, marks]) == LINE.format("Munich")
+@pytest.mark.parametrize("name, town, address", [
+    ("Munich", "München", None), ("Florence", "Firenze", None), ("Prague", "Praha 1", None), ("Cologne", "Köln", None),
+    ("Dublin", "Sandycove", "Sandycove Point, Dublin"),                    # a suburb
+])
+def test_a_city_with_a_place_under_another_name_has_a_place(name, town, address):
+    research = [{"cities": [_city("Brno"), _city(name)]}, {"landmarks": [*VILLA["landmarks"], _mark("A square", town, address=address)]}]
+    analysis = _regions(["Brno"], [name])
+    journey = _journey(**{"Brno": [_stop("Villa Tugendhat")], name: [_stop("A park", match_type="vibe")]})
+    assert keep_regions_with_researched_places(analysis, research) == (analysis, 0)
+    assert len(drop_cities_without_places(journey, research)["cities"]) == 2
+    assert passing_line(_journey(Brno=[]), research) is None
+
+
+def test_a_place_in_a_town_that_the_city_list_forgot_changes_nothing_for_the_others():
+    # The Glass Room, live on 2026-12-27: Vevey and Vienna have places and are not in the city list.
+    marks = {"landmarks": [*VILLA["landmarks"], _mark("Hôtel des Trois Couronnes", "Vevey"), _mark("Hotel Sacher", "Vienna")]}
+    assert passing_line(_journey(Brno=[]), [{"cities": [_city("Brno"), _city("Paris")]}, marks]) == LINE.format("Paris")
 
 
 def test_a_journey_is_never_emptied_and_odd_shapes_never_raise():
