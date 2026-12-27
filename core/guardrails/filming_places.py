@@ -85,6 +85,19 @@ _SAYS_MORE = re.compile(
     re.IGNORECASE,
 )
 
+#: Filming has to be all that the sentence says of the place. It starts with the place or
+#: the crew at work ("This park", "Film crews used"), nothing joins a second statement to
+#: it, and "where" may only tell which scene was shot.
+_STARTS_WITH_THE_PLACE = re.compile(
+    r"^(?:(?:this|these|the|its)\b|[^,;:]*\bused\s+(?:this|these|the)\b)", re.IGNORECASE
+)
+_JOINED_BEFORE = re.compile(r"[,;:—–]|\b(?:where|when|who|which|that|while|and|but|also)\b", re.IGNORECASE)
+_JOINED_AFTER = re.compile(
+    r"[;:—–]|\balso\b|,\s*(?:and|but|while|where|which)\b|(?<!scene\s)(?<!scenes\s)(?<!sequence\s)(?<!sequences\s)\bwhere\b"
+    r"|\b(?:and|but|while|as\s+well\s+as)\s+(?:is|was|are|were|has|had|serves?|served|remains?|marks?|it|he|she|they|where)\b",
+    re.IGNORECASE,
+)
+
 
 def _label(value: object) -> str:
     return str(value or "").strip().lower()
@@ -104,16 +117,26 @@ def says_filmed(text: object) -> bool:
     return isinstance(text, str) and bool(_SAYS_FILMED.search(text))
 
 
+def _says_only_filming(sentence: str) -> bool:
+    cue = _USED_TO_FILM.search(sentence)
+    return bool(
+        cue
+        and _ON_SCREEN.search(sentence)
+        and not _SAYS_MORE.search(_ADAPTATION_OF.sub(" ", sentence))
+        and _STARTS_WITH_THE_PLACE.search(sentence)
+        and not _JOINED_BEFORE.search(sentence[: cue.start()])
+        and not _JOINED_AFTER.search(sentence[cue.end():])
+    )
+
+
 def _says_only_filmed(text: object) -> bool:
     """Is every sentence of the text about shooting at the place, and none about the book?
 
     Each must name the film or series: "These moors provided the setting for the isolation
-    Jane Eyre feels" is about the book.
+    Jane Eyre feels" is about the book. When a sentence may say more, it is not sure.
     """
     sentences = split_sentences(text) if isinstance(text, str) else []
-    return bool(sentences) and all(
-        _USED_TO_FILM.search(s) and _ON_SCREEN.search(s) and not _SAYS_MORE.search(_ADAPTATION_OF.sub(" ", s)) for s in sentences
-    )
+    return bool(sentences) and all(_says_only_filming(s) for s in sentences)
 
 
 def _is_filming(stop: dict) -> bool:

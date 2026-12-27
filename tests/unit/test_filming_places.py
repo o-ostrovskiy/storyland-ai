@@ -164,6 +164,11 @@ def test_the_stand_labels_its_filming_park_and_keeps_its_book_stops(reason, role
     # Codex on ai#403: "series" and "shot" without a screen.
     "This courtyard provided the setting for a series of secret meetings between the protagonists.",
     "Celal was shot on this corner.",
+    # Codex on ai#403: one sentence with a story event and the filming, in any order.
+    "This station is where Harry boards the Hogwarts Express and was also used as a filming location for the adaptation.",
+    "This station was used as a filming location for the adaptation and is where Harry boards the Hogwarts Express.",
+    "This station was a filming location for the movie, and Harry boards the Hogwarts Express here.",
+    "Harry boards the train at this station used as a filming location for the movie.",
     "This port area reflects the working port life that Annie Proulx studied for the book and was used as a filming location.",
     "This suburban house served as the filming location for 4 Privet Drive. It is where Harry lives in the cupboard under the stairs.",
     "This museum displays original costumes and script materials used in the filming of the movie.",
@@ -171,6 +176,16 @@ def test_the_stand_labels_its_filming_park_and_keeps_its_book_stops(reason, role
 def test_a_text_that_says_more_than_filming_changes_nothing(reason):
     stop = _stop("Some Place", **{**CLAIM, "reason": reason})
     assert _labeled(stop, "Boulder", [STAND_CITIES, STAND_LANDMARKS]) == stop
+
+
+@pytest.mark.parametrize("reason", [  # real stop texts, 2026-12
+    "Michael Cacoyannis used this beach to film the scene where Alexis Zorba teaches the narrator the syrtaki dance.",
+    "Film crews used this site to film scenes for movie versions of the book.",
+    "This area served as the filming location for key sequences in the cinematic version of the story.",
+])
+def test_a_text_only_about_filming_is_enough(reason):
+    out = _labeled(_stop("Some Place", **{**CLAIM, "reason": reason}), "Boulder", [STAND_CITIES, STAND_LANDMARKS])
+    assert (out["type"], out["match_type"], out["book_hook"]) == ("filming_location", "vibe", None)
 
 
 @pytest.mark.parametrize("label", ["in_book", None])
