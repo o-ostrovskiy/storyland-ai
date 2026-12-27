@@ -130,6 +130,7 @@ from .cache_version import (
     compute_side_flow_cache_version,
 )
 from .guardrails.filming_places import name_filming_only_cities
+from .guardrails.own_places import keep_regions_with_places
 from .guardrails.region_cities import keep_discovered_cities
 from .guardrails.region_names import correct_region_names, name_film_regions_after_towns
 from .guardrails.screen_claims import SCREEN_WORK_KINDS
@@ -768,6 +769,26 @@ class WorkflowExecutor:
             state_delta[SessionStateKeys.UNVERIFIED_DISCOVERY] = replayed_verdict
         return state_delta
 
+    @staticmethod
+    def _book_regions_with_places(
+        region_analysis: Optional[dict], bundle: dict, job_id: str, kind: str
+    ) -> tuple[Optional[dict], int]:
+        """``keep_regions_with_places`` on what the researchers searched for. Books only.
+        A fault in the check lets the regions through."""
+        if kind in SCREEN_WORK_KINDS:
+            return region_analysis, 0
+        unverified = bundle.get(SessionStateKeys.UNVERIFIED_DISCOVERY) or ()
+        try:
+            keys = RESEARCHER_PAYLOAD_KEYS.values()
+            return keep_regions_with_places(
+                region_analysis,
+                [bundle.get(key) for key in keys if key not in unverified],
+                [bundle.get(key) for key in keys if key in unverified],
+            )
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            logger.error("own_places_check_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__)
+            return region_analysis, 0
+
     async def _guard_regions(
         self, region_analysis: Optional[dict], bundle: dict, job_id: str, kind: str
     ) -> Optional[dict]:
@@ -1292,10 +1313,14 @@ class WorkflowExecutor:
             screen_regions, dropped_regions = keep_evidenced_screen_regions(
                 run_state.region_analysis, _work_kind(work), run_state.book_context
             )
+            # ai-private#119: the same for a book whose only "regions" are its author's life.
+            screen_regions, dropped_book_regions = self._book_regions_with_places(
+                screen_regions, session.state, job_id, _work_kind(work)
+            )
             checked_regions = await self._guard_regions(
                 screen_regions, session.state, job_id, _work_kind(work)
             )
-            if dropped_regions or checked_regions is not screen_regions:
+            if dropped_regions or dropped_book_regions or checked_regions is not screen_regions:
                 await self._session_service.append_event(
                     session,
                     Event(
@@ -1642,6 +1667,14 @@ class WorkflowExecutor:
                     SCREEN_JOURNEY_EMPTY,
                     phase=Phase.COMPOSITION,
                 ):
+                    yield ev
+                return
+            # ai-private#119: the same for a book when the only stops were the author's
+            # workplaces or a shop. Its summary would tell of places that are not there.
+            if not itinerary_data.get("cities"):
+                logger.info("compose_journey_empty", job_id=job_id[:8])
+                await self._mark_session_failed(job_id, user_id)
+                for ev in error_events(job_id, NO_REGIONS_MESSAGE, "NoRegions", phase=Phase.COMPOSITION):
                     yield ev
                 return
             # After the guards, which read a source line as evidence, and before

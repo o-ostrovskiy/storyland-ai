@@ -45,7 +45,10 @@ from services.session_service import create_session_service
 VALID_ENVELOPE = json.dumps(
     {
         "itinerary": {
-            "cities": [],
+            "cities": [{
+                "name": "Bath", "country": "England", "days_suggested": 1, "overview": "A walk.",
+                "stops": [{"name": "Pump Room", "type": "landmark", "reason": "Anne meets the Admiral here.", "time_of_day": "morning"}],
+            }],
             "summary_text": "A short trip through Bath.",
         },
         "suggestions": [],
