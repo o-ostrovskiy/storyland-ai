@@ -100,7 +100,7 @@ def test_a_researcher_that_did_not_search_can_only_protect():
 def test_the_region_of_the_model_stays_and_the_authors_college_goes():
     # A Court of Splintered Harmony, live on 2026-12-27.
     research = _research([_city("Clinton"), _city("Zermatt", country="Switzerland")], settings=["Prythian"], landmarks=[
-        {"name": "Matterhorn", "landmark_type": "model"}, {"name": "Hinterdorf", "city": "Zermatt", "landmark_type": "model"}])
+        {"name": "Matterhorn", "region": "Zermatt", "landmark_type": "model"}, {"name": "Hinterdorf", "city": "Zermatt", "landmark_type": "model"}])
     kept, dropped = keep_regions_with_places(_regions("Zermatt", "Clinton"), research)
     assert ([r["region_id"] for r in kept["regions"]], dropped) == ([1], 1)
 
@@ -121,6 +121,22 @@ def test_the_authors_house_museum_keeps_its_region_and_only_that(name, kind):
     kept, dropped = keep_regions_with_places(analysis, research)
     assert ([r["region_id"] for r in kept["regions"]], dropped) == ([1], 1) and analysis == before
     assert _left([_stop(name), _stop("A park")], research, "Tampere") == [name]
+
+
+@pytest.mark.parametrize("town, kept", [("Washington, D.C.", [1]), ("Cedar Hill", [1, 2])])
+def test_a_house_museum_never_loses_its_region_over_the_name_of_a_town(town, kept):
+    # Codex on ai#404. In the second case no region is known to hold it, so nothing goes.
+    research = _research([_city("Washington, D.C."), _city("Boston")], sites=[
+        {"name": "Frederick Douglass House Museum", "type": "museum", "city": town}])
+    left, _ = keep_regions_with_places(_regions("Washington, D.C.", "Boston"), research)
+    assert [r["region_id"] for r in left["regions"]] == kept
+
+
+def test_one_place_that_no_region_is_known_to_hold_keeps_them_all():
+    research = _research([_city("Oxford"), _city("Leeds")], landmarks=[{"name": "The Kilns", "city": "Oxford", "landmark_type": "model"}],
+                         sites=[{"name": "Tolkien House Museum", "type": "museum", "city": "West Riding"}])
+    analysis = _regions("Oxford", "Leeds")
+    assert keep_regions_with_places(analysis, research) == (analysis, 0)
 
 
 def test_a_museum_the_author_only_visited_is_no_house_museum():

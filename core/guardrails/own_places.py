@@ -88,6 +88,26 @@ def _book_locations(payloads: List[object]) -> List[str]:
     return [text for data in contexts for text in strings(data.get("primary_locations") or [])]
 
 
+def _region_cities(region: object) -> List[str]:
+    cities = region.get("cities") if isinstance(region, dict) else None
+    return [c["name"] for c in cities or [] if isinstance(c, dict) and isinstance(c.get("name"), str)]
+
+
+def _names_a_city(region: object, texts: List[str]) -> bool:
+    return any(_is_named_in(name, texts) for name in _region_cities(region))
+
+
+def _holds(region: object, place: dict) -> bool:
+    """Is ``place`` in this travel region? "Washington, D.C." is one name and "Tampere, Finland"
+    is two, so both readings count. A trail or a lake has a region and no city."""
+    towns = [place.get("city"), *_parts(place.get("city"))[:1]]
+    if not place.get("city"):
+        towns += _parts(place.get("region"))
+    return any(_is_city(name, town) for name in _region_cities(region) for town in towns) or (
+        isinstance(region, dict) and _has_a_place_outside_towns(region, [place])
+    )
+
+
 def keep_regions_with_places(
     region_analysis: Optional[dict], payloads: Iterable[object], unverified: Iterable[object] = ()
 ) -> Tuple[Optional[dict], int]:
@@ -101,22 +121,12 @@ def keep_regions_with_places(
     if not isinstance(regions, list) or not regions or not _has_no_setting(payloads):
         return region_analysis, 0
     own = _own_places(_places(every, "landmarks"))
-    museums = [s for s in _places(every, "author_sites") if _is_house_museum(s)]
-    towns = [t for place in (*own, *museums) for t in _parts(place.get("city"))[:1]]
+    to_visit = [*own, *(s for s in _places(every, "author_sites") if _is_house_museum(s))]
     named = _book_locations(every) if own else []
-
-    def stays(region: object) -> bool:
-        if not isinstance(region, dict):
-            return True
-        if _has_a_place_outside_towns(region, own):  # a trail or a lake has a region and no city
-            return True
-        names = [c.get("name") for c in region.get("cities") or [] if isinstance(c, dict)]
-        return any(_is_named_in(name, named) or any(_is_city(name, town) for town in towns) for name in names)
-
-    kept = [r for r in regions if stays(r)]
+    kept = [r for r in regions if _names_a_city(r, named) or any(_holds(r, place) for place in to_visit)]
     dropped = len(regions) - len(kept)
-    # The book has a place, and no region is known to hold it: not sure, so nothing goes.
-    if not dropped or (own and not kept):
+    # A place to visit that no region is known to hold: not sure whose it is, so nothing goes.
+    if not dropped or not all(any(_holds(r, place) for r in regions) for place in to_visit):
         return region_analysis, 0
     logger.info("book_regions_dropped", dropped=dropped, kept=len(kept), reason="only_the_authors_life")
     return {**region_analysis, "regions": kept}, dropped
