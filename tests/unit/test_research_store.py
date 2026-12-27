@@ -6,6 +6,7 @@ landmark prompt change re-runs the landmark research alone, and an answer
 without search receipts is never saved as verified.
 """
 
+import copy
 import dataclasses
 import json
 from datetime import datetime, timedelta, timezone
@@ -96,7 +97,7 @@ class World:
 
     def __init__(self, monkeypatch, **config):
         self.calls, self.unsearched = [], set()
-        self.answers = dict(ANSWERS)
+        self.answers = copy.deepcopy(ANSWERS)  # tests change what is inside
         self.prompts = load_prompts()
         real = orchestrator.create_book_to_place_discovery_workflow
 
