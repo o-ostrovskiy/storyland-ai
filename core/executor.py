@@ -779,8 +779,11 @@ class WorkflowExecutor:
             return region_analysis, 0
         unverified = bundle.get(SessionStateKeys.UNVERIFIED_DISCOVERY) or ()
         try:
+            keys = RESEARCHER_PAYLOAD_KEYS.values()
             return keep_regions_with_places(
-                region_analysis, [bundle.get(key) for key in RESEARCHER_PAYLOAD_KEYS.values() if key not in unverified]
+                region_analysis,
+                [bundle.get(key) for key in keys if key not in unverified],
+                [bundle.get(key) for key in keys if key in unverified],
             )
         except Exception as exc:  # noqa: BLE001 - see the docstring
             logger.error("own_places_check_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__)

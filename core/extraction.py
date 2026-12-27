@@ -888,13 +888,17 @@ def _without_author_errands(itinerary_dict: Optional[dict], state_accessor) -> O
     """``drop_author_errands`` on this job's searched research (ai-private#119). A fault in
     the check keeps the journey as it is."""
     unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
-    payloads = [
-        getattr(state_accessor, key, None)
+    found = {
+        key: getattr(state_accessor, key, None)
         for key in ("book_context", "city_discovery", "landmark_discovery", "author_sites")
-        if key not in unverified
-    ]
+    }
     try:
-        return drop_author_errands(itinerary_dict, payloads, getattr(state_accessor, "author", "") or "")
+        return drop_author_errands(
+            itinerary_dict,
+            [value for key, value in found.items() if key not in unverified],
+            getattr(state_accessor, "author", "") or "",
+            [value for key, value in found.items() if key in unverified],
+        )
     except Exception as exc:  # noqa: BLE001 - see the docstring
         logger.error("author_errand_check_failed", error=str(exc), error_type=type(exc).__name__)
         return itinerary_dict

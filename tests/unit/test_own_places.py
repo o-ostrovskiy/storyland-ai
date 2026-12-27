@@ -36,7 +36,8 @@ FANTASY = _research([_city("Washington, D.C.")], sites=[{"name": "Birthplace", "
                     settings=["Navarre", "Basgiath War College"])
 ESSAYS = _research([_city("Moscow", country="Russia")], sites=[
     {"name": "RUDN University", "type": "workplace", "city": "Moscow"},
-    {"name": "Institute of Art Education", "type": "research institute", "city": "Moscow"}])
+    {"name": "Institute of Art Education", "type": "research institute", "city": "Moscow"}],
+    settings=["Russia", "Moscow", "California"])  # live on 2026-12-27: the "setting" was the author's own cities
 MEMOIR = _research([_city("New York", "setting")], settings=["New York"],
                    landmarks=[{"name": "Central Park", "city": "New York", "landmark_type": "in_book"}])
 
@@ -48,17 +49,48 @@ def test_an_authors_life_alone_is_no_journey(research, town):
 
 @pytest.mark.parametrize("research", [
     MEMOIR,
-    _research([_city("Oxford"), _city("Matamata", "filmed_only")]),
+    _research([_city("Oxford"), _city("Matamata", "filmed_only")], landmarks=[{"name": "Hobbiton", "landmark_type": "filmed_only"}]),
     _research([_city("Oxford"), {"name": "Paris", "country": "France"}]),               # a city with no role
     _research([_city("Oxford")], landmarks=[{"name": "Magdalen Deer Park", "landmark_type": "model"}]),
     _research([_city("Oxford")], landmarks=[{"name": "The Kilns"}]),                     # a place with no label
-    _research([_city("Oxford")], settings=["Oxford, England", "Narnia"]),
+    _research([_city("Oxford")], settings=["Oxford, England"], landmarks=[{"name": "Matterhorn", "landmark_type": "model"}]),
     _research([]),
 ])
 def test_when_the_book_has_a_place_or_it_is_not_sure_nothing_goes(research):
     analysis = _regions("Oxford")
     assert keep_regions_with_places(analysis, research) == (analysis, 0)
     assert not has_no_places_of_its_own(research)
+
+
+def test_a_city_that_only_hosts_a_production_is_nothing_to_visit():
+    # Threshing Day, live on 2026-12-27: no place of the book, and a series "to be shot" in Vancouver.
+    research = _research([_city("Colorado Springs"), _city("Vancouver", "filmed_only", "Canada")], settings=["Navarre"])
+    assert keep_regions_with_places(_regions("Colorado Springs", "Vancouver"), research) == ({"regions": []}, 2)
+
+
+def test_a_researcher_that_did_not_search_can_only_protect():
+    context, cities, landmarks, sites = _research(
+        [_city("Oxford"), _city("Leeds")], landmarks=[{"name": "The Kilns", "city": "Oxford", "landmark_type": "model"}],
+        sites=[{"name": "Tolkien House Museum", "type": "museum", "city": "Leeds"}, {"name": "Pembroke", "type": "college", "city": "Oxford"}])
+    analysis, stop = _regions("Oxford", "Leeds", "York"), [_stop("Pembroke")]
+    # Nobody searched for the book's places: no answer is not the answer "there are none".
+    assert keep_regions_with_places(analysis, [context, cities, sites], [landmarks]) == (analysis, 0)
+    assert keep_regions_with_places(analysis, [context, cities, sites]) == (analysis, 0)
+    assert not has_no_places_of_its_own([context, cities, sites])
+    # They found none, and the author's museum is only remembered: it still keeps its region.
+    kept, _ = keep_regions_with_places(analysis, [context, cities, {"landmarks": []}], [sites])
+    assert [r["region_id"] for r in kept["regions"]] == [2]
+    # A workplace that is only remembered costs no stop.
+    journey = {"cities": [{"name": "Oxford", "stops": stop}]}
+    assert drop_author_errands(journey, [context, cities, landmarks], "", [sites])["cities"][0]["stops"] == stop
+
+
+def test_the_region_of_the_model_stays_and_the_authors_college_goes():
+    # A Court of Splintered Harmony, live on 2026-12-27.
+    research = _research([_city("Clinton"), _city("Zermatt", country="Switzerland")], settings=["Prythian"], landmarks=[
+        {"name": "Matterhorn", "landmark_type": "model"}, {"name": "Hinterdorf", "city": "Zermatt", "landmark_type": "model"}])
+    kept, dropped = keep_regions_with_places(_regions("Zermatt", "Clinton"), research)
+    assert ([r["region_id"] for r in kept["regions"]], dropped) == ([1], 1)
 
 
 def test_a_literary_walk_or_a_mood_is_no_place_of_the_book():
