@@ -21,7 +21,7 @@ from typing import Iterable, List, Optional, Tuple
 
 from common.logging import get_logger
 from core.guardrails.filming_places import _is_city, _is_named_in, _is_place, _is_there, _label, _parts, _places
-from core.guardrails.region_cities import as_data, strings
+from core.guardrails.region_cities import _has_a_place_outside_towns, as_data, strings
 from core.guardrails.screen_claims import _drop_stops
 from core.route_backfill import names_match
 
@@ -106,7 +106,11 @@ def keep_regions_with_places(
     named = _book_locations(every) if own else []
 
     def stays(region: object) -> bool:
-        names = [c.get("name") for c in region.get("cities") or [] if isinstance(c, dict)] if isinstance(region, dict) else []
+        if not isinstance(region, dict):
+            return True
+        if _has_a_place_outside_towns(region, own):  # a trail or a lake has a region and no city
+            return True
+        names = [c.get("name") for c in region.get("cities") or [] if isinstance(c, dict)]
         return any(_is_named_in(name, named) or any(_is_city(name, town) for town in towns) for name in names)
 
     kept = [r for r in regions if stays(r)]

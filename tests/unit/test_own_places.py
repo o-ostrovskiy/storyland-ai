@@ -68,6 +68,18 @@ def test_a_city_that_only_hosts_a_production_is_nothing_to_visit():
     assert keep_regions_with_places(_regions("Colorado Springs", "Vancouver"), research) == ({"regions": []}, 2)
 
 
+def test_a_place_outside_towns_keeps_its_region():
+    # Codex on ai#404: Hobbiton has a region and no city.
+    research = _research([_city("Wellington", "filmed_only"), _city("Hamilton", "filmed_only"), _city("Oxford")], landmarks=[
+        {"name": "Mount Victoria", "city": "Wellington", "landmark_type": "filmed_only"},
+        {"name": "Hobbiton", "city": None, "region": "Waikato", "landmark_type": "filmed_only"}])
+    analysis = _regions("Wellington", "Hamilton", "Oxford")
+    for region, name in zip(analysis["regions"], ("Wellington, New Zealand", "Waikato, New Zealand", "Oxfordshire, England")):
+        region["region_name"] = name
+    kept, dropped = keep_regions_with_places(analysis, research)
+    assert ([r["region_id"] for r in kept["regions"]], dropped) == ([1, 2], 1)
+
+
 def test_a_researcher_that_did_not_search_can_only_protect():
     context, cities, landmarks, sites = _research(
         [_city("Oxford"), _city("Leeds")], landmarks=[{"name": "The Kilns", "city": "Oxford", "landmark_type": "model"}],
