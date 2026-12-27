@@ -382,7 +382,7 @@ storyland-ai/
 │   ├── wikipedia.py     # The Wikipedia article of a film or series, the outside source for its place labels
 │   ├── cache.py         # TTL/LRU result cache + builders (discovery, compose, side-flow, place→book stores)
 │   ├── journey_rewrite.py  # New text for a saved journey, same stops (services#378)
-│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, places that were only filmed, a book with no places of its own, docs/decisions; "the author wrote it here")
+│   ├── guardrails/      # Deterministic output checks (tone; screen claims and screen regions, ADR #34/#46; author-site labels; city days; a region's cities and its name, places that were only filmed, a book with no places of its own, docs/decisions; "the author wrote it here"; a move from a town that only one researcher knows, logged only)
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── address_locality.py # Which city an address names, read by position (ai-private#16)

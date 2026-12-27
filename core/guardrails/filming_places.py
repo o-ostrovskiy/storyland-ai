@@ -9,7 +9,11 @@ stop's ``type``, ``filming_location``.
 
 * the landmark research labels this very place ``filmed_only``;
 * the composer itself typed it ``filming_location``, and no research ties the place to
-  the book or the author.
+  the book or the author;
+* its own text says that it was used for filming and says nothing else
+  (``_says_only_filmed``), and no research ties the place to the book or the author.
+  Liberty Park in The Stand (ai-private#170): the research knew the filming city and not
+  the park, so no label could help.
 
 Such a stop is never ``literal`` or ``historical`` and has no ``book_hook`` (the page
 shows that line as "In the book").
@@ -59,6 +63,49 @@ _SAYS_FILMED = re.compile(
     re.IGNORECASE,
 )
 
+#: The place was used to shoot. "Costumes used in the filming" is a museum, not a set.
+_USED_TO_FILM = re.compile(
+    _FILMING_TEXT.pattern
+    + r"|\bto\s+(?:film|shoot)\b"
+    r"|\bprovided\s+(?:the\s+)?(?:locations?|settings?|backdrops?)\s+for\s+(?:the\s+)?(?:production|film|movie|series|scenes?)\b",
+    re.IGNORECASE,
+)
+#: Surely a film or series. Alone, "a series of meetings" and "he was shot here" are the story.
+_ON_SCREEN = re.compile(
+    r"\b(?:film(?:s|ed|ing)?|movies?|miniseries|cinema(?:tic)?|television|tv|adaptations?)\b", re.IGNORECASE
+)
+#: "the television version of the story" names the adaptation, not the book.
+_ADAPTATION_OF = re.compile(
+    r"\b(?:versions?|adaptations?)\s+of\s+(?:the|this|his|her)\s+(?:story|novel|book|memoir|play|tale)\b", re.IGNORECASE
+)
+#: With one of these the sentence may also say something for the book or the author.
+_SAYS_MORE = re.compile(
+    r"\b(?:novels?|books?|stor(?:y|ies)|memoirs?|chapters?|authors?|writers?|wrote|written|models?|inspir\w+|"
+    r"lives?|lived|home|museums?|exhibits?|displays?|costumes?|props?|studios?)\b",
+    re.IGNORECASE,
+)
+
+#: Filming has to be all that the sentence says of the place. It starts with the place or
+#: the crew at work ("This park", "Film crews used"), nothing joins a second statement to
+#: it, and "where" may only tell which scene was shot.
+_STARTS_WITH_THE_PLACE = re.compile(
+    r"^(?:(?:this|these|the|its)\b|[^,;:]*\bused\s+(?:this|these|the)\b)", re.IGNORECASE
+)
+_JOINED_BEFORE = re.compile(r"[,;:—–]|\b(?:where|when|who|which|that|while|and|but|also)\b", re.IGNORECASE)
+_JOINED_AFTER = re.compile(
+    r"[;:—–]|\balso\b|,\s*(?:and|but|while|where|which)\b|(?<!scene\s)(?<!scenes\s)(?<!sequence\s)(?<!sequences\s)\bwhere\b"
+    r"|\b(?:and|but|while|as\s+well\s+as)\s+(?:is|was|are|were|has|had|serves?|served|remains?|marks?|it|he|she|they|where)\b",
+    re.IGNORECASE,
+)
+
+#: "Never used as a filming location", "was considered", "may have been": no evidence that it was.
+_NOT_SURELY = re.compile(
+    r"\b(?:not|never|no|nor|neither|cannot|without|nearly|almost|instead|rather|may|might|could|would|should|perhaps|possibly|"
+    r"probably|likely|reportedly|allegedly|supposedly|rumou?red|believed|thought|said|claimed|planned|proposed|considered|"
+    r"intended|meant|hoped|wanted|rejected|refused|declined|denied|scouted|mistaken(?:ly)?)\b|n['’]t\b",
+    re.IGNORECASE,
+)
+
 
 def _label(value: object) -> str:
     return str(value or "").strip().lower()
@@ -76,6 +123,29 @@ def claims_the_book(stop: dict) -> bool:
 
 def says_filmed(text: object) -> bool:
     return isinstance(text, str) and bool(_SAYS_FILMED.search(text))
+
+
+def _says_only_filming(sentence: str) -> bool:
+    cue = _USED_TO_FILM.search(sentence)
+    return bool(
+        cue
+        and _ON_SCREEN.search(sentence)
+        and not _NOT_SURELY.search(sentence)
+        and not _SAYS_MORE.search(_ADAPTATION_OF.sub(" ", sentence))
+        and _STARTS_WITH_THE_PLACE.search(sentence)
+        and not _JOINED_BEFORE.search(sentence[: cue.start()])
+        and not _JOINED_AFTER.search(sentence[cue.end():])
+    )
+
+
+def _says_only_filmed(text: object) -> bool:
+    """Is every sentence of the text about shooting at the place, and none about the book?
+
+    Each must name the film or series: "These moors provided the setting for the isolation
+    Jane Eyre feels" is about the book. When a sentence may say more, it is not sure.
+    """
+    sentences = split_sentences(text) if isinstance(text, str) else []
+    return bool(sentences) and all(_says_only_filming(s) for s in sentences)
 
 
 def _is_filming(stop: dict) -> bool:
@@ -167,6 +237,11 @@ def label_filming_only_stops(
     filmed = [m for m in _places(payloads, "landmarks") if _label(m.get("landmark_type")) == FILMED_ONLY]
     own = [m for m in _places(every, "landmarks") if _label(m.get("landmark_type")) not in _NO_TIE]
     own += _places(every, "author_sites")
+    # A place with no label, whose research line does not speak of filming: not sure.
+    unclear = [
+        m for m in _places(every, "landmarks")
+        if _label(m.get("landmark_type")) in _NO_TIE - {FILMED_ONLY} and not says_filmed(m.get("connection"))
+    ]
     filming = filming_only_cities(payloads)
     cities = [c.get("name") for c in filming]
     for city in holder.get("cities") or []:
@@ -197,9 +272,12 @@ def label_filming_only_stops(
         )
         is_typed = _is_filming(stop)
         in_filming_city = any(_is_city(town, name) for name in cities)
-        if researched is None and not is_typed and not in_filming_city:
+        says_so = _says_only_filmed(stop.get("reason")) and not any(
+            names_match(stop.get("name"), m.get("name"), ignore) for m in unclear
+        )
+        if researched is None and not is_typed and not in_filming_city and not says_so:
             continue
-        if researched is not None or is_typed or _FILMING_TEXT.search(str(stop.get("reason") or "")):
+        if researched is not None or is_typed or says_so or _FILMING_TEXT.search(str(stop.get("reason") or "")):
             if stop.get("type") != FILMING_TYPE:
                 stop["type"] = FILMING_TYPE
                 typed.append(stop.get("name"))
