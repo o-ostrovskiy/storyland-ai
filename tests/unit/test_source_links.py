@@ -8,9 +8,10 @@ from structlog.testing import capture_logs
 
 import core.executor as ex
 from core.events import ItineraryReady
-from core.research_places import _backing
+from core.research_places import _backing, build_places
 from core.source_links import attach_source_links
 from models.research import PlaceEntity, ResearchSource, ResearchSupport, SavedFinding
+from models.work import WorkRef
 from tests.unit import test_research_store as world
 from tests.unit.test_side_flow_cache import FlowDesk, errors, ready
 
@@ -70,6 +71,54 @@ def test_a_place_of_the_same_name_in_another_country_gives_no_link():
 def test_the_same_or_an_unknown_country_is_no_contradiction(stop_country, place_country):
     place = _place("City Hall", SWENY, city="London", country=place_country)
     assert _source_after(_journey("City Hall", city="London", country=stop_country), place) == SWENY
+
+
+def _towns(*countries, name="London"):
+    """The rows of the towns that the research names, one for each country."""
+    return [_place(name, TOWER, city=name, kind="city", country=c) for c in countries]
+
+
+@pytest.mark.parametrize("stop_country, place_country", [
+    ("Canada", None), (None, "United Kingdom"), (None, None), ("Narnia", "United Kingdom"),
+], ids=["the place has none", "the journey has none", "neither has one", "a country we cannot read"])
+def test_a_town_researched_in_two_countries_needs_both_countries(stop_country, place_country):
+    """With two Londons in the research, a missing country leaves open which one is meant."""
+    hall = _place("City Hall", SWENY, city="London", country=place_country)
+    journey = _journey("City Hall", city="London", country=stop_country)
+    assert _source_after(journey, *_towns("United Kingdom", "Canada"), hall) == "Chapter 5"
+
+
+@pytest.mark.parametrize("towns, stop_country, place_country", [
+    (_towns("United Kingdom", "Canada"), "Canada", "Canada"),
+    (_towns("England", "United Kingdom"), "United Kingdom", None),
+    (_towns("United Kingdom") + _towns("Canada", name="Toronto"), "United Kingdom", None),
+], ids=["both countries are known", "two names of one country", "the other country has another town"])
+def test_a_town_that_is_not_in_doubt_keeps_its_links(towns, stop_country, place_country):
+    hall = _place("City Hall", SWENY, city="London", country=place_country)
+    assert _source_after(_journey("City Hall", city="London", country=stop_country), *towns, hall) == SWENY
+
+
+def test_the_saved_research_of_two_londons_gives_no_link():
+    """Through build_places: it saves a landmark without a country when its town is in two."""
+    text = "City Hall, London: a scene."
+    findings = {a: SavedFinding(
+        key=a, agent=a, model="m", work_id="w", text=text, found_at="2026-12-20T10:00:00Z",
+        sources=[ResearchSource(uri=SWENY)], supports=[ResearchSupport(start=0, end=len(text), sources=[0])],
+    ) for a in ("city_researcher", "landmark_researcher")}
+
+    def saved(*countries):
+        return build_places(WorkRef(kind="book", title="T", creator="A"), findings, {
+            "city_researcher": {"cities": [{"name": "London", "country": c, "relevance": "r"} for c in countries]},
+            "landmark_researcher": {"landmarks": [{"name": "City Hall", "city": "London", "connection": "a scene"}]},
+        })
+
+    def stop_in_canada():
+        return _journey("City Hall", city="London", country="Canada")
+
+    assert [p.country for p in saved("United Kingdom", "Canada") if p.kind == "city"] == ["United Kingdom", "Canada"]
+    assert len([p for p in saved("England", "United Kingdom") if p.kind == "city"]) == 1
+    assert _source_after(stop_in_canada(), *saved("Canada")) == SWENY
+    assert _source_after(stop_in_canada(), *saved("United Kingdom", "Canada")) == "Chapter 5"
 
 
 @pytest.mark.parametrize("match_type", ["thematic", "vibe", None])
