@@ -161,6 +161,9 @@ def test_the_stand_labels_its_filming_park_and_keeps_its_book_stops(reason, role
     # Real stop texts, 2026-12: about the book, a model or a museum, or not only about filming.
     "These moors provided the setting for the isolation Jane Eyre feels during her travels.",
     "This site stands in for the ruined church where Santiago sleeps and dreams of treasure near the pyramids.",
+    # Codex on ai#403: "series" and "shot" without a screen.
+    "This courtyard provided the setting for a series of secret meetings between the protagonists.",
+    "Celal was shot on this corner.",
     "This port area reflects the working port life that Annie Proulx studied for the book and was used as a filming location.",
     "This suburban house served as the filming location for 4 Privet Drive. It is where Harry lives in the cupboard under the stairs.",
     "This museum displays original costumes and script materials used in the filming of the movie.",

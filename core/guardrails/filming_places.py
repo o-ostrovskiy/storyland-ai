@@ -70,6 +70,10 @@ _USED_TO_FILM = re.compile(
     r"|\bprovided\s+(?:the\s+)?(?:locations?|settings?|backdrops?)\s+for\s+(?:the\s+)?(?:production|film|movie|series|scenes?)\b",
     re.IGNORECASE,
 )
+#: Surely a film or series. Alone, "a series of meetings" and "he was shot here" are the story.
+_ON_SCREEN = re.compile(
+    r"\b(?:film(?:s|ed|ing)?|movies?|miniseries|cinema(?:tic)?|television|tv|adaptations?)\b", re.IGNORECASE
+)
 #: "the television version of the story" names the adaptation, not the book.
 _ADAPTATION_OF = re.compile(
     r"\b(?:versions?|adaptations?)\s+of\s+(?:the|this|his|her)\s+(?:story|novel|book|memoir|play|tale)\b", re.IGNORECASE
@@ -108,7 +112,7 @@ def _says_only_filmed(text: object) -> bool:
     """
     sentences = split_sentences(text) if isinstance(text, str) else []
     return bool(sentences) and all(
-        _USED_TO_FILM.search(s) and says_filmed(s) and not _SAYS_MORE.search(_ADAPTATION_OF.sub(" ", s)) for s in sentences
+        _USED_TO_FILM.search(s) and _ON_SCREEN.search(s) and not _SAYS_MORE.search(_ADAPTATION_OF.sub(" ", s)) for s in sentences
     )
 
 
