@@ -177,6 +177,9 @@ async def test_the_regions_and_the_journey_are_checked_fresh_and_saved(monkeypat
     desk.answers["city_formatter"] = {"cities": [
         {"name": "Dublin", "country": "Ireland", "relevance": "Bloom walks it.", "city_role": "setting"},
         {"name": "Galway", "country": "Ireland", "relevance": "The 1967 film was shot in Galway.", "city_role": "filmed_only"}]}
+    # One researched place keeps Galway on the route (ai-private#163).
+    desk.answers["landmark_formatter"] = {"landmarks": [*desk.answers["landmark_formatter"]["landmarks"], {
+        "name": "Salthill Promenade", "city": "Galway", "connection": "The film shot its beach here.", "landmark_type": "filmed_only"}]}
     (region,) = desk.answers["region_analyzer"]["regions"]
     region["cities"] = [{"name": "Dublin", "country": "Ireland"}, {"name": "Galway", "country": "Ireland"}]
     region["highlights"] = "Bloom's Dublin. Galway is where Molly sings."

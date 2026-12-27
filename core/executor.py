@@ -97,6 +97,7 @@ from .events import (
 )
 from .extraction import (
     audit_discovery_grounding,
+    discovery_payloads,
     extract_itinerary_from_response,
     extract_expansion_from_state,
     refile_expansion_places,
@@ -130,6 +131,7 @@ from .cache_version import (
     compute_side_flow_cache_version,
 )
 from .guardrails.filming_places import name_filming_only_cities
+from .guardrails.cities_without_places import keep_regions_with_researched_places, passing_line
 from .guardrails.own_places import keep_regions_with_places
 from .guardrails.region_cities import keep_discovered_cities
 from .guardrails.region_names import correct_region_names, name_film_regions_after_towns
@@ -706,9 +708,15 @@ class WorkflowExecutor:
         """
         # Checked on every replay too (ai-private#47): a region saved before the
         # check existed must not stay in circulation until its entry expires.
-        region_analysis = await self._guard_regions(
-            cached.get("region_analysis") or {}, cached, job_id, _work_kind(work)
+        region_analysis, dropped = self._book_regions_with_places(
+            await self._guard_regions(cached.get("region_analysis") or {}, cached, job_id, _work_kind(work)),
+            cached, job_id, _work_kind(work),
         )
+        if dropped and not region_analysis.get("regions"):
+            await self._mark_session_failed(job_id, user_id)
+            for ev in error_events(job_id, NO_REGIONS_MESSAGE, "NoRegions", phase=Phase.DISCOVERY):
+                yield ev
+            return
         # A cache HIT must never replay a region with no place_key: hits land
         # hardest on popular, repeated titles — exactly the book-club case the
         # combined readaway exists for — so a keyless replay would kill the
@@ -773,18 +781,19 @@ class WorkflowExecutor:
     def _book_regions_with_places(
         region_analysis: Optional[dict], bundle: dict, job_id: str, kind: str
     ) -> tuple[Optional[dict], int]:
-        """``keep_regions_with_places`` on what the researchers searched for. Books only.
-        A fault in the check lets the regions through."""
+        """``keep_regions_with_places`` (ai-private#119), then ``keep_regions_with_researched_places``
+        (ai-private#163), on what the researchers searched for. Books only. A fault in a check lets
+        the regions through."""
         if kind in SCREEN_WORK_KINDS:
             return region_analysis, 0
         unverified = bundle.get(SessionStateKeys.UNVERIFIED_DISCOVERY) or ()
         try:
             keys = RESEARCHER_PAYLOAD_KEYS.values()
-            return keep_regions_with_places(
-                region_analysis,
-                [bundle.get(key) for key in keys if key not in unverified],
-                [bundle.get(key) for key in keys if key in unverified],
-            )
+            searched = [bundle.get(key) for key in keys if key not in unverified]
+            remembered = [bundle.get(key) for key in keys if key in unverified]
+            kept, dropped = keep_regions_with_places(region_analysis, searched, remembered)
+            kept, more = keep_regions_with_researched_places(kept, searched, remembered)
+            return kept, dropped + more
         except Exception as exc:  # noqa: BLE001 - see the docstring
             logger.error("own_places_check_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__)
             return region_analysis, 0
@@ -1314,11 +1323,10 @@ class WorkflowExecutor:
                 run_state.region_analysis, _work_kind(work), run_state.book_context
             )
             # ai-private#119: the same for a book whose only "regions" are its author's life.
-            screen_regions, dropped_book_regions = self._book_regions_with_places(
-                screen_regions, session.state, job_id, _work_kind(work)
-            )
-            checked_regions = await self._guard_regions(
-                screen_regions, session.state, job_id, _work_kind(work)
+            # After the city check, so that a saved answer meets the same regions on its replay.
+            checked_regions, dropped_book_regions = self._book_regions_with_places(
+                await self._guard_regions(screen_regions, session.state, job_id, _work_kind(work)),
+                session.state, job_id, _work_kind(work),
             )
             if dropped_regions or dropped_book_regions or checked_regions is not screen_regions:
                 await self._session_service.append_event(
@@ -1683,6 +1691,7 @@ class WorkflowExecutor:
             itinerary_data = await self._clean_journey_text(
                 itinerary_data, exact_title, exact_author, state.work_kind, job_id
             )
+            itinerary_data = self._with_passing_line(itinerary_data, state, job_id)
             suggestions = self._stamp_suggestion_ids(suggestions)
             book_recommendation_chip = self._build_book_recommendation_chip()
             # MYS-494 r1: use the RETURNED (clamped) list for the emitted
@@ -1743,6 +1752,20 @@ class WorkflowExecutor:
             logger.error(
                 "source_links_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__
             )
+
+    @staticmethod
+    def _with_passing_line(itinerary: dict, state: SessionStateAccessor, job_id: str) -> dict:
+        """The opening with one line for the cities of the story where the research found no
+        place (ai-private#163). Books only, and after the text check: the line is ours, not the
+        model's to rewrite. A fault keeps the journey as it is."""
+        if state.work_kind in SCREEN_WORK_KINDS:
+            return itinerary
+        try:
+            line = passing_line(itinerary, *discovery_payloads(state))
+            return {**itinerary, "summary_text": f"{(itinerary.get('summary_text') or '').strip()} {line}".strip()} if line else itinerary
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            logger.error("passing_line_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__)
+            return itinerary
 
     async def _clean_journey_text(
         self, itinerary: dict, title: str, author: str, kind: object, job_id: str, near_me: bool = False

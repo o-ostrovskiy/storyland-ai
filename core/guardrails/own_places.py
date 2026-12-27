@@ -31,6 +31,7 @@ logger = get_logger("storyland.guardrails.own_places")
 _NOT_ITS_OWN = frozenset({"experience", "mood_only", "suggested for atmosphere"})
 #: City roles that say "the story does not go here".
 _NO_SETTING = frozenset({"author", "filmed_only"})
+_ROLES = _NO_SETTING | {"setting"}
 _MUSEUM = re.compile(r"\bmuseum\b", re.IGNORECASE)
 _HOME = re.compile(
     r"\b(?:house|home|birthplace|cottage|apartment|flat|villa|manor|parsonage|farm|estate|residence|"
@@ -63,24 +64,39 @@ def _is_house_museum(site: dict) -> bool:
     return bool(_MUSEUM.search(text) and _HOME.search(text))
 
 
+def _is_errand(site: dict) -> bool:
+    """The author's workplace, a shop or the place of a talk, where nothing was written."""
+    kind = str(site.get("type") or "")
+    return bool(_WORK.search(kind)) and not _SIGHT.search(kind) and not site.get("written_here")
+
+
 def has_no_places_of_its_own(payloads: Iterable[object], unverified: Iterable[object] = ()) -> bool:
-    """Did the research look, and find only the author's life?
+    """Did the research look, and find no place of the book, nor of a film of it?
 
-    No city it found is a setting, and no landmark is a place of the book or of a film of it.
-    A city that is only said to host a screen production is nothing to visit (Vancouver for
-    Threshing Day), and neither is one that the book's context names while nobody found a
-    place there: for a collection of essays, that context was the author's own cities.
+    A city alone is not enough, whatever its role: one that only hosts a screen production
+    (Vancouver for Threshing Day), one that the context of an essay collection names because its
+    author works there, or a setting where nobody found a place (ai-private#163). A setting
+    where the author lived or wrote has a place.
     """
-    payloads = list(payloads)
-    return _has_no_setting(payloads) and not _own_places(_places([*payloads, *unverified], "landmarks"))
+    payloads, unverified = list(payloads), list(unverified)
+    every = [*payloads, *unverified]
+    if _own_places(_places(every, "landmarks")) or not _knows_every_role(payloads, _ROLES):
+        return False
+    settings = [c for c in _places(payloads, "cities") if _label(c.get("city_role")) == "setting"]
+    sites = [s for s in _places(every, "author_sites") if not _is_errand(s)]
+    return not any(_holds({"cities": [city]}, site) for city in settings for site in sites)
 
 
-def _has_no_setting(payloads: List[object]) -> bool:
-    """The researcher of the book's places has to have searched too: no answer from it is not
-    the answer "there are none" (Codex on ai#404)."""
+def _looked_for_places(payloads: Iterable[object]) -> bool:
+    """Did the researcher of the book's places search? No answer from it is not the answer
+    "there are none" (Codex on ai#404)."""
+    return any(isinstance(data, dict) and isinstance(data.get("landmarks"), list) for data in map(as_data, payloads))
+
+
+def _knows_every_role(payloads: List[object], roles: frozenset) -> bool:
+    """Has each city that the research found one of ``roles``? A city with no role: not sure."""
     cities = _places(payloads, "cities")
-    looked = any(isinstance(data, dict) and isinstance(data.get("landmarks"), list) for data in map(as_data, payloads))
-    return looked and bool(cities) and all(_label(c.get("city_role")) in _NO_SETTING for c in cities)
+    return _looked_for_places(payloads) and bool(cities) and all(_label(c.get("city_role")) in roles for c in cities)
 
 
 def _book_locations(payloads: List[object]) -> List[str]:
@@ -111,16 +127,19 @@ def _holds(region: object, place: dict) -> bool:
 def keep_regions_with_places(
     region_analysis: Optional[dict], payloads: Iterable[object], unverified: Iterable[object] = ()
 ) -> Tuple[Optional[dict], int]:
-    """``(region_analysis, dropped)`` for a book. With no setting, only the regions stay that
-    hold a place of the book, such as its model, or the author's house museum: Zermatt stays
-    for A Court of Splintered Harmony, and the region of its author's college goes. ``payloads``
-    is the searched research; ``unverified``, written without a search, can only protect a
-    region. Returns the same object when nothing goes, and never mutates it."""
-    payloads, every = list(payloads), [*payloads, *unverified]
+    """``(region_analysis, dropped)`` for a book. With no setting, or with no place found in one,
+    only the regions stay that hold a place of the book, such as its model, or the author's house
+    museum: Zermatt stays for A Court of Splintered Harmony, and the region of its author's
+    college goes. ``payloads`` is the searched research; ``unverified``, written without a
+    search, can only protect a region. The same object when nothing goes; never mutates it."""
+    payloads, unverified = list(payloads), list(unverified)
+    every = [*payloads, *unverified]
     regions = region_analysis.get("regions") if isinstance(region_analysis, dict) else None
-    if not isinstance(regions, list) or not regions or not _has_no_setting(payloads):
+    if not isinstance(regions, list) or not regions:
         return region_analysis, 0
     own = _own_places(_places(every, "landmarks"))
+    if not (_knows_every_role(payloads, _NO_SETTING) if own else has_no_places_of_its_own(payloads, unverified)):
+        return region_analysis, 0
     to_visit = [*own, *(s for s in _places(every, "author_sites") if _is_house_museum(s))]
     named = _book_locations(every) if own else []
     kept = [r for r in regions if _names_a_city(r, named) or any(_holds(r, place) for place in to_visit)]
@@ -147,10 +166,7 @@ def drop_author_errands(
     payloads, every = list(payloads), [*payloads, *unverified]
     own = _own_places(_places(every, "landmarks"))
     sites = _places(payloads, "author_sites")
-    work = [
-        s for s in sites
-        if _WORK.search(str(s.get("type") or "")) and not _SIGHT.search(str(s.get("type") or "")) and not s.get("written_here")
-    ]
+    work = [s for s in sites if _is_errand(s)]
     museums = None
     if has_no_places_of_its_own(payloads, every):
         museums = [s for s in _places(every, "author_sites") if _is_house_museum(s)]

@@ -105,6 +105,13 @@ def test_the_region_of_the_model_stays_and_the_authors_college_goes():
     assert ([r["region_id"] for r in kept["regions"]], dropped) == ([1], 1)
 
 
+def test_a_setting_where_the_author_wrote_has_a_place():
+    site = {"name": "Palazzo Poggi", "type": "university", "city": "Bologna", "written_here": "He wrote the novel here."}
+    assert has_no_places_of_its_own(_research([_city("Bologna", "setting")]))
+    assert not has_no_places_of_its_own(_research([_city("Bologna", "setting")], sites=[site]))
+    assert has_no_places_of_its_own(_research([_city("Bologna", "setting")], sites=[{**site, "written_here": None}]))
+
+
 def test_a_literary_walk_or_a_mood_is_no_place_of_the_book():
     marks = [{"name": "A talk", "landmark_type": "experience"}, {"name": "A forest", "landmark_type": "mood_only"}]
     assert has_no_places_of_its_own(_research([_city("Boston")], landmarks=marks))
@@ -160,7 +167,8 @@ def test_the_authors_workplace_goes_from_a_book_that_has_places():
     {"type": "former office, now a museum"},
 ])
 def test_a_place_where_the_book_was_written_or_a_sight_stays(site):
-    research = _research([_city("Bologna", "setting")], sites=[{"name": "Palazzo Poggi", "city": "Bologna", **site}])
+    research = _research([_city("Bologna", "setting")], sites=[{"name": "Palazzo Poggi", "city": "Bologna", **site}],
+                         landmarks=[{"name": "Archiginnasio", "city": "Bologna", "landmark_type": "in_book"}])
     assert _left([_stop("Palazzo Poggi")], research, "Bologna") == ["Palazzo Poggi"]
 
 
@@ -189,11 +197,11 @@ def test_odd_shapes_never_raise():
 # --- the whole flow ------------------------------------------------------------------------
 
 
-def _desk(monkeypatch, role, sites=()):
+def _desk(monkeypatch, role, sites=(), landmarks=()):
     desk = FlowDesk(monkeypatch)
     desk.answers["book_context_formatter"] = {**desk.answers["book_context_formatter"], "primary_locations": ["Narnia"]}
     desk.answers["city_formatter"] = {"cities": [_city("Dublin", role, "Ireland")]}
-    desk.answers["landmark_formatter"] = {"landmarks": []}
+    desk.answers["landmark_formatter"] = {"landmarks": list(landmarks)}
     desk.answers["author_formatter"] = {"author_sites": list(sites)}
     return desk
 
@@ -207,13 +215,21 @@ async def test_the_reader_is_told_that_no_places_were_found(monkeypatch):
     assert [e.error_type for e in errors(events)] == ["NoRegions"], "an empty answer is never saved as a good one"
 
 
-async def test_a_book_with_a_setting_is_planned_as_before(monkeypatch):
-    events, _calls = await _desk(monkeypatch, "setting").run("discover", "Ulysses", "James Joyce")
+SWENYS = {"name": "Sweny's Pharmacy", "city": "Dublin", "connection": "Bloom buys soap.", "landmark_type": "in_book"}
+
+
+async def test_a_book_with_a_place_in_its_setting_is_planned_as_before(monkeypatch):
+    events, _calls = await _desk(monkeypatch, "setting", landmarks=[SWENYS]).run("discover", "Ulysses", "James Joyce")
     assert not errors(events) and ready(events, RegionsReady).regions
 
 
+async def test_a_setting_where_nobody_found_a_place_is_no_journey_either(monkeypatch):
+    events, _calls = await _desk(monkeypatch, "setting").run("discover", "Ulysses", "James Joyce")
+    assert [e.error_type for e in errors(events)] == ["NoRegions"]  # ai-private#163
+
+
 async def test_a_journey_left_with_no_stop_ends_as_an_error(monkeypatch):
-    desk = _desk(monkeypatch, "setting")
+    desk = _desk(monkeypatch, "setting", landmarks=[{**SWENYS, "city": "Galway"}])  # so nothing is put back in Dublin
     (city,) = desk.answers["trip_composer"]["itinerary"]["cities"]
     city["stops"] = [_stop("Hodges Figgis", reason="A shop that sells the novel.")]
     events, _calls = await desk.run("discover", "Ulysses", "James Joyce")
