@@ -169,6 +169,11 @@ def test_the_stand_labels_its_filming_park_and_keeps_its_book_stops(reason, role
     "This station was used as a filming location for the adaptation and is where Harry boards the Hogwarts Express.",
     "This station was a filming location for the movie, and Harry boards the Hogwarts Express here.",
     "Harry boards the train at this station used as a filming location for the movie.",
+    # Codex on ai#403: a denied, planned or uncertain use is no filming.
+    "This castle was never used as a filming location for the television adaptation.",
+    "This castle wasn't used as a filming location for the movie.",
+    "This castle was considered as a filming location for the movie.",
+    "This castle may have been used as a filming location for the movie.",
     "This port area reflects the working port life that Annie Proulx studied for the book and was used as a filming location.",
     "This suburban house served as the filming location for 4 Privet Drive. It is where Harry lives in the cupboard under the stairs.",
     "This museum displays original costumes and script materials used in the filming of the movie.",

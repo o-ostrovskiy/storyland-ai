@@ -98,6 +98,14 @@ _JOINED_AFTER = re.compile(
     re.IGNORECASE,
 )
 
+#: "Never used as a filming location", "was considered", "may have been": no evidence that it was.
+_NOT_SURELY = re.compile(
+    r"\b(?:not|never|no|nor|neither|cannot|without|nearly|almost|instead|rather|may|might|could|would|should|perhaps|possibly|"
+    r"probably|likely|reportedly|allegedly|supposedly|rumou?red|believed|thought|said|claimed|planned|proposed|considered|"
+    r"intended|meant|hoped|wanted|rejected|refused|declined|denied|scouted|mistaken(?:ly)?)\b|n['’]t\b",
+    re.IGNORECASE,
+)
+
 
 def _label(value: object) -> str:
     return str(value or "").strip().lower()
@@ -122,6 +130,7 @@ def _says_only_filming(sentence: str) -> bool:
     return bool(
         cue
         and _ON_SCREEN.search(sentence)
+        and not _NOT_SURELY.search(sentence)
         and not _SAYS_MORE.search(_ADAPTATION_OF.sub(" ", sentence))
         and _STARTS_WITH_THE_PLACE.search(sentence)
         and not _JOINED_BEFORE.search(sentence[: cue.start()])
