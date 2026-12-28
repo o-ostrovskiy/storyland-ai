@@ -14,7 +14,9 @@ from core.extraction import extract_expansion_from_state, extract_itinerary_from
 from core.guardrails.linked_places import _about_the_creators_life
 from core.research_places import build_places
 from core.session_state import SessionStateAccessor, SessionStateKeys as Keys
-from core.source_links import _publisher, keep_sourced_linked_stops
+from core.reliable_sources import reliable_name
+from core.route_backfill import _fold
+from core.source_links import keep_sourced_linked_stops
 from evaluation.tools.run_screen_eval import HARD_METRICS, load_cases
 from evaluation.tools.screen_scorers import LINKED_PLACES_SOURCED, score_case
 from models.research import PlaceEntity, ResearchSource
@@ -118,6 +120,24 @@ def test_a_place_where_scenes_were_shot_is_filmed_here():
     assert _museum(both)["screen_claim"] != "linked"
 
 
+def test_the_live_run_of_2026_12_27():
+    """Friends: the research writes the trade mark, the composer does not. The Grand Budapest Hotel: the
+    composer left the source's name out."""
+    shown = "The FRIENDS Experience: The One in New York City"
+    mark = {"name": "The FRIENDS™ Experience: The One in New York City", "city": "Savannah", "landmark_type": "fan_place",
+            "connection": "A permanent exhibition with show costumes and original props. (NYC Tourism + Conventions)"}
+    itinerary = _composed(mark, name=shown, kind="series", grounding_source=None)
+    stop = next(s for s in itinerary["cities"][0]["stops"] if s["name"] == shown)
+    assert (stop["screen_claim"], stop["source_name"]) == ("linked", "NYC Tourism + Conventions")
+    (kept,) = _after(itinerary | {"cities": [{**itinerary["cities"][0], "stops": [stop]}]}, _place(mark["name"], ("iloveny.com", "https://r/ny")))
+    assert kept["source_name"] == "I LOVE NY"
+    hotel = {**MUSEUM, "landmark_type": "inspired", "connection": "The designer cited it as the inspiration. (National Geographic)"}
+    stop = _museum(_composed(hotel, grounding_source=None))
+    (kept,) = _after({"cities": [{"name": "Savannah", "days_suggested": 1, "stops": [stop]}]},
+                     _place(MUSEUM["name"], ("nationalgeographic.com", "https://r/ng"), role="inspired"))
+    assert kept["source_name"] == "National Geographic"
+
+
 def test_a_stop_with_its_own_evidence_keeps_its_claim():
     """The research calls the museum a fan place only, and the composer names the scene that was shot there."""
     assert _museum(_composed(MUSEUM, screen_claim="filmed_here", filming_scene="The bus scene."))["screen_claim"] == "filmed_here"
@@ -198,17 +218,20 @@ def test_the_page_of_the_named_source_comes_first():
     assert stop["grounding_source"] == "https://r/ajc"
 
 
-@pytest.mark.parametrize("title, said, printed", [
-    ("nationalgeographic.com", "National Geographic", "National Geographic"),
-    ("ajc.com", "The Atlanta Journal-Constitution", "The Atlanta Journal-Constitution"),
-    ("friendstheexperience.com", "The FRIENDS Experience", "The FRIENDS Experience"),
-    ("en.wikipedia.org", "Wikipedia", "Wikipedia"),
-    ("foxnews.com", "National Geographic", "foxnews.com"),  # never a name that the page does not bear
-    ("dwell.com", None, "dwell.com"), ("nytimes.com", "Time", "nytimes.com"), ("t.co", "Time", "t.co"),
-    ("news.bbc.co.uk", "BBC", "BBC"), ("the-sun.com", "The Sun", "The Sun"),
+@pytest.mark.parametrize("domain, place, said, printed", [
+    ("nationalgeographic.com", "Grandhotel Pupp", None, "National Geographic"),
+    ("en.wikipedia.org", "Museum", None, "Wikipedia"), ("nytimes.com", "Museum", "Time", "The New York Times"),
+    ("friendstheexperience.com", "The FRIENDS Experience", None, "The FRIENDS Experience"),  # its own site
+    ("friendstheexperience.com", "The FRIENDS Experience: The One in New York City", "The FRIENDS Experience Official Site", "The FRIENDS Experience"),
+    ("visitsavannah.com", "Museum", "Visit Savannah", "Visit Savannah"), ("visitsavannah.com", "Museum", "The Guardian", "visitsavannah.com"),
+    ("loc.gov", "Museum", None, "loc.gov"), ("history.ox.ac.uk", "Museum", None, "history.ox.ac.uk"),
+    # What the live runs of 2026-12-27 brought back, and no proof.
+    ("pelliter.com", "The FRIENDS Experience", "Pelliter", None), ("babelo.io", "Savannah History Museum", "Babelo", None),
+    ("theveryplace.com", "Grandhotel Pupp", "The Very Place", None), ("ryo.co", "The FRIENDS Experience", None, None),
+    ("reddit.com", "Museum", "Reddit", None), ("notnytimes.com", "Museum", None, None), ("visit.example.com", "Museum", None, None),
 ])
-def test_the_printed_name_belongs_to_the_page(title, said, printed):
-    assert _publisher(title, said) == printed
+def test_only_a_reliable_site_is_proof_and_it_keeps_its_own_name(domain, place, said, printed):
+    assert reliable_name(domain, place, said, _fold) == printed
 
 
 @pytest.mark.parametrize("places", [

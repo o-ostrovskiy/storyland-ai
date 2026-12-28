@@ -35,7 +35,8 @@ from urllib.parse import urlsplit
 from common.logging import get_logger
 from core.guardrails.city_days import fit_days_to_stops
 from core.guardrails.journey_text import drop_removed_city_mentions
-from core.guardrails.linked_places import LINKED, MAX_LINKED
+from core.guardrails.linked_places import LINKED, MAX_LINKED, without_marks
+from core.reliable_sources import reliable_name
 from core.route_backfill import _PARENS, _fold, _same_city
 from models.place_key import resolve_country_name
 from models.research import PlaceEntity, ResearchSource
@@ -51,6 +52,7 @@ def _names(name: object) -> Set[str]:
     """"The Herzen House (Griboyedov House)" -> herzen house griboyedov house, herzen house, griboyedov house."""
     if not isinstance(name, str):
         return set()
+    name = without_marks(name)
     out = set()
     for text in (name, _PARENS.sub(" ", name), *_PARENS.findall(name)):
         folded = _fold(text)
@@ -112,15 +114,6 @@ def attach_source_links(
     return attached
 
 
-#: Pages that anyone can write, and shops that sell visits: no source for a link between a
-#: place and a film (Olga, 2026-12-26: "each needs a reliable source").
-_NO_SOURCE = (
-    "reddit.com", "quora.com", "pinterest.com", "facebook.com", "instagram.com", "tiktok.com", "youtube.com", "x.com",
-    "twitter.com", "threads.net", "tumblr.com", "medium.com", "substack.com", "blogspot.com", "wordpress.com", "fandom.com",
-    "wikia.com", "tripadvisor.com", "yelp.com", "booking.com", "getyourguide.com", "viator.com", "airial.travel",
-)
-
-
 def _domain(page: ResearchSource) -> Optional[str]:
     """The page's site. Google gives it as the title ("nationalgeographic.com"), because the address is its
     redirect. A page with another title is known by its own address; behind a redirect it is not known."""
@@ -130,24 +123,6 @@ def _domain(page: ResearchSource) -> Optional[str]:
         if text.endswith("google.com"):
             return None
     return text.removeprefix("www.") or None
-
-
-def _publisher(domain: str, said: object) -> str:
-    """The name to print beside the link, always one that belongs to the linked page.
-
-    ``said`` is the name in the journey ("National Geographic"). It is used only when it is
-    the site's own name, in words or in initials (The Atlanta Journal-Constitution, ajc.com):
-    "Time" is not nytimes.com. Otherwise the site is named as it is.
-    """
-    small = ("the", "a", "an", "of", "and")
-    names = [w for w in _fold(said).split() if w not in small] if isinstance(said, str) else []
-    for label in domain.replace("-", "").split(".")[:-1] if names else []:
-        rest = label
-        for word in sorted(names, key=len, reverse=True):
-            rest = rest.replace(word, " ", 1) if word in rest else "?"
-        if set(rest.split()) <= set(small) or (len(names) > 1 and label == "".join(w[0] for w in names)):
-            return said.strip()
-    return domain
 
 
 def _source_of(stop: dict, city: dict, places: List[PlaceEntity], oldest: datetime) -> Optional[tuple]:
@@ -160,12 +135,15 @@ def _source_of(stop: dict, city: dict, places: List[PlaceEntity], oldest: dateti
         # An exhibition in the hotel is no proof that the hotel inspired the film.
         if place.role == stop.get("link_kind") and _is_the_place(place, names, town, city.get("country")) and _link(place, oldest):
             pages += [s for s in place.sources if s.uri.startswith(("https://", "http://"))]
-    said = stop.get("source_name")
+    name, said = without_marks(stop.get("name")), stop.get("source_name")
     named = [
-        (page.uri, _publisher(domain, said)) for page in pages
-        if (domain := _domain(page)) and not f".{domain}".endswith(tuple("." + end for end in _NO_SOURCE))
+        (page.uri, printed) for page in pages
+        if (domain := _domain(page)) and (printed := reliable_name(domain, name, said, _fold))
     ]
-    return next((n for n in named if said and n[1] == said), named[0] if named else None)
+    if not named:
+        logger.info("linked_stop_without_proof", stop=stop.get("name"), pages=[_domain(p) for p in pages])
+    # The page that the research itself names comes first, then the best supported one.
+    return next((n for n in named if said and _fold(n[1]) == _fold(said)), named[0] if named else None)
 
 
 def keep_sourced_linked_stops(

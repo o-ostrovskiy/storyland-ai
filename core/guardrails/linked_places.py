@@ -61,6 +61,18 @@ def _about_the_creators_life(creator: str, *texts: object) -> bool:
     return any(isinstance(t, str) and life.search(t) for t in texts)
 
 
+def without_marks(name: object) -> str:
+    """"The FRIENDS™ Experience" without the sign: folded, "™" becomes the letters "tm", and the
+    live run of 2026-12-27 lost the exhibition over it."""
+    return re.sub(r"[™®©℠]", "", str(name or ""))
+
+
+def _source_in(connection: object) -> Optional[str]:
+    """The source that the research names at the end of its line: "… (National Geographic)"."""
+    found = re.search(r"\(([^()]{2,80})\)[\s.]*$", connection) if isinstance(connection, str) else None
+    return found.group(1).strip() if found else None
+
+
 def _has_its_own_evidence(stop: dict) -> bool:
     """A "filmed here" stop with its scene, or a story place with its source: the checks for
     those claims judge it, and a museum's label does not take it away."""
@@ -101,12 +113,16 @@ def settle_linked_stops(
                 continue
 
             def here(places: Iterable[dict]) -> List[dict]:
-                return [m for m in places if _is_place(stop.get("name"), m.get("name"), town.split()) and _is_there(stop, town, m)]
+                return [
+                    m for m in places
+                    if _is_place(without_marks(stop.get("name")), without_marks(m.get("name")), town.split()) and _is_there(stop, town, m)
+                ]
 
             found = here(marks)
             labels = [re.sub(r"[\s-]+", "_", _label(m.get("landmark_type"))) for m in found]
             # The Sherlock Holmes Museum is not a stop called "Sherlock Holmes": for this claim the names are the same.
-            kind = next((k for m, k in zip(found, labels) if k in LINK_KINDS and _names(stop.get("name")) & _names(m.get("name"))), None)
+            mark = next((m for m, k in zip(found, labels) if k in LINK_KINDS and _names(stop.get("name")) & _names(m.get("name"))), None)
+            kind = labels[found.index(mark)] if mark else None
             claimed = stop.get("screen_claim") == LINKED
             if kind is None and not claimed:
                 continue
@@ -134,7 +150,9 @@ def settle_linked_stops(
             said = stop.get("grounding_source")
             stop.update(
                 screen_claim=LINKED, link_kind=kind, link_work=work_kind, match_type="vibe", filming_scene=None, grounding_source=None,
-                source_name=said.strip() if isinstance(said, str) and said.strip() and "://" not in said else None,
+                # The composer often leaves the name out; the research has it.
+                source_name=_source_in(mark.get("connection"))
+                or (said.strip() if isinstance(said, str) and said.strip() and "://" not in said else None),
             )
             if _label(stop.get("type")).replace(" ", "_") == "filming_location":
                 stop["type"] = "museum" if kind == "fan_place" else "landmark"

@@ -387,6 +387,7 @@ storyland-ai/
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
+│   ├── reliable_sources.py # The sites that may prove a place's link to a film (ai-private#140)
 │   ├── source_links.py # The page behind a saved place, on the stop that names it (ai-private#9)
 │   ├── stored_journey.py # A saved Library journey as the input of an expand (ai-private#176)
 │   ├── research_places.py # Validated discovery output → one entity per place (ADR #52)
