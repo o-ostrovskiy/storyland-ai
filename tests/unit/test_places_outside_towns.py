@@ -75,6 +75,13 @@ def test_a_place_with_a_neighbor_under_its_heading_stays(name):
     assert _shape(_journey(headings, [_mark(name, "Somewhere")])) == [(name, [name, "Old Trailhead"])]
 
 
+def test_places_join_the_section_that_the_region_already_has():
+    headings = [("Elbow Falls", ["Elbow Falls"]), ("Kananaskis Country", ["Old Trailhead"]), ("Goat Creek", ["Goat Creek"])]
+    itinerary = _journey(headings, KANANASKIS)
+    assert _shape(itinerary) == [("Kananaskis Country", ["Old Trailhead", "Elbow Falls", "Goat Creek"])]
+    assert itinerary["cities"][0]["overview"] == "About Kananaskis Country."
+
+
 def test_a_region_without_a_text_does_not_borrow_one():
     itinerary = _journey([(n, [n]) for n in list(SPOTS)[:2]], KANANASKIS, {**REGION, "highlights": ""})
     assert itinerary["cities"][0]["overview"] == ""

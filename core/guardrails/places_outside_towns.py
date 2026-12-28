@@ -80,14 +80,20 @@ def group_places_of_the_region(
             if heading and isinstance(city, dict) and len(city.get("stops") or []) == 1
             and any(stop is city["stops"][0] and town_key(heading) in map(town_key, where.split(",")) for stop, where in places)
         ]
-        if len(inside) < 2:
-            continue
-        first = inside[0]
-        # The first place's own text would be wrong over all of them.
-        first.update(
-            name=heading, overview=str(region.get("highlights") or "").strip(), overview_highlights=[],
-            stops=[city["stops"][0] for city in inside],
+        alone = [city["stops"][0] for city in inside]
+        # The composer may have a section for the region already: a second one would share its name.
+        first = next(
+            (c for c in itinerary.get("cities") or [] if isinstance(c, dict) and town_key(c.get("name")) == town_key(heading)
+             and not any(c is city for city in inside)), None,
         )
+        if first is not None and alone:
+            first["stops"] = [*(first.get("stops") or []), *alone]
+        elif len(inside) >= 2:
+            first = inside[0]
+            # The first place's own text would be wrong over all of them.
+            first.update(name=heading, overview=str(region.get("highlights") or "").strip(), overview_highlights=[], stops=alone)
+        else:
+            continue
         itinerary["cities"] = [c for c in itinerary["cities"] if c is first or not any(c is other for other in inside)]
         logger.info("places_outside_towns_grouped", region=heading, stops=len(first["stops"]))
     return fit_days_to_stops(itinerary)
