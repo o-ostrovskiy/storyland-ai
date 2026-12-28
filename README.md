@@ -371,7 +371,8 @@ storyland-ai/
 │       ├── screen_v2.json        # Film and series overlay (history)
 │       ├── screen_v3.json        # Film and series overlay (history)
 │       ├── screen_v4.json        # Film and series overlay (history): story places searched as hard as filming places
-│       ├── screen_v6.json        # Film and series overlay in use (agents/work_prompts.py): v5 + no target number of places, labels for filmed and set, neighborhoods, region names
+│       ├── screen_v7.json        # Film and series overlay in use (agents/work_prompts.py): v6 + places linked to the film (what inspired it, a museum about it)
+│       ├── screen_v6.json        # Film and series overlay (history): v5 + no target number of places, labels for filmed and set, neighborhoods, region names
 │       └── screen_v5.json        # v4 + no filming words on a story-only stop, every listed place kept in a region
 │
 ├── core/                # Transport-agnostic orchestration & SDK
@@ -386,6 +387,7 @@ storyland-ai/
 │   ├── route_backfill.py # Puts back in_book/model places the composer left out of a route city (ai-private#108)
 │   ├── guard_counts.py # What the grounding guards changed, for an eval that asks (ai-private#30)
 │   ├── address_locality.py # Which city an address names, read by position (ai-private#16)
+│   ├── reliable_sources.py # The sites that may prove a place's link to a film (ai-private#140)
 │   ├── source_links.py # The page behind a saved place, on the stop that names it (ai-private#9)
 │   ├── stored_journey.py # A saved Library journey as the input of an expand (ai-private#176)
 │   ├── research_places.py # Validated discovery output → one entity per place (ADR #52)

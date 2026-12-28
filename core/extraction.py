@@ -46,6 +46,7 @@ from core.guardrails.journey_text import (
     drop_town_only_book_stops,
     merge_same_address_stops,
 )
+from core.guardrails.linked_places import LINKED, LINKED_FIELDS, clear_linked_claims, settle_linked_stops
 from core.guardrails.places_outside_towns import group_places_of_the_region, stops_outside_towns
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
@@ -83,10 +84,16 @@ def validate_trip_itinerary(value: object) -> Optional[dict]:
         return None
 
     try:
-        validated = TripItinerary.model_validate(value)
-        return validated.model_dump()
+        validated = TripItinerary.model_validate(value).model_dump()
     except ValidationError:
         return None
+    # Code wrote these on a linked stop, and the model's schema has no slot for them. An
+    # expansion validates the journey again, which would lose them (Codex on ai#412).
+    for city, checked in zip(value["cities"], validated["cities"]):
+        for stop, kept in zip(city["stops"], checked["stops"]) if isinstance(city, dict) else ():
+            if isinstance(stop, dict) and kept["screen_claim"] == LINKED:
+                kept.update({key: stop[key] for key in LINKED_FIELDS if key in stop})
+    return validated
 
 
 def validate_composer_envelope(value: object) -> Optional[Tuple[dict, list]]:
@@ -1029,6 +1036,19 @@ def extract_itinerary_from_response(
             and SessionStateKeys.LANDMARK_DISCOVERY not in (getattr(state_accessor, "unverified_discovery", None) or ())
             else None
         )
+        # ai-private#140: a place that inspired the film, or a museum about it. First, so
+        # that no check below reads its lines as evidence for another claim.
+        if flow == "local_atmosphere":
+            itinerary_dict = clear_linked_claims(itinerary_dict)
+        else:
+            itinerary_dict = settle_linked_stops(
+                itinerary_dict,
+                state_accessor.work_kind,
+                searched_film_places,
+                None if "author_sites" in (getattr(state_accessor, "unverified_discovery", None) or ())
+                else getattr(state_accessor, "author_sites", None),
+                creator=getattr(state_accessor, "author", "") or "",
+            )
         # ai-private#193: a mountain or a lake is a place, also under a heading of its own name.
         outside_towns = stops_outside_towns(
             itinerary_dict, state_accessor.work_kind, searched_film_places, getattr(state_accessor, "city_discovery", None)
@@ -1256,8 +1276,9 @@ def extract_expansion_from_state(
     ``searched`` whether it left a search receipt (None: not known).
     """
     expansion = downgrade_unsupported_set_here_claims(
-        sanitize_expansion_explanations(
-            validate_expansion_result(state_accessor.last_expansion)
+        clear_linked_claims(
+            sanitize_expansion_explanations(validate_expansion_result(state_accessor.last_expansion)),
+            stops_path="expansion",
         ),
         state_accessor.work_kind,
         stops_path="expansion",

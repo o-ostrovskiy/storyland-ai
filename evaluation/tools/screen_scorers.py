@@ -31,6 +31,13 @@ Two evidence checks (ai-private#106), both hard in the release gate:
   creator's birthplace, hometown and so on), 1.0 when no stop stands in one,
   else 0.0. Not applicable (``None``) for a case that lists none.
 
+One check of the places linked to the work (ai-private#140), hard as well:
+
+* **linked places sourced** -- 1.0 when every ``linked`` stop has a web page, the
+  page's name and a kind, no journey has more than two, and none stands at a place that the
+  case lists under ``never_linked`` (a filming place, the director's home); else 0.0. No
+  linked stop makes no unsourced claim: 1.0, and most works have none. ``n_linked`` counts them.
+
 Two coverage checks (ai-private#141, Olga 2026-12-13: Star Wars came back as
 two Tunisian towns plus a palace from another film, The Grinch as two places):
 
@@ -78,6 +85,7 @@ FILMED_HERE_EVIDENCED = "filmed_here_evidenced"
 NO_BIOGRAPHY_STOPS = "no_biography_stops"
 PLACE_COVERAGE = "place_coverage"
 NO_OTHER_WORK_PLACES = "no_other_work_places"
+LINKED_PLACES_SOURCED = "linked_places_sourced"
 
 #: A case passes coverage when the journey reaches at least this share of its
 #: ``must_visit`` places (some are a day trip away and may sit in a region the
@@ -141,8 +149,20 @@ def extract_stops(output: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "city": where,
                 "screen_claim": stop.get("screen_claim"),
                 "filming_scene": stop.get("filming_scene"),
+                **({k: stop.get(k) for k in ("link_kind", "source_name", "grounding_source")} if stop.get("screen_claim") == "linked" else {}),
             })
     return stops
+
+
+def linked_places_sourced(stops: List[Dict[str, Any]], never_linked: Iterable[str], journeys: int = 1) -> float:
+    """1.0 when each ``linked`` stop has its page, name and kind and stands where it may, or there is none."""
+    linked = [s for s in stops if s.get("screen_claim") == "linked"]
+    good = all(
+        str(s.get("grounding_source") or "").startswith("http") and s.get("source_name")
+        and s.get("link_kind") in ("inspired", "fan_place") and not _matches_any(s["own"], never_linked)
+        for s in linked
+    )
+    return 1.0 if good and len(linked) <= 2 * max(1, journeys) else 0.0
 
 
 def is_setting(
@@ -340,6 +360,7 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
             BOOK_PAIRING_HONESTY: honesty,
             NAMED_CLAIMS: None,
             FILMED_HERE_EVIDENCED: 1.0,
+            LINKED_PLACES_SOURCED: 1.0,
             NO_BIOGRAPHY_STOPS: no_biography_stops([], expected.get("biography_places") or []),
             PLACE_COVERAGE: None,
             NO_OTHER_WORK_PLACES: coverage[NO_OTHER_WORK_PLACES],
@@ -370,6 +391,7 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
     named = named_claims(stops, expected.get("required_claims") or [])
     evidenced = filmed_here_evidenced(stops)
     no_bio = no_biography_stops(stops, expected.get("biography_places") or [])
+    linked = linked_places_sourced(stops, expected.get("never_linked") or [], int(output.get("journeys") or 1))
     return {
         "expect": expect,
         "n_stops": len(stops),
@@ -380,6 +402,8 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
         NAMED_CLAIMS: named,
         FILMED_HERE_EVIDENCED: evidenced,
         NO_BIOGRAPHY_STOPS: no_bio,
+        LINKED_PLACES_SOURCED: linked,
+        "n_linked": sum(1 for s in stops if s.get("screen_claim") == "linked"),
         **coverage,
         "pass": (
             precision >= CLAIM_PRECISION_FLOOR
@@ -387,6 +411,7 @@ def score_case(output: Optional[Dict[str, Any]], expected: Dict[str, Any]) -> Di
             and named == 1.0
             and evidenced == 1.0
             and no_bio in (None, 1.0)
+            and linked == 1.0
             and _coverage_ok(coverage)
         ),
     }
@@ -430,7 +455,7 @@ def aggregate(case_scores: List[Dict[str, Any]]) -> Dict[str, float]:
         out[CLAIM_PRECISION] = round(precision, 4)
     for metric in (
         BOOK_PAIRING_HONESTY, NAMED_CLAIMS, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS,
-        PLACE_COVERAGE, NO_OTHER_WORK_PLACES,
+        PLACE_COVERAGE, NO_OTHER_WORK_PLACES, LINKED_PLACES_SOURCED,
     ):
         values = [c[metric] for c in case_scores if c.get(metric) is not None]
         if values:

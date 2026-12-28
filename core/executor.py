@@ -108,6 +108,8 @@ from .extraction import (
     filter_grounded_recommendations,
     validate_composer_envelope,
     validate_trip_itinerary,
+    _city_names,
+    _drop_suggestions_naming_removed_cities,
     _matches_city_as_standalone_word,
 )
 from .prompts import (
@@ -154,7 +156,7 @@ from .run_harness import (
 )
 from .session_state import SessionStateAccessor, SessionStateKeys
 from .shared_runs import Seat, SharedRuns
-from .source_links import attach_source_links
+from .source_links import attach_source_links, keep_sourced_linked_stops
 from .types import ExecutorConfig
 
 logger = get_logger("storyland.core.executor")
@@ -1660,6 +1662,11 @@ class WorkflowExecutor:
                 return
 
             itinerary_data, suggestions = result
+            towns = _city_names(itinerary_data)
+            itinerary_data = await self._source_linked_stops(itinerary_data, state, job_id)
+            left = _city_names(itinerary_data)
+            if towns - left:  # a chip for a removed town would add places to another one
+                suggestions = _drop_suggestions_naming_removed_cities(suggestions, towns - left, left)
             # ai-private#106: on a film or series, the screen checks can drop
             # every stop (no filming scene, no claim). The composer's
             # summary may still narrate the dropped city, so an empty
@@ -1732,6 +1739,19 @@ class WorkflowExecutor:
         )
         async for ev in run_guarded(body(), spec):
             yield ev
+
+    async def _source_linked_stops(self, itinerary: dict, state: SessionStateAccessor, job_id: str) -> dict:
+        """A place linked to the film stays only with a page that says so (ai-private#140).
+        With no research store, or on a fault, there is no page, so these stops go."""
+        if state.work_kind not in SCREEN_WORK_KINDS:
+            return itinerary
+        places, max_age = [], self._config.source_link_max_age_days
+        try:
+            if self._research_store is not None and max_age > 0:
+                places = await self._research_store.places(work_id(state.work_kind, state.book_title, state.author))
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            logger.error("linked_sources_failed", job_id=job_id[:8], error=str(exc), error_type=type(exc).__name__)
+        return keep_sourced_linked_stops(itinerary, places or [], max_age)
 
     async def _attach_source_links(
         self, itinerary: dict, state: SessionStateAccessor, job_id: str

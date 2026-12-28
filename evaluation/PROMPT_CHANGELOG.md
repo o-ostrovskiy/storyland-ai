@@ -4,6 +4,20 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## screen_v7: places linked to the film — 2026-12-27
+
+**Why:** ai-private#140. Olga, 2026-12-26: a film or series journey may also have a place that inspired it and a place that fans visit, at most two together, each with a reliable source, never the director's home or workplace. On 2026-12-27 she chose one label for both: "Linked to the film" / "Linked to the series".
+
+| Agent | Change |
+|---|---|
+| `landmark_researcher` | Item 3 is now LINKED PLACES, with two labels: INSPIRED and FAN_PLACE. At most 2 of each, in or near the researched cities, each with a source that says so; none is a correct answer. |
+| `landmark_formatter` | Keeps the labels (`inspired`, `fan_place`) and ends the connection with the source's name in brackets. |
+| `trip_composer` (Step 6) | A third claim, `linked`: `vibe`, no `filming_scene`, the source's name in `grounding_source`, at most 2 in the journey, named only in its own stop. |
+
+In code (`core/guardrails/linked_places.py`, `core/source_links.py`): the claim comes from the label of a researcher that searched; a place where scenes were shot stays "filmed here"; a stop without a saved page from a trusted site (`core/reliable_sources.py`) is removed. `SCREEN_PROMPT_VERSION = "screen_v7"`; saved film discoveries refill, and books do not read this file. **Eval (2026-12-27, Olga's yes, about $1.30):** `screen_linked_v1`, six runs on three titles: every case passes and no false place came back. The research found the known place in five runs; the final code keeps it in four, because one had only a blog behind it. The runs led to three fixes in code (the ™ sign in a name, the source's name taken from the research, a list of trusted sites) and one line in the researcher's prompt (search for the place's own page). `screen_v1`, 17 titles, one run (2026-12-28, her yes, about $3.12): `RELEASE: ALLOWED`, 14 pass (12 on screen_v6), `claim_precision` 1.0 (0.95), `named_claims` 0.92 (0.83), `place_coverage` 0.88 (0.50), `linked_places_sourced` 1.0. One run differs from the next, so part of the gain may be chance. One title got a linked stop: *The Great Gatsby* (2013), Old Westbury Gardens, with Wikipedia as its source. *Brokeback Mountain* failed because an older check emptied one region; it has its own card.
+
+---
+
 ## screen_v6: every sourced place, and a label for "filmed and set" — 2026-12-26
 
 **Why:** ai-private#113, #129 and #140. The landmark researcher for films still aimed for "3-5 landmarks". *Amélie*'s café came back as "filmed here" only. Regions were called "Italian Filming Sites".

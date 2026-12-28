@@ -66,6 +66,7 @@ class PlaceEntity(BaseModel):
         description=(
             "How the place belongs to the work. Landmarks: in_book, model, experience, "
             "scenic_stop, route_point, filmed_only, mood_only (a film or series: in_work instead of in_book, "
+            "inspired and fan_place for places linked to it, "
             "older films also related_to_setting). "
             "Others: setting (city; filming_location when only an adaptation was shot there), author_site, "
             "filming_location, story_location"

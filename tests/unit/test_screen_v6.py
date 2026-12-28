@@ -29,7 +29,7 @@ FILM = WorkRef(kind="film", title="Amélie", creator="Jean-Pierre Jeunet", year=
 @pytest.mark.parametrize("kind", ["film", "series"])
 def test_the_landmark_researcher_has_no_target_number(kind):
     text = for_kind(kind).landmark_researcher
-    assert SCREEN_PROMPT_VERSION == "screen_v6"
+    assert SCREEN_PROMPT_VERSION in ("screen_v6", "screen_v7")
     assert "3-5" not in text and "GOAL:" not in text and "suggested for atmosphere" not in text
     assert "EVERY filming spot" in text and "EVERY real place where its story happens" in text
     # Atmosphere follows the book prompt's rule.
@@ -56,7 +56,8 @@ def test_the_hash_in_the_trace_moves():
 def test_the_label_goes_from_the_researcher_to_the_composer():
     prompts = for_kind("film")
     assert "- FILMED_AND_SET:" in prompts.landmark_researcher
-    assert '"filmed_and_set", "filmed", "set", "mood_only". Never turn "filmed_and_set" into "filmed"' in prompts.landmark_formatter
+    assert '"filmed_and_set", "filmed", "set", ' in prompts.landmark_formatter
+    assert 'Never turn "filmed_and_set" into "filmed"' in prompts.landmark_formatter
     assert 'landmark_type "filmed_and_set", a real setting also used for filming) is ALWAYS "set_here"' in prompts.trip_composer
     assert "address: with the neighborhood or district before the city when the place has one" in prompts.trip_composer
     assert "Step 2c is for books only" in prompts.trip_composer

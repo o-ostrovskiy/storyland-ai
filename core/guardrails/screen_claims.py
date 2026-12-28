@@ -20,9 +20,8 @@ Stops are never upgraded. "Filmed here" needs evidence too (ai-private#106):
   ``set_here`` stops above included. The filming scene is the schema's evidence
   slot for that claim; a stop without one has no claim it can honestly carry
   (an original film once got its director's birthplace as "Filmed here");
-* a composed stop whose claim is neither ``filmed_here`` nor ``set_here`` is
-  **dropped** too (2026-12-07): a screen journey has no third, unclaimed kind
-  of stop. Expansions are exempt (see ``drop_unclaimed_screen_stops``).
+* a composed stop with no claim is **dropped** too (2026-12-07): a screen
+  journey has no unclaimed kind of stop. Expansions are exempt (see ``drop_unclaimed_screen_stops``).
 
 One narrow exception runs first (2026-12-09, ``claim_evidenced_setting_stops``):
 an unclaimed stop that already carries the full "set here" evidence (a
@@ -62,7 +61,8 @@ SCREEN_WORK_KINDS = frozenset({"film", "series"})
 _STRONG_MATCH_TYPES = ("literal", "historical")
 _WEAKER_CLAIM = "filmed_here"
 _WEAKER_MATCH_TYPE = "vibe"
-_SCREEN_CLAIMS = ("filmed_here", "set_here")
+# "linked" since 2026-12-27 (core/guardrails/linked_places.py).
+_SCREEN_CLAIMS = ("filmed_here", "set_here", "linked")
 
 
 def _stops(holder: Optional[dict], stops_path: str) -> Iterator[dict]:
@@ -438,11 +438,12 @@ def drop_town_only_screen_stops(
 def drop_unclaimed_screen_stops(
     holder: Optional[dict], work_kind: object, keep: Iterable[dict] = ()
 ) -> Optional[dict]:
-    """Drop every composed stop whose claim is neither ``filmed_here`` nor ``set_here``.
+    """Drop every composed stop that carries no claim.
 
-    A film or series journey has exactly two kinds of stop (ADR #46,
-    2026-12-07). A stop the composer left unclaimed (the schema default is
-    ``None``) is not a third kind: it is a place the composer could not tie to
+    A film or series journey has three kinds of stop: filmed here, the story
+    happens here, and since 2026-12-27 a place linked to the work
+    (ADR #46, ``linked_places.py``). A stop the composer left unclaimed (the
+    schema default is ``None``) is not a kind of its own: it is a place the composer could not tie to
     a filmed scene or to the story's setting, such as the creator's hometown.
     A city this check empties goes with it, as in
     ``drop_filmed_here_without_filming_scene``.

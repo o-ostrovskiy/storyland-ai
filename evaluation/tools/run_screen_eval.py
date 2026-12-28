@@ -33,6 +33,7 @@ Usage:
 
 import json
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -53,6 +54,7 @@ from evaluation.tools.screen_scorers import (  # noqa: E402
     CLAIM_PRECISION,
     CLAIM_PRECISION_FLOOR,
     FILMED_HERE_EVIDENCED,
+    LINKED_PLACES_SOURCED,
     NAMED_CLAIMS,
     NO_BIOGRAPHY_STOPS,
     NO_OTHER_WORK_PLACES,
@@ -65,7 +67,9 @@ DATASET_NAME = "screen_v1"
 EVALSET_FILE = "evaluation/screen_v1.evalset.json"
 
 MIN_PASS_RATE = 0.0  # the card gates on the two metrics, not on a per-case pass rate
-HARD_METRICS = (BOOK_PAIRING_HONESTY, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS, NO_OTHER_WORK_PLACES)
+HARD_METRICS = (
+    BOOK_PAIRING_HONESTY, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS, NO_OTHER_WORK_PLACES, LINKED_PLACES_SOURCED,
+)
 METRIC_FLOORS = {CLAIM_PRECISION: CLAIM_PRECISION_FLOOR}
 
 
@@ -131,7 +135,7 @@ def log_to_langfuse(summary: Dict[str, Any], outputs: Dict[str, Any]) -> None:  
                 span.score_trace(name="case_pass", value=float(case["pass"]))
                 for metric in (
                     CLAIM_PRECISION, BOOK_PAIRING_HONESTY, NAMED_CLAIMS, FILMED_HERE_EVIDENCED, NO_BIOGRAPHY_STOPS,
-                    PLACE_COVERAGE, NO_OTHER_WORK_PLACES,
+                    PLACE_COVERAGE, NO_OTHER_WORK_PLACES, LINKED_PLACES_SOURCED,
                 ):
                     if case.get(metric) is not None:
                         span.score_trace(name=metric, value=float(case[metric]))
@@ -165,7 +169,12 @@ async def generate_outputs(
     config = load_config()
     configure_logging(level=config.log_level, enable_adk_debug=config.enable_adk_debug)
     exec_config = ExecutorConfig.from_config(config)
-    configure_research(exec_config, reuse_research)  # a cached answer may be from an older prompt
+    # A cached answer may be from an older prompt, so a live run reuses nothing. It still keeps
+    # its own research, in a new folder: a linked place stays only with a saved page (ai-private#140).
+    if reuse_research:
+        configure_research(exec_config, True)
+    else:
+        configure_research(exec_config, True, store_dir=tempfile.mkdtemp(prefix="screen-eval-research-"))
     exec_config.use_database = False
     executor = WorkflowExecutor(exec_config)
 
@@ -211,6 +220,7 @@ async def generate_outputs(
                         itinerary = ev.itinerary
                         if hasattr(itinerary, "model_dump"):
                             itinerary = itinerary.model_dump()
+                        record["journeys"] = record.get("journeys", 0) + 1
                         record["itinerary"]["cities"].extend((itinerary or {}).get("cities", []))
                     elif isinstance(ev, WorkflowError):
                         record["errors"].append(f"compose: {ev.message}")

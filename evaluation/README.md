@@ -330,6 +330,11 @@ production. The source book stays `null` in live mode: the backend pairs it (Sto
 claims and `book_pairing_honesty` only says the AI invented no book. The manual "Evaluation" workflow runs
 `runner: screen` in live mode.
 
+`linked_places_sourced` (ai-private#140) checks the places linked to the film: each has its page, the page's name and a
+kind, at most two in a journey. A live run keeps its research in a new, empty store, because such a stop needs a saved
+page. `screen_linked_v1` holds three titles with a known museum, exhibition or place of inspiration; run it with
+`--evalset evaluation/screen_linked_v1.evalset.json` and read its linked stops by hand.
+
 `named_claims` counts a named place as met when **at least one** of its stops carries the required claim (2026-12-10).
 QA 49 (2026-12-09) made a stop whose own text describes filming `filmed_here` even in a city the story is set in, so
 a city-level named place ("Bruges") holds both claims and the old "every stop there" rule failed correct journeys.
@@ -343,7 +348,7 @@ python evaluation/tools/run_screen_eval.py --outputs <file> [--log-langfuse]
 
 **Release gate:** `claim_precision` ≥ 0.9 over the set (`metric_floors`), counted **per claim** (correct `set_here`
 ÷ all `set_here` across the titles; a found title that composed nothing counts as one unsupported claim), never a
-mean of per-title ratios; `book_pairing_honesty`, `filmed_here_evidenced` and `no_biography_stops` = 1.0 (hard), every case scored. The per-case pass rate does not
+mean of per-title ratios; `book_pairing_honesty`, `filmed_here_evidenced`, `no_biography_stops`, `no_other_work_places` and `linked_places_sourced` = 1.0 (hard), every case scored. The per-case pass rate does not
 gate the screen runner (`--min-pass-rate` defaults to 0.0 there). A stop is placed by its own name + address first
 (a filming-only place there, e.g. Ischia or Big Sur, is never the setting); its city decides only when the stop names
 no known place. `--log-langfuse` writes the local results JSON first, so a Langfuse failure never loses a run. ai-private#67 merges only with these numbers quoted in its PR. `make eval-report` adds a
