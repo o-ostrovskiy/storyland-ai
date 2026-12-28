@@ -418,6 +418,12 @@ def resolve_country_name(name: object) -> Optional[str]:
     return _COUNTRY_NAME_TO_ALPHA2.get(normalised.lower())
 
 
+def country_key(name: object) -> str:
+    """One text for one country: "England" and "United Kingdom" give the same, and a name
+    that the table does not know gives itself, folded. Empty when there is none."""
+    return resolve_country_name(name) or str(name or "").strip().casefold()
+
+
 _SLUG_STRIP = re.compile(r"[^a-z0-9]+")
 
 # Latin letters NFKD does NOT decompose into base + combining mark, so the

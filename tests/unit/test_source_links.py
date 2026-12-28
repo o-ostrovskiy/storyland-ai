@@ -92,10 +92,18 @@ def test_a_town_researched_in_two_countries_needs_both_countries(stop_country, p
     (_towns("United Kingdom", "Canada"), "Canada", "Canada"),
     (_towns("England", "United Kingdom"), "United Kingdom", None),
     (_towns("United Kingdom") + _towns("Canada", name="Toronto"), "United Kingdom", None),
-], ids=["both countries are known", "two names of one country", "the other country has another town"])
+    (_towns("United Kingdom") + _towns("South Africa", name="East London"), "United Kingdom", None),
+], ids=["both countries are known", "two names of one country", "the other country has another town",
+        "the other country has a longer name with this one in it"])
 def test_a_town_that_is_not_in_doubt_keeps_its_links(towns, stop_country, place_country):
     hall = _place("City Hall", SWENY, city="London", country=place_country)
     assert _source_after(_journey("City Hall", city="London", country=stop_country), *towns, hall) == SWENY
+
+
+def test_a_town_written_with_its_province_is_the_same_town():
+    hall = _place("City Hall", SWENY, city="London")
+    towns = _towns("United Kingdom") + _towns("Canada", name="London, Ontario")
+    assert _source_after(_journey("City Hall", city="London", country="Canada"), *towns, hall) == "Chapter 5"
 
 
 def test_the_saved_research_of_two_londons_gives_no_link():

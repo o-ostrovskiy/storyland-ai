@@ -32,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, List, Optional, Set
 
 from common.logging import get_logger
-from core.route_backfill import _PARENS, _fold, _same_city
+from core.route_backfill import _PARENS, _city_key, _fold, _same_city
 from models.place_key import resolve_country_name
 from models.research import PlaceEntity
 
@@ -74,9 +74,15 @@ def _another_country(a: object, b: object) -> bool:
     return one is not None and other is not None and one != other
 
 
+def _town_key(city: object) -> frozenset:
+    return _city_key(str(city or "").split(",")[0])
+
+
 def _in_two_countries(city: object, places: Iterable[PlaceEntity]) -> bool:
-    """The research names towns of this name in more than one country."""
-    found = {resolve_country_name(p.country) for p in places if p.kind == "city" and _same_city(p.city, city)}
+    """The research names towns of this name in more than one country. "London, Ontario" is a
+    London; East London is not, though ``_same_city`` takes it for one."""
+    town = _town_key(city)
+    found = {resolve_country_name(p.country) for p in places if p.kind == "city" and town and _town_key(p.city) == town}
     return len(found - {None}) > 1
 
 
