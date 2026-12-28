@@ -43,6 +43,11 @@
       "flow": "screen"
     },
     {
+      "evalset_file": "evaluation/screen_linked_v1.evalset.json",
+      "dataset_name": "screen_linked_v1",
+      "flow": "screen"
+    },
+    {
       "evalset_file": "evaluation/storyland_eval.evalset.json",
       "dataset_name": "storyland_eval",
       "flow": "itinerary"

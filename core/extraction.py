@@ -46,6 +46,7 @@ from core.guardrails.journey_text import (
     drop_town_only_book_stops,
     merge_same_address_stops,
 )
+from core.guardrails.linked_places import clear_linked_claims, settle_linked_stops
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
@@ -1023,6 +1024,19 @@ def extract_itinerary_from_response(
             and SessionStateKeys.LANDMARK_DISCOVERY not in (getattr(state_accessor, "unverified_discovery", None) or ())
             else None
         )
+        # ai-private#140: a place that inspired the film, or a museum about it. First, so
+        # that no check below reads its lines as evidence for another claim.
+        if flow == "local_atmosphere":
+            itinerary_dict = clear_linked_claims(itinerary_dict)
+        else:
+            itinerary_dict = settle_linked_stops(
+                itinerary_dict,
+                state_accessor.work_kind,
+                searched_film_places,
+                None if "author_sites" in (getattr(state_accessor, "unverified_discovery", None) or ())
+                else getattr(state_accessor, "author_sites", None),
+                creator=getattr(state_accessor, "author", "") or "",
+            )
         # ai-private#67: a screen journey's "set here" must carry its evidence.
         # Source-less strong set_here stops go first; those that cite evidence the
         # book-path downgrade then rejects follow it (see core/guardrails/screen_claims.py).
@@ -1238,8 +1252,9 @@ def extract_expansion_from_state(
     ``searched`` whether it left a search receipt (None: not known).
     """
     expansion = downgrade_unsupported_set_here_claims(
-        sanitize_expansion_explanations(
-            validate_expansion_result(state_accessor.last_expansion)
+        clear_linked_claims(
+            sanitize_expansion_explanations(validate_expansion_result(state_accessor.last_expansion)),
+            stops_path="expansion",
         ),
         state_accessor.work_kind,
         stops_path="expansion",

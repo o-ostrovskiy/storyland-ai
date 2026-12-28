@@ -90,7 +90,7 @@ class LandmarkInfo(BaseModel):
             "'model' (documented real model for a place in the book), 'experience', "
             "'scenic_stop', 'route_point', 'filmed_only' (only a screen adaptation was shot there), "
             "'mood_only' (mood link only; ranks last). "
-            "A film or series: 'filmed', 'set', 'filmed_and_set', 'mood_only'. "
+            "A film or series: 'filmed', 'set', 'filmed_and_set', 'inspired', 'fan_place', 'mood_only'. "
             "Before v8: 'mentioned in book', 'related to setting', 'suggested for atmosphere'."
         )
     )

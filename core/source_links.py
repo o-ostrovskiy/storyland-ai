@@ -27,13 +27,18 @@ work, so a link from an old search is not used (``max_age_days``).
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, List, Optional, Set
+from urllib.parse import urlsplit
 
 from common.logging import get_logger
+from core.guardrails.city_days import fit_days_to_stops
+from core.guardrails.journey_text import drop_removed_city_mentions
+from core.guardrails.linked_places import LINKED, MAX_LINKED
 from core.route_backfill import _PARENS, _fold, _same_city
 from models.place_key import resolve_country_name
-from models.research import PlaceEntity
+from models.research import PlaceEntity, ResearchSource
 
 logger = get_logger("storyland.core.source_links")
 
@@ -105,3 +110,92 @@ def attach_source_links(
                 attached += 1
     logger.info("source_links_attached", count=attached, total=claims)
     return attached
+
+
+#: Pages that anyone can write, and shops that sell visits: no source for a link between a
+#: place and a film (Olga, 2026-12-26: "each needs a reliable source").
+_NO_SOURCE = (
+    "reddit.com", "quora.com", "pinterest.com", "facebook.com", "instagram.com", "tiktok.com", "youtube.com", "x.com",
+    "twitter.com", "threads.net", "tumblr.com", "medium.com", "substack.com", "blogspot.com", "wordpress.com", "fandom.com",
+    "wikia.com", "tripadvisor.com", "yelp.com", "booking.com", "getyourguide.com", "viator.com", "airial.travel",
+)
+
+
+def _domain(page: ResearchSource) -> Optional[str]:
+    """The page's site. Google gives it as the title ("nationalgeographic.com"), because the address is its
+    redirect. A page with another title is known by its own address; behind a redirect it is not known."""
+    text = page.title.strip().lower()
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", text):
+        text = (urlsplit(page.uri).hostname or "").lower()
+        if text.endswith("google.com"):
+            return None
+    return text.removeprefix("www.") or None
+
+
+def _publisher(domain: str, said: object) -> str:
+    """The name to print beside the link, always one that belongs to the linked page.
+
+    ``said`` is the name in the journey ("National Geographic"). It is used only when it is
+    the site's own name, in words or in initials (The Atlanta Journal-Constitution, ajc.com):
+    "Time" is not nytimes.com. Otherwise the site is named as it is.
+    """
+    small = ("the", "a", "an", "of", "and")
+    names = [w for w in _fold(said).split() if w not in small] if isinstance(said, str) else []
+    for label in domain.replace("-", "").split(".")[:-1] if names else []:
+        rest = label
+        for word in sorted(names, key=len, reverse=True):
+            rest = rest.replace(word, " ", 1) if word in rest else "?"
+        if set(rest.split()) <= set(small) or (len(names) > 1 and label == "".join(w[0] for w in names)):
+            return said.strip()
+    return domain
+
+
+def _source_of(stop: dict, city: dict, places: List[PlaceEntity], oldest: datetime) -> Optional[tuple]:
+    """``(address, publisher)`` of the page behind a linked stop, or None."""
+    names, address = _names(stop.get("name")), _fold(stop.get("address"))
+    pages = []
+    for place in places:
+        # A museum outside the town stands under the town's heading; its address names its own.
+        town = place.city if place.city and _fold(place.city) in address else city.get("name")
+        # An exhibition in the hotel is no proof that the hotel inspired the film.
+        if place.role == stop.get("link_kind") and _is_the_place(place, names, town, city.get("country")) and _link(place, oldest):
+            pages += [s for s in place.sources if s.uri.startswith(("https://", "http://"))]
+    said = stop.get("source_name")
+    named = [
+        (page.uri, _publisher(domain, said)) for page in pages
+        if (domain := _domain(page)) and not f".{domain}".endswith(tuple("." + end for end in _NO_SOURCE))
+    ]
+    return next((n for n in named if said and n[1] == said), named[0] if named else None)
+
+
+def keep_sourced_linked_stops(
+    itinerary: dict, places: Iterable[PlaceEntity], max_age_days: int, now: Optional[datetime] = None
+) -> dict:
+    """Give each linked stop its page and the publisher's name; remove the stops without one,
+    and every one after the second (``core/guardrails/linked_places.py``). Mutates and returns it."""
+    places = list(places)
+    oldest = (now or datetime.now(timezone.utc)) - timedelta(days=max_age_days)
+    kept, dropped, cities, emptied = [], [], [], []
+    for city in itinerary.get("cities") or []:
+        stops = []
+        for stop in city.get("stops") or []:
+            if stop.get("screen_claim") == LINKED:
+                source = _source_of(stop, city, places, oldest) if len(kept) < MAX_LINKED else None
+                if source is None:
+                    dropped.append(stop.get("name"))
+                    continue
+                stop["grounding_source"], stop["source_name"] = source
+                kept.append(stop.get("name"))
+            stops.append(stop)
+        if city.get("stops") and not stops:
+            emptied.append(city.get("name"))
+            continue
+        city["stops"] = stops
+        cities.append(city)
+    if not kept and not dropped:
+        return itinerary
+    logger.info("linked_stops_sourced", kept=kept, dropped=dropped)
+    itinerary["cities"] = cities
+    if emptied:
+        itinerary = drop_removed_city_mentions(itinerary, emptied)
+    return fit_days_to_stops(itinerary) if dropped else itinerary

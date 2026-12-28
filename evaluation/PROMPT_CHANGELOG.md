@@ -4,6 +4,20 @@ Tracks prompt changes across agent files. Use `--prompt-version <label>` when ru
 
 ---
 
+## screen_v7: places linked to the film — 2026-12-27
+
+**Why:** ai-private#140. Olga, 2026-12-26: a film or series journey may also have a place that inspired it and a place that fans visit, at most two together, each with a reliable source, never the director's home or workplace. On 2026-12-27 she chose one label for both: "Linked to the film" / "Linked to the series".
+
+| Agent | Change |
+|---|---|
+| `landmark_researcher` | Item 3 is now LINKED PLACES, with two labels: INSPIRED and FAN_PLACE. At most 2 of each, in or near the researched cities, each with a source that says so; none is a correct answer. |
+| `landmark_formatter` | Keeps the labels (`inspired`, `fan_place`) and ends the connection with the source's name in brackets. |
+| `trip_composer` (Step 6) | A third claim, `linked`: `vibe`, no `filming_scene`, the source's name in `grounding_source`, at most 2 in the journey, named only in its own stop. |
+
+In code (`core/guardrails/linked_places.py`, `core/source_links.py`): the claim comes from the label of a researcher that searched; a place where scenes were shot stays "filmed here"; a stop without a saved page that names the place is removed. `SCREEN_PROMPT_VERSION = "screen_v7"`; saved film discoveries refill, and books do not read this file. **Eval: not run yet.** It costs money and waits for Olga's yes: `screen_v1` (17 titles, the release gate) and the new `screen_linked_v1` (3 titles).
+
+---
+
 ## screen_v6: every sourced place, and a label for "filmed and set" — 2026-12-26
 
 **Why:** ai-private#113, #129 and #140. The landmark researcher for films still aimed for "3-5 landmarks". *Amélie*'s café came back as "filmed here" only. Regions were called "Italian Filming Sites".

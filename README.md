@@ -371,7 +371,8 @@ storyland-ai/
 │       ├── screen_v2.json        # Film and series overlay (history)
 │       ├── screen_v3.json        # Film and series overlay (history)
 │       ├── screen_v4.json        # Film and series overlay (history): story places searched as hard as filming places
-│       ├── screen_v6.json        # Film and series overlay in use (agents/work_prompts.py): v5 + no target number of places, labels for filmed and set, neighborhoods, region names
+│       ├── screen_v7.json        # Film and series overlay in use (agents/work_prompts.py): v6 + places linked to the film (what inspired it, a museum about it)
+│       ├── screen_v6.json        # Film and series overlay (history): v5 + no target number of places, labels for filmed and set, neighborhoods, region names
 │       └── screen_v5.json        # v4 + no filming words on a story-only stop, every listed place kept in a region
 │
 ├── core/                # Transport-agnostic orchestration & SDK

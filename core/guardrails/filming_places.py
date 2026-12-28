@@ -323,7 +323,7 @@ def mood_stops_to_keep(itinerary: Optional[dict], landmark_discovery: object) ->
     kept: List[dict] = []
     for city in (itinerary or {}).get("cities") or [] if moods else []:
         stops = [s for s in city.get("stops") or [] if isinstance(s, dict)] if isinstance(city, dict) else []
-        if not 1 <= sum(bool(s.get("screen_claim")) for s in stops) <= 2:
+        if not 1 <= sum(s.get("screen_claim") in ("filmed_here", "set_here") for s in stops) <= 2:
             continue
         town = str(city.get("name") or "")
         found = [
