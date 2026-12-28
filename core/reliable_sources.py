@@ -63,16 +63,21 @@ _PUBLIC = re.compile(r"\.(?:gov|edu|museum|gov\.[a-z]{2}|edu\.[a-z]{2}|ac\.[a-z]
 _SMALL = ("the", "a", "an", "of", "and", "in", "at")
 
 
+def _own_label(domain: str) -> str:
+    """The part of the address that its owner registered: "wbstudiotour" for www.wbstudiotour.co.uk, "blogspot"
+    for savannahhistorymuseum.blogspot.com, whose first part anyone could pick."""
+    parts = domain.split(".")
+    shared = len(parts) > 2 and len(parts[-1]) == 2 and parts[-2] in ("co", "com", "org", "net", "or", "ne", "go", "gov", "ac", "edu")
+    return parts[-3 if shared else -2].replace("-", "") if len(parts) > 1 else ""
+
+
 def _is_site_of(domain: str, name: str, fold) -> bool:
-    """Is the domain made of the name's own words, or of their initials? "Time" does not make nytimes.com."""
+    """Is the address made of the name's own words, all of them? "Time" does not make nytimes.com."""
     words = [w for w in fold(name).split() if w not in _SMALL]
-    for label in domain.replace("-", "").split(".")[:-1] if words else []:
-        rest = label
-        for word in sorted(words, key=len, reverse=True):
-            rest = rest.replace(word, " ", 1) if word in rest else "?"
-        if set(rest.split()) <= set(_SMALL) or (len(words) > 2 and label == "".join(w[0] for w in words)):
-            return True
-    return False
+    rest = _own_label(domain) if words else "?"
+    for word in sorted(words, key=len, reverse=True):
+        rest = rest.replace(word, " ", 1) if word in rest else "?"
+    return set(rest.split()) <= set(_SMALL)
 
 
 def reliable_name(domain: str, place: object, said: object, fold) -> Optional[str]:

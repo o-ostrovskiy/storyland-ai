@@ -46,7 +46,7 @@ from core.guardrails.journey_text import (
     drop_town_only_book_stops,
     merge_same_address_stops,
 )
-from core.guardrails.linked_places import clear_linked_claims, settle_linked_stops
+from core.guardrails.linked_places import LINKED, LINKED_FIELDS, clear_linked_claims, settle_linked_stops
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
@@ -83,10 +83,16 @@ def validate_trip_itinerary(value: object) -> Optional[dict]:
         return None
 
     try:
-        validated = TripItinerary.model_validate(value)
-        return validated.model_dump()
+        validated = TripItinerary.model_validate(value).model_dump()
     except ValidationError:
         return None
+    # Code wrote these on a linked stop, and the model's schema has no slot for them. An
+    # expansion validates the journey again, which would lose them (Codex on ai#412).
+    for city, checked in zip(value["cities"], validated["cities"]):
+        for stop, kept in zip(city["stops"], checked["stops"]) if isinstance(city, dict) else ():
+            if isinstance(stop, dict) and kept["screen_claim"] == LINKED:
+                kept.update({key: stop[key] for key in LINKED_FIELDS if key in stop})
+    return validated
 
 
 def validate_composer_envelope(value: object) -> Optional[Tuple[dict, list]]:

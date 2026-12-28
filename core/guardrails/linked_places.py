@@ -29,6 +29,8 @@ LINKED = "linked"
 #: "film" or "series": the label names it, and a saved journey does not always know which.
 LINK_KINDS = ("inspired", "fan_place")
 MAX_LINKED = 2
+#: What code writes on a linked stop beside the claim.
+LINKED_FIELDS = ("link_kind", "link_work", "source_name")
 
 _SHOT = ("filmed", "filmed_and_set")
 _LIVED = r"(?:was\s+born|were\s+born|grew\s+up|was\s+raised|lived|lives|studied|worked|works|is\s+buried|was\s+buried)"

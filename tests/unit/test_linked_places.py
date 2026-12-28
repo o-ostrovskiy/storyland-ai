@@ -10,7 +10,7 @@ from google.genai import types
 from agents.prompts import load_prompts
 from agents.work_prompts import SCREEN_PROMPT_VERSION, for_kind
 from core.events import ItineraryReady
-from core.extraction import extract_expansion_from_state, extract_itinerary_from_response
+from core.extraction import extract_expansion_from_state, extract_itinerary_from_response, validate_trip_itinerary
 from core.guardrails.linked_places import _about_the_creators_life
 from core.research_places import build_places
 from core.session_state import SessionStateAccessor, SessionStateKeys as Keys
@@ -224,6 +224,9 @@ def test_the_page_of_the_named_source_comes_first():
     ("friendstheexperience.com", "The FRIENDS Experience", None, "The FRIENDS Experience"),  # its own site
     ("friendstheexperience.com", "The FRIENDS Experience: The One in New York City", "The FRIENDS Experience Official Site", "The FRIENDS Experience"),
     ("visitsavannah.com", "Museum", "The Guardian", "Visit Savannah"),  # never the name of another source
+    ("savannahhistorymuseum.blogspot.com", "Savannah History Museum", None, None), ("shm.blogspot.com", "Savannah History Museum", None, None),
+    ("savannahhistorymuseum.co.uk", "Savannah History Museum", None, "Savannah History Museum"),
+    ("shop.savannahhistorymuseum.org", "Savannah History Museum", None, "Savannah History Museum"), ("shm.org", "Savannah History Museum", None, None),
     ("mytourismblog.com", "Museum", "Tourism Board", None), ("tourism.blogspot.com", "Museum", None, None),
     ("visitmovieplaces.com", "Museum", None, None), ("evil.ac", "Museum", None, None),
     ("loc.gov", "Museum", None, "loc.gov"), ("history.ox.ac.uk", "Museum", None, "history.ox.ac.uk"),
@@ -329,6 +332,16 @@ async def test_a_reader_gets_the_museum_with_its_source(monkeypatch):
 @pytest.mark.parametrize("title, config", [("reddit.com", {}), ("ajc.com", {"research_store_enabled": False}), ("ajc.com", {"source_link_max_age_days": 0})])
 async def test_with_no_page_the_museum_goes_and_the_journey_stays(monkeypatch, title, config):
     assert list(await _stops_of(_desk(monkeypatch, title, **config))) == ["Chippewa Square"]
+
+
+def test_a_second_validation_keeps_what_code_wrote():
+    """An expansion validates the journey again before it is saved. Nothing is added to another stop."""
+    journey = _composed(MUSEUM)
+    square, museum = validate_trip_itinerary(journey)["cities"][0]["stops"]
+    assert (museum["link_kind"], museum["link_work"], museum["source_name"]) == ("fan_place", "film", "The Atlanta Journal-Constitution")
+    assert not {"link_kind", "link_work", "source_name"} & square.keys()
+    square = {**journey["cities"][0]["stops"][0], "source_name": "Made up"}
+    assert "source_name" not in validate_trip_itinerary({**journey, "cities": [{**journey["cities"][0], "stops": [square]}]})["cities"][0]["stops"][0]
 
 
 async def test_a_removed_town_takes_its_suggestion_with_it(monkeypatch):
