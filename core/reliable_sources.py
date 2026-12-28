@@ -5,7 +5,7 @@ the only page behind the FRIENDS Experience was a personal blog that no such lis
 the other way round. A page counts when its site is
 
 * one of the publishers below, printed under its own name;
-* a government, a university or a museum (.gov, .edu, .museum), or a tourist board by its name;
+* a government, a university or a museum (.gov, .edu, .ac.uk, .museum), whose endings are not for sale;
 * the place's own site (friendstheexperience.com for The FRIENDS Experience).
 
 Anything else is no proof, and the stop is left out. A missing publisher costs a stop, never a false one:
@@ -41,15 +41,25 @@ PUBLISHERS = {
     # Studios
     "warnerbros.com": "Warner Bros.", "wbstudiotour.com": "Warner Bros. Studio Tour", "wbstudiotour.co.uk": "Warner Bros. Studio Tour",
     "universalstudioshollywood.com": "Universal Studios Hollywood", "ghibli.jp": "Studio Ghibli", "ghibli-museum.jp": "Ghibli Museum",
-    # Tourist boards whose address does not say so
+    # Tourist boards, by address: "tourism" or "visit" in a name proves nothing, anyone can register it (Codex on ai#412)
+    "visitbritain.com": "VisitBritain", "visitengland.com": "VisitEngland", "visitscotland.com": "VisitScotland", "visitwales.com": "Visit Wales",
+    "visitlondon.com": "Visit London", "visitdublin.com": "Visit Dublin", "visitcalifornia.com": "Visit California",
+    "visittheusa.com": "Visit The USA", "visitsavannah.com": "Visit Savannah", "discoverlosangeles.com": "Discover Los Angeles",
+    "choosechicago.com": "Choose Chicago", "visitseattle.org": "Visit Seattle", "visitnorway.com": "Visit Norway",
+    "visitsweden.com": "Visit Sweden", "visitstockholm.com": "Visit Stockholm", "visitdenmark.com": "VisitDenmark",
+    "visitcopenhagen.com": "VisitCopenhagen", "visitfinland.com": "Visit Finland", "visiticeland.com": "Visit Iceland",
+    "visitberlin.de": "visitBerlin", "wien.info": "Vienna Tourist Board", "austria.info": "Austrian National Tourist Office",
+    "myswitzerland.com": "Switzerland Tourism", "holland.com": "Netherlands Board of Tourism", "visitflanders.com": "VISITFLANDERS",
+    "visitbruges.be": "Visit Bruges", "spain.info": "Spain.info", "visitportugal.com": "Visit Portugal", "italia.it": "Italia.it",
+    "france.fr": "Explore France", "visitgreece.gr": "Visit Greece", "croatia.hr": "Croatian National Tourist Board",
+    "newzealand.com": "Tourism New Zealand", "australia.com": "Tourism Australia",
     "exploregeorgia.org": "Explore Georgia", "iloveny.com": "I LOVE NY", "nyctourism.com": "New York City Tourism + Conventions",
     "ireland.com": "Tourism Ireland", "discovernorthernireland.com": "Discover Northern Ireland", "japan.travel": "Japan National Tourism Organization",
     "gotokyo.org": "GO TOKYO", "germany.travel": "German National Tourist Board", "czechtourism.com": "CzechTourism",
     "karlovyvary.cz": "Karlovy Vary",
 }
 
-_PUBLIC = re.compile(r"(?:^|\.)(?:gov|edu|museum|ac)(?:\.[a-z]{2})?$")
-_TOURIST_BOARD = re.compile(r"^visit[a-z]{3,}$|tourism|touristboard|tourisme|turismo|tourismus")
+_PUBLIC = re.compile(r"\.(?:gov|edu|museum|gov\.[a-z]{2}|edu\.[a-z]{2}|ac\.[a-z]{2})$")
 _SMALL = ("the", "a", "an", "of", "and", "in", "at")
 
 
@@ -78,6 +88,6 @@ def reliable_name(domain: str, place: object, said: object, fold) -> Optional[st
     for own in (place, re.split(r"[:(,–—]", place)[0]) if isinstance(place, str) else ():
         if _is_site_of(domain, own, fold):
             return own.strip()
-    if _PUBLIC.search(domain) or any(_TOURIST_BOARD.search(label) for label in domain.replace("-", "").split(".")[:-1]):
+    if _PUBLIC.search(domain):
         return said.strip() if isinstance(said, str) and said.strip() and _is_site_of(domain, said, fold) else domain
     return None

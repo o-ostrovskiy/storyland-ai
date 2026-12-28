@@ -223,7 +223,9 @@ def test_the_page_of_the_named_source_comes_first():
     ("en.wikipedia.org", "Museum", None, "Wikipedia"), ("nytimes.com", "Museum", "Time", "The New York Times"),
     ("friendstheexperience.com", "The FRIENDS Experience", None, "The FRIENDS Experience"),  # its own site
     ("friendstheexperience.com", "The FRIENDS Experience: The One in New York City", "The FRIENDS Experience Official Site", "The FRIENDS Experience"),
-    ("visitsavannah.com", "Museum", "Visit Savannah", "Visit Savannah"), ("visitsavannah.com", "Museum", "The Guardian", "visitsavannah.com"),
+    ("visitsavannah.com", "Museum", "The Guardian", "Visit Savannah"),  # never the name of another source
+    ("mytourismblog.com", "Museum", "Tourism Board", None), ("tourism.blogspot.com", "Museum", None, None),
+    ("visitmovieplaces.com", "Museum", None, None), ("evil.ac", "Museum", None, None),
     ("loc.gov", "Museum", None, "loc.gov"), ("history.ox.ac.uk", "Museum", None, "history.ox.ac.uk"),
     # What the live runs of 2026-12-27 brought back, and no proof.
     ("pelliter.com", "The FRIENDS Experience", "Pelliter", None), ("babelo.io", "Savannah History Museum", "Babelo", None),
@@ -327,6 +329,25 @@ async def test_a_reader_gets_the_museum_with_its_source(monkeypatch):
 @pytest.mark.parametrize("title, config", [("reddit.com", {}), ("ajc.com", {"research_store_enabled": False}), ("ajc.com", {"source_link_max_age_days": 0})])
 async def test_with_no_page_the_museum_goes_and_the_journey_stays(monkeypatch, title, config):
     assert list(await _stops_of(_desk(monkeypatch, title, **config))) == ["Chippewa Square"]
+
+
+async def test_a_removed_town_takes_its_suggestion_with_it(monkeypatch):
+    """The town's only stop was the museum: a chip for it would add places to another town (Codex on ai#412)."""
+    desk = _desk(monkeypatch, "reddit.com")
+    towns = [{"name": n, "country": "United States"} for n in ("Savannah", "Statesboro")]
+    desk.answers["landmark_formatter"] = {"landmarks": [SQUARE, {**MUSEUM, "city": "Statesboro"}]}
+    desk.answers["city_formatter"] = {"cities": [{**t, "relevance": "The bench scenes."} for t in towns]}
+    desk.answers["region_analyzer"]["regions"][0]["cities"] = towns
+    journey = desk.answers["trip_composer"]["itinerary"]
+    square, museum = journey["cities"][0]["stops"]
+    journey["cities"] = [{**journey["cities"][0], **t, "stops": [s]} for t, s in zip(towns, (square, museum))]
+    desk.answers["trip_composer"]["suggestions"] = [
+        {"id": n, "label": f"Eat in {n}", "action_prompt": f"Find restaurants in {n}"} for n in ("Savannah", "Statesboro")]
+    events, _ = await desk.run("discover", "Forrest Gump", "Robert Zemeckis", work=WORK)
+    events, _ = await desk.run("compose", job_of(events), [1])
+    result = ready(events, ItineraryReady)
+    assert [c["name"] for c in result.itinerary["cities"]] == ["Savannah"]
+    assert [s["label"] for s in result.suggestions] == ["Eat in Savannah"]
 
 
 async def test_a_broken_store_costs_the_museum_and_not_the_journey(monkeypatch):

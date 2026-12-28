@@ -17,8 +17,8 @@ director's home or workplace. She chose one label on the page for both (2026-12-
 - The claim comes from the landmark research, from a researcher that searched, never from the composer alone
   (`settle_linked_stops`). A place that the research also calls filmed, or a studio of the work, stays `filmed_here`.
 - A linked stop stays only with a page that Gemini ties to the line naming the place (`keep_sourced_linked_stops`), and
-  only when its site is one we trust (`core/reliable_sources.py`): a known publisher, a public body, a tourist board, or
-  the place's own site. The first version listed the bad sites instead, and a live run printed a personal blog as the
+  only when its site is one we trust (`core/reliable_sources.py`): a known publisher or tourist board, a public body,
+  or the place's own site. The first version listed the bad sites instead, and a live run printed a personal blog as the
   source. The printed name is the site's own, never the one that the composer wrote.
 - `match_type` is `vibe`. A page or an app that does not know the new claim then shows the stop with no label, and
   nothing reads it as a place of the story.

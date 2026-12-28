@@ -108,6 +108,8 @@ from .extraction import (
     filter_grounded_recommendations,
     validate_composer_envelope,
     validate_trip_itinerary,
+    _city_names,
+    _drop_suggestions_naming_removed_cities,
     _matches_city_as_standalone_word,
 )
 from .prompts import (
@@ -1660,7 +1662,11 @@ class WorkflowExecutor:
                 return
 
             itinerary_data, suggestions = result
+            towns = _city_names(itinerary_data)
             itinerary_data = await self._source_linked_stops(itinerary_data, state, job_id)
+            left = _city_names(itinerary_data)
+            if towns - left:  # a chip for a removed town would add places to another one
+                suggestions = _drop_suggestions_naming_removed_cities(suggestions, towns - left, left)
             # ai-private#106: on a film or series, the screen checks can drop
             # every stop (no filming scene, no claim). The composer's
             # summary may still narrate the dropped city, so an empty
