@@ -32,6 +32,7 @@ from core.guardrails import (
     sanitize_book_recommendations,
 )
 from core.guardrails.author_site_labels import cap_literal_on_author_sites
+from core.guardrails.cities_without_places import drop_cities_without_places
 from core.guardrails.own_places import drop_author_errands
 from core.guardrails.city_days import fit_days_to_stops
 from core.guardrails.filming_places import (
@@ -901,23 +902,30 @@ def _log_unconfirmed_moves(itinerary_dict: Optional[dict], state_accessor) -> No
         logger.warning("moves_unconfirmed", count=len(found), stops=[s for s, _t, _x in found], towns=[t for _s, t, _x in found])
 
 
-def _without_author_errands(itinerary_dict: Optional[dict], state_accessor) -> Optional[dict]:
-    """``drop_author_errands`` on this job's searched research (ai-private#119). A fault in
-    the check keeps the journey as it is."""
+def discovery_payloads(state_accessor) -> Tuple[list, list]:
+    """``(searched, remembered)``: this job's research, and what a researcher wrote without a search."""
     unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
     found = {
         key: getattr(state_accessor, key, None)
         for key in ("book_context", "city_discovery", "landmark_discovery", "author_sites")
     }
+    return (
+        [value for key, value in found.items() if key not in unverified],
+        [value for key, value in found.items() if key in unverified],
+    )
+
+
+def _without_unresearched_places(itinerary_dict: Optional[dict], state_accessor) -> Optional[dict]:
+    """``drop_author_errands`` (ai-private#119), then ``drop_cities_without_places``
+    (ai-private#163), on this job's research. A fault in a check keeps the journey as it is."""
     try:
-        return drop_author_errands(
-            itinerary_dict,
-            [value for key, value in found.items() if key not in unverified],
-            getattr(state_accessor, "author", "") or "",
-            [value for key, value in found.items() if key in unverified],
+        searched, remembered = discovery_payloads(state_accessor)
+        itinerary_dict = drop_author_errands(
+            itinerary_dict, searched, getattr(state_accessor, "author", "") or "", remembered
         )
+        return drop_cities_without_places(itinerary_dict, searched, remembered)
     except Exception as exc:  # noqa: BLE001 - see the docstring
-        logger.error("author_errand_check_failed", error=str(exc), error_type=type(exc).__name__)
+        logger.error("unresearched_places_check_failed", error=str(exc), error_type=type(exc).__name__)
         return itinerary_dict
 
 
@@ -1076,8 +1084,9 @@ def extract_itinerary_from_response(
         if flow != "local_atmosphere":
             itinerary_dict = drop_care_facility_stops(itinerary_dict)
             # ai-private#119: the author's offices, shops that sell the book, author talks.
+            # ai-private#163: a city where the research found no place.
             if state_accessor.work_kind not in _SCREEN_WORK_KINDS:
-                itinerary_dict = _without_author_errands(itinerary_dict, state_accessor)
+                itinerary_dict = _without_unresearched_places(itinerary_dict, state_accessor)
         # QA 2026-12-10 (item 90): a stop that is only its town's name is no stop.
         itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind)
         # services#378 (2026-12-10): the same for a book, unless the book names that town.

@@ -33,7 +33,8 @@ sell the book and places of author talks are never stops.
 ## Consequences
 
 A fantasy whose film was shot in real places keeps its journey, because those stops are labeled as filming places
-(storyland-ai-private#85). A museum about the author that is not a house does not keep a journey by itself.
+(storyland-ai-private#85). A museum about the author that is not a house does not keep a journey by itself. Addendum, 2026-12-27: a book with a
+setting where nobody found a place gets no journey either (storyland-ai-private#163).
 
 The rule depends on the labels of prompt v20. On the saved answers of the paid runs of 2026-12-26 (1,294 stops) it drops
 four, all of them places where the author worked or studied. "More stops" on a finished journey
