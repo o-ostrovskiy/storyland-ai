@@ -33,4 +33,5 @@ director's home or workplace. She chose one label on the page for both (2026-12-
   names the sites, so the list can grow.
 - Six live runs on three titles (2026-12-27): the research found the known place in five of them. Under the final rules
   (the saved research replayed) four keep it: one *Friends* run had only a blog behind the exhibition, and one run of
-  *The Grand Budapest Hotel* did not find the Grandhotel Pupp. The 17-title gate has not run.
+  *The Grand Budapest Hotel* did not find the Grandhotel Pupp. The 17-title gate allows the release (2026-12-28): 14 pass,
+  against 12 before, and no false label.
