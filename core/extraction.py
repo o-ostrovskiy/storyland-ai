@@ -47,6 +47,7 @@ from core.guardrails.journey_text import (
     merge_same_address_stops,
 )
 from core.guardrails.linked_places import LINKED, LINKED_FIELDS, clear_linked_claims, settle_linked_stops
+from core.guardrails.places_outside_towns import group_places_of_the_region, stops_outside_towns
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
@@ -517,6 +518,11 @@ def drop_off_trip_expansion_places(
         return list(places or []), dropped
     home = cities[home_index] if isinstance(cities[home_index], dict) else {}
     trip_slugs = set(_city_indices_by_slug(cities))
+    # ai-private#193: a lake under this heading is no other town. One under another heading still is.
+    trip_slugs |= {
+        slug(stop["name"]) for stop in home.get("stops") or []
+        if isinstance(stop, dict) and isinstance(stop.get("name"), str)
+    }
     off_trip: dict = {}
     for city in known_cities or ():
         name = city.get("name") if isinstance(city, dict) else None
@@ -1043,6 +1049,10 @@ def extract_itinerary_from_response(
                 else getattr(state_accessor, "author_sites", None),
                 creator=getattr(state_accessor, "author", "") or "",
             )
+        # ai-private#193: a mountain or a lake is a place, also under a heading of its own name.
+        outside_towns = stops_outside_towns(
+            itinerary_dict, state_accessor.work_kind, searched_film_places, getattr(state_accessor, "city_discovery", None)
+        )
         # ai-private#67: a screen journey's "set here" must carry its evidence.
         # Source-less strong set_here stops go first; those that cite evidence the
         # book-path downgrade then rejects follow it (see core/guardrails/screen_claims.py).
@@ -1108,7 +1118,7 @@ def extract_itinerary_from_response(
             if state_accessor.work_kind not in _SCREEN_WORK_KINDS:
                 itinerary_dict = _without_unresearched_places(itinerary_dict, state_accessor)
         # QA 2026-12-10 (item 90): a stop that is only its town's name is no stop.
-        itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind)
+        itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind, [stop for stop, _region in outside_towns])
         # services#378 (2026-12-10): the same for a book, unless the book names that town.
         if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
             itinerary_dict = drop_town_only_book_stops(itinerary_dict, landmark_discovery)
@@ -1154,6 +1164,14 @@ def extract_itinerary_from_response(
                     and city["name"].strip().lower() not in surviving
                 ],
             )
+        # ai-private#193: after the drops above, so their texts and chips are already clean. The
+        # grouped places are still in the journey, so the texts may name them; a chip may not,
+        # because it adds places to the heading that it names.
+        itinerary_dict = group_places_of_the_region(
+            itinerary_dict, outside_towns, getattr(state_accessor, "selected_regions", None)
+        )
+        if grouped := identities_after - _city_names(itinerary_dict):
+            suggestions = _drop_suggestions_naming_removed_cities(suggestions, grouped, _city_names(itinerary_dict))
         itinerary_dict = sanitize_itinerary_explanations(itinerary_dict)
         itinerary_dict = clear_screen_claims_unless_screen_work(
             itinerary_dict, state_accessor.work_kind
