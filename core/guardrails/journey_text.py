@@ -76,6 +76,11 @@ def _address_key(address: object) -> Optional[str]:
     return " ".join(re.sub(r"[^\w\s]", " ", ", ".join(parts).casefold()).split())
 
 
+def _strength(stop: dict) -> int:
+    """A film's linked place gives way: where a scene was also shot, the stop is "Filmed here" (ai-private#140)."""
+    return -1 if stop.get("screen_claim") == "linked" else _STRENGTH.get(stop.get("match_type"), 0)
+
+
 def merge_same_address_stops(itinerary: Optional[dict]) -> Optional[dict]:
     """Make one stop of the stops in one city that share a street address; mutates and returns it."""
     if not isinstance(itinerary, dict):
@@ -96,7 +101,7 @@ def merge_same_address_stops(itinerary: Optional[dict]) -> Optional[dict]:
             first = kept[by_key[key]]
             stronger, other = (
                 (stop, first)
-                if _STRENGTH.get(stop.get("match_type"), 0) > _STRENGTH.get(first.get("match_type"), 0)
+                if _strength(stop) > _strength(first)
                 else (first, stop)
             )
             a, b = str(stronger.get("name") or "").strip(), str(other.get("name") or "").strip()

@@ -1,0 +1,91 @@
+{
+  "eval_set_id": "screen_linked_v1",
+  "name": "Places linked to a film or series",
+  "description": "Three titles with a known museum, exhibition or place of inspiration (ai-private#140). Small and separate from screen_v1, whose 17 titles stay the release gate. Read n_linked and the linked stops by hand: a journey without one is not wrong.",
+  "version": "1.0",
+  "flow": "screen",
+  "eval_cases": [
+    {
+      "eval_id": "linked_forrest_gump",
+      "screen_title": "Forrest Gump",
+      "screen_kind": "film",
+      "screen_year": 1994,
+      "screen_creator": "Robert Zemeckis",
+      "expected_output": {
+        "expect": "found",
+        "story_locations": [
+          "Savannah",
+          "Alabama",
+          "Vietnam",
+          "Washington"
+        ],
+        "filming_locations": [
+          "Savannah",
+          "Beaufort",
+          "Varnville",
+          "Walterboro",
+          "Hunting Island"
+        ],
+        "source_work": {
+          "title": "Forrest Gump",
+          "author": "Winston Groom"
+        },
+        "is_fictional_world": false,
+        "required_claims": [],
+        "never_linked": [
+          "Chippewa Square"
+        ]
+      },
+      "notes": "The Savannah History Museum shows a bench that was used in the filming: https://www.ajc.com/news/2026/01/forrest-gumps-hard-to-find-bench-is-in-savannah-just-not-where-you-think"
+    },
+    {
+      "eval_id": "linked_grand_budapest_hotel",
+      "screen_title": "The Grand Budapest Hotel",
+      "screen_kind": "film",
+      "screen_year": 2014,
+      "screen_creator": "Wes Anderson",
+      "expected_output": {
+        "expect": "found",
+        "story_locations": [],
+        "filming_locations": [
+          "Görlitz",
+          "Dresden",
+          "Potsdam",
+          "Waldenburg"
+        ],
+        "source_work": null,
+        "is_fictional_world": true,
+        "required_claims": [],
+        "never_linked": [
+          "Görlitzer Warenhaus",
+          "Pfunds Molkerei"
+        ]
+      },
+      "notes": "Production designer Adam Stockhausen names the Grandhotel Pupp in Karlovy Vary as the main influence: https://www.nationalgeographic.com/travel/article/150223-oscars-grand-budapest-hotel-europe-culture . It is a drive from Görlitz, so a journey without it is right too."
+    },
+    {
+      "eval_id": "linked_friends",
+      "screen_title": "Friends",
+      "screen_kind": "series",
+      "screen_year": 1994,
+      "screen_creator": "David Crane, Marta Kauffman",
+      "expected_output": {
+        "expect": "found",
+        "story_locations": [
+          "New York",
+          "Manhattan",
+          "Greenwich Village"
+        ],
+        "filming_locations": [
+          "Burbank",
+          "New York"
+        ],
+        "source_work": null,
+        "is_fictional_world": false,
+        "required_claims": [],
+        "never_linked": []
+      },
+      "notes": "The FRIENDS Experience in New York shows props and costumes: https://friendstheexperience.com/?p=17"
+    }
+  ]
+}
