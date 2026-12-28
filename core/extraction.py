@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from common.control_chars import strip_control_chars
 from common.logging import get_logger
 from core.address_locality import read_address
+from core.guardrails.unconfirmed_moves import unconfirmed_moves
 from core.guardrails.written_here import weaken_unsupported_writing_claims
 from core.guard_counts import STOPS_DOWNGRADED, TITLES_DROPPED, note
 from core.reading_highlights import (
@@ -885,6 +886,22 @@ def _without_unsupported_writing_claims(itinerary_dict: Optional[dict], state_ac
         return itinerary_dict
 
 
+def _log_unconfirmed_moves(itinerary_dict: Optional[dict], state_accessor) -> None:
+    """Log the moves that only one researcher knows (ai-private#170). The journey stays as it is."""
+    unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
+    try:
+        found = unconfirmed_moves(itinerary_dict, [
+            getattr(state_accessor, key, None)
+            for key in ("book_context", "city_discovery", "landmark_discovery", "author_sites")
+            if key not in unverified
+        ])
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.error("move_check_failed", error=str(exc), error_type=type(exc).__name__)
+        return
+    if found:
+        logger.warning("moves_unconfirmed", count=len(found), stops=[s for s, _t, _x in found], towns=[t for _s, t, _x in found])
+
+
 def discovery_payloads(state_accessor) -> Tuple[list, list]:
     """``(searched, remembered)``: this job's research, and what a researcher wrote without a search."""
     unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
@@ -1042,6 +1059,7 @@ def extract_itinerary_from_response(
         # ai-private#170: "wrote the novel here" needs research that says so.
         if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
             itinerary_dict = _without_unsupported_writing_claims(itinerary_dict, state_accessor)
+            _log_unconfirmed_moves(itinerary_dict, state_accessor)
         # Taken before the screen drops below, which can empty a city too
         # (Codex P2 on #336): its chips must go with it.
         identities_before = _city_names(itinerary_dict)

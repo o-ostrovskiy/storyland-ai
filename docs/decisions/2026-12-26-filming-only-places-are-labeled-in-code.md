@@ -34,3 +34,11 @@ one. No stop, city or region is removed.
 When the research does not label a place, the guard does not know that it was only filmed, and the stop stays as composed.
 How often the researchers use the label is known only after a live run. The place recall eval blocks a release when one of
 its two filming-only cities is shown as a place of the story.
+
+**Addendum, 2026-12-26 (storyland-ai-private#170): the stop's own text can say it too.** A journey through *The Stand*
+offered Liberty Park in Salt Lake City. The research knew the city as a filming city and did not have the park, so no
+label could mark it, and the park stayed an ordinary stop. Now a stop is also filming-only when every sentence of its
+`reason` says that the place was used to shoot a film or series, none says anything about the book, the author or a
+museum, and no research ties the place to the book. A researched place with no label, whose line does not speak of
+filming, counts as unclear and stays as composed. On 51 real compositions (336 stops, December 2026) the rule typed five
+stops, all of them described only as filming locations.
