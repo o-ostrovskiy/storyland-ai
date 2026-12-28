@@ -398,17 +398,22 @@ def _fold_name(text: object) -> str:
     return _fold(town_key(text)) if isinstance(text, str) else ""
 
 
-def drop_town_only_screen_stops(holder: Optional[dict], work_kind: object) -> Optional[dict]:
+def drop_town_only_screen_stops(
+    holder: Optional[dict], work_kind: object, places: Iterable[dict] = ()
+) -> Optional[dict]:
     """Drop a stop that is only its own town's name (QA 2026-12-10, item 90).
 
     The Great Gatsby (2013) got "Goulburn · Full day · Used for various
     exterior location shots in the film": a whole day for a town with no named
     spot. A stop is a place a visitor can go to; a town is the city heading
-    above it. A city this empties goes with it. No-op unless ``work_kind`` is
+    above it. ``places`` holds the stops that are places outside any town, a
+    mountain or a park under a heading of its own name: they stay
+    (ai-private#193). A city this empties goes with it. No-op unless ``work_kind`` is
     film or series. Mutates and returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict):
         return holder
+    places = list(places)
     dropped = 0
     for city in holder.get("cities") or []:
         if not isinstance(city, dict) or not isinstance(city.get("stops"), list):
@@ -416,7 +421,10 @@ def drop_town_only_screen_stops(holder: Optional[dict], work_kind: object) -> Op
         town = _fold_name(city.get("name"))
         if not town:
             continue
-        kept = [s for s in city["stops"] if not (isinstance(s, dict) and _fold_name(s.get("name")) == town)]
+        kept = [
+            s for s in city["stops"]
+            if not (isinstance(s, dict) and _fold_name(s.get("name")) == town) or any(s is p for p in places)
+        ]
         dropped += len(city["stops"]) - len(kept)
         if city["stops"] and not kept:
             city["_emptied"] = True
