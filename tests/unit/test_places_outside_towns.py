@@ -123,6 +123,10 @@ def test_a_place_added_near_a_grouped_stop_is_on_the_trip():
               {"name": "Diner", "address": "1 Main St, Riverton, Canada"}]
     kept, dropped = drop_off_trip_expansion_places(cities, 0, places, known)
     assert ([p["name"] for p in kept], [p["name"] for p in dropped]) == (["Trailhead Cafe"], ["Diner"])
+    # Asked for near Calgary, the same cafe does not end up under Calgary.
+    calgary = {"name": "Calgary", "country": "Canada", "stops": [{"name": "King Edward Hotel"}]}
+    kept, dropped = drop_off_trip_expansion_places([calgary, *cities], 0, places, known)
+    assert (kept, len(dropped)) == ([], 2)
 
 
 def test_a_book_is_not_touched():
