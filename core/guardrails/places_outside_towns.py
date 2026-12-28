@@ -22,6 +22,7 @@ from core.guardrails.city_days import fit_days_to_stops
 from core.guardrails.journey_text import town_key
 from core.guardrails.region_cities import _entries
 from core.guardrails.screen_claims import SCREEN_WORK_KINDS
+from models.place_key import resolve_country_name
 
 logger = get_logger("storyland.guardrails.places_outside_towns")
 
@@ -71,6 +72,9 @@ def group_places_of_the_region(
         return itinerary
     for region in [r for r in selected_regions or [] if isinstance(r, dict)]:
         heading = str(region.get("region_name") or "").split(",")[0].strip()
+        # "Wyoming" says nothing about how near its parks are to each other.
+        if town_key(heading) == town_key(region.get("admin_area")) or resolve_country_name(heading):
+            continue
         inside = [
             city for city in itinerary.get("cities") or []
             if heading and isinstance(city, dict) and len(city.get("stops") or []) == 1

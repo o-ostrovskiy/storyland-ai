@@ -7,7 +7,7 @@ reader of that region got an error.
 
 import pytest
 
-from core.extraction import extract_itinerary_from_response
+from core.extraction import drop_off_trip_expansion_places, extract_itinerary_from_response
 from core.session_state import SessionStateAccessor, SessionStateKeys as Keys
 from tests.unit.test_side_flow_cache import _stop
 
@@ -90,10 +90,11 @@ def test_a_place_that_went_leaves_no_trace_and_no_chip_names_a_heading_that_is_g
     assert "Moose Mountain" in itinerary["summary_text"]
 
 
-def test_places_of_another_region_are_not_put_together():
+@pytest.mark.parametrize("name", ["Wyoming High Country, USA", "Wyoming, USA"])
+def test_places_of_a_wide_area_are_not_put_together(name):
     """Two ranges in one state are hours apart: only the region that the reader chose is a heading."""
     marks = [_mark("Wind River Range", "Shoshone National Forest, Wyoming"), _mark("Grand Teton National Park", "Moose, Wyoming")]
-    region = {**REGION, "region_name": "Wyoming High Country, USA"}
+    region = {**REGION, "region_name": name, "admin_area": "Wyoming"}
     itinerary = _journey([(m["name"], [m["name"]]) for m in marks], marks, region)
     assert _shape(itinerary) == [(m["name"], [m["name"]]) for m in marks]
 
@@ -112,6 +113,16 @@ def test_places_of_another_region_are_not_put_together():
 def test_a_town_is_still_no_stop(name, marks, more):
     headings = [("Sydney", ["Centennial Park"]), (name, [name])]
     assert _shape(_journey(headings, marks, **more)) == [("Sydney", ["Centennial Park"])]
+
+
+def test_a_place_added_near_a_grouped_stop_is_on_the_trip():
+    """The research knows Elbow Falls as a city, and its heading is gone: a cafe there was dropped as off the route."""
+    known = [{"name": n, "country": "Canada"} for n in (*SPOTS, "Riverton")]
+    cities = _journey([(n, [n]) for n in ("Elbow Falls", "Goat Creek")], KANANASKIS)["cities"]
+    places = [{"name": "Trailhead Cafe", "address": "Trailhead Cafe, Elbow Falls, Alberta, Canada"},
+              {"name": "Diner", "address": "1 Main St, Riverton, Canada"}]
+    kept, dropped = drop_off_trip_expansion_places(cities, 0, places, known)
+    assert ([p["name"] for p in kept], [p["name"] for p in dropped]) == (["Trailhead Cafe"], ["Diner"])
 
 
 def test_a_book_is_not_touched():

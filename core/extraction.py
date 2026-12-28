@@ -511,6 +511,11 @@ def drop_off_trip_expansion_places(
         return list(places or []), dropped
     home = cities[home_index] if isinstance(cities[home_index], dict) else {}
     trip_slugs = set(_city_indices_by_slug(cities))
+    # ai-private#193: a lake that shares the region's heading is still on the trip, as a stop.
+    trip_slugs |= {
+        slug(stop["name"]) for city in cities if isinstance(city, dict) for stop in city.get("stops") or []
+        if isinstance(stop, dict) and isinstance(stop.get("name"), str)
+    }
     off_trip: dict = {}
     for city in known_cities or ():
         name = city.get("name") if isinstance(city, dict) else None
