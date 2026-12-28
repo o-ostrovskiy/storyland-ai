@@ -106,6 +106,15 @@ def test_a_town_written_with_its_province_is_the_same_town():
     assert _source_after(_journey("City Hall", city="London", country="Canada"), *towns, hall) == "Chapter 5"
 
 
+@pytest.mark.parametrize("researched, source", [
+    (("York", "New York"), "Chapter 5"), (("York",), SWENY),
+], ids=["the research names both towns", "it names only one, so this may be its longer name"])
+def test_a_town_whose_name_is_part_of_another_researched_town_gets_no_page_of_it(researched, source):
+    hall = _place("City Hall", SWENY, city="New York City")
+    towns = [_place(t, TOWER, city=t, kind="city") for t in researched]
+    assert _source_after(_journey("City Hall", city="York", country="England"), *towns, hall) == source
+
+
 def test_the_saved_research_of_two_londons_gives_no_link():
     """Through build_places: it saves a landmark without a country when its town is in two."""
     text = "City Hall, London: a scene."

@@ -16,7 +16,8 @@ web pages that Gemini ties to the passage naming the place.
 2. The match is strict: the same name (case, accents, a leading article and a bracketed second name aside), and towns
    and countries that do not differ. A stop with no such place, or whose place has no page of its own, keeps the line it
    has. Many saved places have no country, so a missing country is not a difference. The exception is a town that the
-   research names in two countries (London in the United Kingdom and in Canada): then a link needs both countries known.
+   research names in two countries (London in the United Kingdom and in Canada): then a link needs both countries
+   known. Two towns that the research names separately, such as York and New York, are never taken for one.
 3. `thematic` and `vibe` stops get no link. They do not claim that the place is in the book.
 4. It runs after the grounding and screen checks, which read a source line as evidence. A link added earlier would hold
    up a claim that nothing had checked.
