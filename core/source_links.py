@@ -28,6 +28,7 @@ work, so a link from an old search is not used (``max_age_days``).
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, List, Optional, Set
 
@@ -75,7 +76,8 @@ def _another_country(a: object, b: object) -> bool:
 
 
 def _town_key(city: object) -> frozenset:
-    return _city_key(str(city or "").split(",")[0])
+    """The town's own name: "London, Ontario" and "London (Ontario)" are London."""
+    return _city_key(re.split(r"[,(]", str(city or ""))[0])
 
 
 def _in_two_countries(city: object, places: Iterable[PlaceEntity]) -> bool:

@@ -100,9 +100,10 @@ def test_a_town_that_is_not_in_doubt_keeps_its_links(towns, stop_country, place_
     assert _source_after(_journey("City Hall", city="London", country=stop_country), *towns, hall) == SWENY
 
 
-def test_a_town_written_with_its_province_is_the_same_town():
+@pytest.mark.parametrize("other", ["London, Ontario", "London (Ontario)"])
+def test_a_town_written_with_its_province_is_the_same_town(other):
     hall = _place("City Hall", SWENY, city="London")
-    towns = _towns("United Kingdom") + _towns("Canada", name="London, Ontario")
+    towns = _towns("United Kingdom") + _towns("Canada", name=other)
     assert _source_after(_journey("City Hall", city="London", country="Canada"), *towns, hall) == "Chapter 5"
 
 
