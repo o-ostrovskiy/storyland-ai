@@ -20,6 +20,7 @@ from pydantic import BaseModel, ValidationError
 
 from common.logging import get_logger
 from models.discovery import AuthorSiteInfo, CityInfo, LandmarkInfo
+from models.place_key import country_key
 from models.research import PlaceEntity, ResearchSource, SavedFinding
 from models.screen import ScreenResearch
 from models.work import DEFAULT_WORK_KIND, WorkRef
@@ -102,7 +103,12 @@ def build_places(
 
     def add(finding: SavedFinding, name: str, kind: str, role: Optional[str], **details: Optional[str]) -> None:
         name = name.strip()
-        identity = "\x00".join((finding.key, kind, role or "", name.casefold(), (details.get("city") or "").casefold()))
+        parts = [finding.key, kind, role or "", name.casefold(), (details.get("city") or "").casefold()]
+        if kind == "city":
+            # London in the United Kingdom and London in Canada are two rows;
+            # "England" and "United Kingdom" are still one.
+            parts.append(country_key(details.get("country")))
+        identity = "\x00".join(parts)
         row_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
         places[row_id] = PlaceEntity(
             id=row_id,

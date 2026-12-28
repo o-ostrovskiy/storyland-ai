@@ -12,7 +12,8 @@ best-supported page. The rules, all of them against a wrong link:
 * The names must be the same name (case, accents, a leading article and a bracketed
   second name aside), and neither the towns nor the countries may differ. A similar
   name is no match, and a place of that name in a same-named town of another country
-  is none either.
+  is none either. A country that is not known is no difference, unless the research
+  names that town in two countries: then both countries must be known.
 * A stop with no such place, or whose place has no page of its own, keeps the line it
   has. It never gets a page of another place, or of "the same researcher".
 * ``thematic`` and ``vibe`` stops get none: they claim no link to the book, and a
@@ -27,11 +28,12 @@ work, so a link from an old search is not used (``max_age_days``).
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, List, Optional, Set
 
 from common.logging import get_logger
-from core.route_backfill import _PARENS, _fold, _same_city
+from core.route_backfill import _PARENS, _city_key, _fold, _same_city
 from models.place_key import resolve_country_name
 from models.research import PlaceEntity
 
@@ -73,11 +75,33 @@ def _another_country(a: object, b: object) -> bool:
     return one is not None and other is not None and one != other
 
 
-def _is_the_place(place: PlaceEntity, names: Set[str], city: object, country: object = None) -> bool:
+def _town_key(city: object) -> frozenset:
+    """The town's own name: "London, Ontario" and "London (Ontario)" are London."""
+    return _city_key(re.split(r"[,(]", str(city or ""))[0])
+
+
+def _in_two_countries(city: object, places: Iterable[PlaceEntity]) -> bool:
+    """The research names towns of this name in more than one country. "London, Ontario" is a
+    London; East London is not, though ``_same_city`` takes it for one."""
+    town = _town_key(city)
+    found = {resolve_country_name(p.country) for p in places if p.kind == "city" and town and _town_key(p.city) == town}
+    return len(found - {None}) > 1
+
+
+def _is_the_place(
+    place: PlaceEntity, names: Set[str], city: object, country: object, in_doubt: bool, towns: Set[frozenset]
+) -> bool:
+    """``in_doubt``: the research knows this town's name in two countries. ``towns``: every town it names."""
     if place.kind not in _PLACE_KINDS or not names & _names(place.name):
         return False
     # City Hall in London, United Kingdom is not City Hall in London, Canada.
     if _another_country(place.country, country):
+        return False
+    # With two Londons in the research, a missing country leaves open which one is meant.
+    if in_doubt and None in (resolve_country_name(place.country), resolve_country_name(country)):
+        return False
+    # York and New York, when the research names both, are two towns to it.
+    if _town_key(place.city) != _town_key(city) and {_town_key(place.city), _town_key(city)} <= towns:
         return False
     # Unknown on either side is no contradiction: a trailhead has no town.
     return not place.city or not _fold(city) or _same_city(place.city, city)
@@ -90,7 +114,10 @@ def attach_source_links(
     places = list(places)
     oldest = (now or datetime.now(timezone.utc)) - timedelta(days=max_age_days)
     attached = claims = 0
+    towns = {_town_key(p.city) for p in places if p.kind == "city" and p.city}
     for city in itinerary.get("cities") or []:
+        name, country = city.get("name"), city.get("country")
+        in_doubt = _in_two_countries(name, places)
         for stop in city.get("stops") or []:
             if stop.get("match_type") not in _CLAIMS_THE_BOOK:
                 continue
@@ -98,7 +125,7 @@ def attach_source_links(
             names = _names(stop.get("name"))
             links: List[str] = [
                 link for place in places
-                if _is_the_place(place, names, city.get("name"), city.get("country")) and (link := _link(place, oldest))
+                if _is_the_place(place, names, name, country, in_doubt, towns) and (link := _link(place, oldest))
             ]
             if links:
                 stop["grounding_source"] = links[0]

@@ -11,7 +11,7 @@ import pytest
 import agents.saved_research as saved_research
 import services.research_store as research_store
 from agents.saved_research import work_id
-from models.research import SavedFinding
+from models.research import PlaceEntity, SavedFinding
 from models.work import WorkRef
 from services.research_store import ResearchStore
 from tests.unit.test_research_store import ANSWERS, RESEARCHERS, World
@@ -108,6 +108,39 @@ async def test_old_and_new_rows_of_one_work_merge(monkeypatch, tmp_path):
     assert sorted((p.agent, p.name) for p in places) == sorted((p.agent, p.name) for p in fresh)
     assert {p.work_id for p in places} == {work_id(WorkRef(kind="book", title=title, creator="James Joyce"))}
     assert store.migrate_work_ids() == 0
+    store.close()
+
+
+def _town(id, finding, country, work="new"):
+    return PlaceEntity(
+        id=id, finding_key=finding, work_id=work, work_kind="book", work_title="Ulysses", work_creator="James Joyce",
+        name="London", kind="city", role="setting", city="London", country=country, agent="city_researcher",
+        model="m", found_at="2026-12-20T10:00:00Z",
+    )
+
+
+def _countries(places):
+    return sorted(p.country for p in places)
+
+
+async def test_a_moved_finding_keeps_the_same_named_town_of_another_country():
+    """London in Canada is not a repeat of London in England; the United Kingdom is one of England."""
+    store = ResearchStore(None)
+    new = SavedFinding(key="new", agent="city_researcher", model="m", work_id="new", text="t", found_at="2026-12-20T10:00:00Z")
+    await store.save([new], [_town("a", "new", "England")], [])
+    await store.save([], [_town("b", "old", "United Kingdom"), _town("c", "old", "Canada")], [])
+    await store.rekey("old", new)
+    assert _countries(await store.places()) == ["Canada", "England"]
+    store.close()
+
+
+async def test_a_moved_work_keeps_the_same_named_town_of_another_country():
+    store = ResearchStore(None)
+    new = work_id(WorkRef(kind="book", title="Ulysses", creator="James Joyce"))
+    old_rows = [_town("b", "g", "United Kingdom", "old"), _town("c", "g", "Canada", "old")]
+    await store.save([], [_town("a", "f", "England", new), *old_rows], [])
+    store.migrate_work_ids()
+    assert _countries(await store.places(new)) == ["Canada", "England"]
     store.close()
 
 
