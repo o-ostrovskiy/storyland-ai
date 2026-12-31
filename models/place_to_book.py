@@ -171,6 +171,15 @@ class PlaceToBookResult(BaseModel):
             "cache_only request means the place is not cached and was not looked up."
         ),
     )
+    inconclusive: bool = Field(
+        default=False,
+        description=(
+            "True when the search could not settle the question (no usable answer, or no "
+            "researcher searched for a book): a not-found that is not a 'no books here'. "
+            "It is not cached here, and a caller should not keep it as one either "
+            "(storyland-services#522). A caller that does not know the field ignores it."
+        ),
+    )
     candidates: List[PlaceBookCandidateWithReceipts] = Field(
         default_factory=list,
         description="Labelled candidates; empty when not found",
