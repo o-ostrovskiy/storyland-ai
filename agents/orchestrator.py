@@ -50,6 +50,7 @@ from .trip_composer_agent import create_trip_composer_agent
 from .region_analyzer_agent import create_region_analyzer_agent
 from .saved_research import ResearchRun
 from .search_retry import with_search_retry
+from .no_tools import without_tools
 from .prompts import AgentPrompts, load_prompts
 from .work_prompts import for_kind
 from models.work import DEFAULT_WORK_KIND
@@ -422,7 +423,8 @@ def create_book_recommendation_workflow(
 
     return Workflow(
         name="book_recommendation_workflow",
-        edges=[(START, researcher, formatter)],
+        # Here, not in the factory: its source is in the key of the saved suggestions.
+        edges=[(START, researcher, without_tools(formatter, prompts.version))],
     )
 
 

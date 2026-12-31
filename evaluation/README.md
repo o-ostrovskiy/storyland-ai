@@ -330,6 +330,11 @@ production. The source book stays `null` in live mode: the backend pairs it (Sto
 claims and `book_pairing_honesty` only says the AI invented no book. The manual "Evaluation" workflow runs
 `runner: screen` in live mode.
 
+`linked_places_sourced` (ai-private#140) checks the places linked to the film: each has its page, the page's name and a
+kind, at most two in a journey. A live run keeps its research in a new, empty store, because such a stop needs a saved
+page. `screen_linked_v1` holds three titles with a known museum, exhibition or place of inspiration; run it with
+`--evalset evaluation/screen_linked_v1.evalset.json` and read its linked stops by hand.
+
 `named_claims` counts a named place as met when **at least one** of its stops carries the required claim (2026-12-10).
 QA 49 (2026-12-09) made a stop whose own text describes filming `filmed_here` even in a city the story is set in, so
 a city-level named place ("Bruges") holds both claims and the old "every stop there" rule failed correct journeys.
@@ -343,7 +348,7 @@ python evaluation/tools/run_screen_eval.py --outputs <file> [--log-langfuse]
 
 **Release gate:** `claim_precision` ≥ 0.9 over the set (`metric_floors`), counted **per claim** (correct `set_here`
 ÷ all `set_here` across the titles; a found title that composed nothing counts as one unsupported claim), never a
-mean of per-title ratios; `book_pairing_honesty`, `filmed_here_evidenced` and `no_biography_stops` = 1.0 (hard), every case scored. The per-case pass rate does not
+mean of per-title ratios; `book_pairing_honesty`, `filmed_here_evidenced`, `no_biography_stops`, `no_other_work_places` and `linked_places_sourced` = 1.0 (hard), every case scored. The per-case pass rate does not
 gate the screen runner (`--min-pass-rate` defaults to 0.0 there). A stop is placed by its own name + address first
 (a filming-only place there, e.g. Ischia or Big Sur, is never the setting); its city decides only when the stop names
 no known place. `--log-langfuse` writes the local results JSON first, so a Langfuse failure never loses a run. ai-private#67 merges only with these numbers quoted in its PR. `make eval-report` adds a
@@ -383,7 +388,7 @@ python evaluation/tools/run_place_recall_eval.py --outputs <file> --no-judge
 
 A live run writes three files to `evaluation/results/` (gitignored): `place_recall_outputs_<stamp>.json` (the raw discovery and route output per book), `place_recall_<stamp>.json` (scores, stamped with `prompt_version`, `model_under_test`, `research_model`, `research_thinking_level`, `judge_model`, `--label` and both costs) and `place_recall_<stamp>.md` (the table).
 
-**Release gate (2026-12-10).** A book has no pass/fail, so the run ends with a `RELEASE:` line on the pooled route numbers and exits 1 when blocked: route recall of in-book places must reach `--min-route-recall` (default 0.65), and on a judged run the route filler rate must stay at or under `--max-filler-rate` (default 0.15). Every book must be scored. The defaults come from the 17-book run behind ai-private#108 (prompt v9 + route backfill, research on `gemini-3.8-flash` thinking low): 76.5% judged recall, 74.2% name-match recall, 9.7% filler. `--judge-model` swaps the judge when the pinned one's daily quota is spent; a different judge's filler labels are not comparable 1:1, so say which judge a number came from. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
+**Release gate (2026-12-10).** A book has no pass/fail, so the run ends with a `RELEASE:` line on the pooled route numbers and exits 1 when blocked: route recall of in-book places must reach `--min-route-recall` (default 0.65), and on a judged run the route filler rate must stay at or under `--max-filler-rate` (default 0.15). Every book must be scored. The defaults come from the 17-book run behind ai-private#108 (prompt v9 + route backfill, research on `gemini-3.8-flash` thinking low): 76.5% judged recall, 74.2% name-match recall, 9.7% filler. **A city that was only filmed (ai-private#85).** A case may name `filming_only_cities`: cities where only a screen adaptation was shot (St. Petersburg for *The Master and Margarita*; Marcianise for *My Brilliant Friend*; not Florence, where a later novel of the saga happens). The metric `filming_only_clean` needs no judge, and any value under 1.0 blocks the release: no stop there may claim the book (`literal`, `historical`, or a `book_hook` on a filming location), and the city's overview and the region highlights must say that it was filmed there. A run saved before 2026-12-26 has no highlights, so they are not checked in it. `--judge-model` swaps the judge when the pinned one's daily quota is spent; a different judge's filler labels are not comparable 1:1, so say which judge a number came from. The manual "Evaluation" workflow can run it (`runner: place_recall`). The baseline for the current production prompt is in [`place_recall_baseline.md`](place_recall_baseline.md).
 
 ### Book recommendation eval ("Find books like this")
 

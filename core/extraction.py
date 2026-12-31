@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from common.control_chars import strip_control_chars
 from common.logging import get_logger
 from core.address_locality import read_address
+from core.guardrails.unconfirmed_moves import unconfirmed_moves
 from core.guardrails.written_here import weaken_unsupported_writing_claims
 from core.guard_counts import STOPS_DOWNGRADED, TITLES_DROPPED, note
 from core.reading_highlights import (
@@ -31,13 +32,22 @@ from core.guardrails import (
     sanitize_book_recommendations,
 )
 from core.guardrails.author_site_labels import cap_literal_on_author_sites
+from core.guardrails.cities_without_places import drop_cities_without_places
+from core.guardrails.own_places import drop_author_errands
 from core.guardrails.city_days import fit_days_to_stops
+from core.guardrails.filming_places import (
+    label_filming_only_stops,
+    mood_stops_to_keep,
+    stops_shot_where_they_happen,
+)
 from core.guardrails.journey_text import (
     drop_care_facility_stops,
     drop_removed_city_mentions,
     drop_town_only_book_stops,
     merge_same_address_stops,
 )
+from core.guardrails.linked_places import LINKED, LINKED_FIELDS, clear_linked_claims, settle_linked_stops
+from core.guardrails.places_outside_towns import group_places_of_the_region, stops_outside_towns
 from core.guardrails.screen_claims import (
     SCREEN_WORK_KINDS,
     claim_evidenced_setting_stops,
@@ -74,10 +84,16 @@ def validate_trip_itinerary(value: object) -> Optional[dict]:
         return None
 
     try:
-        validated = TripItinerary.model_validate(value)
-        return validated.model_dump()
+        validated = TripItinerary.model_validate(value).model_dump()
     except ValidationError:
         return None
+    # Code wrote these on a linked stop, and the model's schema has no slot for them. An
+    # expansion validates the journey again, which would lose them (Codex on ai#412).
+    for city, checked in zip(value["cities"], validated["cities"]):
+        for stop, kept in zip(city["stops"], checked["stops"]) if isinstance(city, dict) else ():
+            if isinstance(stop, dict) and kept["screen_claim"] == LINKED:
+                kept.update({key: stop[key] for key in LINKED_FIELDS if key in stop})
+    return validated
 
 
 def validate_composer_envelope(value: object) -> Optional[Tuple[dict, list]]:
@@ -502,6 +518,11 @@ def drop_off_trip_expansion_places(
         return list(places or []), dropped
     home = cities[home_index] if isinstance(cities[home_index], dict) else {}
     trip_slugs = set(_city_indices_by_slug(cities))
+    # ai-private#193: a lake under this heading is no other town. One under another heading still is.
+    trip_slugs |= {
+        slug(stop["name"]) for stop in home.get("stops") or []
+        if isinstance(stop, dict) and isinstance(stop.get("name"), str)
+    }
     off_trip: dict = {}
     for city in known_cities or ():
         name = city.get("name") if isinstance(city, dict) else None
@@ -878,6 +899,74 @@ def _without_unsupported_writing_claims(itinerary_dict: Optional[dict], state_ac
         return itinerary_dict
 
 
+def _log_unconfirmed_moves(itinerary_dict: Optional[dict], state_accessor) -> None:
+    """Log the moves that only one researcher knows (ai-private#170). The journey stays as it is."""
+    unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
+    try:
+        found = unconfirmed_moves(itinerary_dict, [
+            getattr(state_accessor, key, None)
+            for key in ("book_context", "city_discovery", "landmark_discovery", "author_sites")
+            if key not in unverified
+        ])
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.error("move_check_failed", error=str(exc), error_type=type(exc).__name__)
+        return
+    if found:
+        logger.warning("moves_unconfirmed", count=len(found), stops=[s for s, _t, _x in found], towns=[t for _s, t, _x in found])
+
+
+def discovery_payloads(state_accessor) -> Tuple[list, list]:
+    """``(searched, remembered)``: this job's research, and what a researcher wrote without a search."""
+    unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
+    found = {
+        key: getattr(state_accessor, key, None)
+        for key in ("book_context", "city_discovery", "landmark_discovery", "author_sites")
+    }
+    return (
+        [value for key, value in found.items() if key not in unverified],
+        [value for key, value in found.items() if key in unverified],
+    )
+
+
+def _without_unresearched_places(itinerary_dict: Optional[dict], state_accessor) -> Optional[dict]:
+    """``drop_author_errands`` (ai-private#119), then ``drop_cities_without_places``
+    (ai-private#163), on this job's research. A fault in a check keeps the journey as it is."""
+    try:
+        searched, remembered = discovery_payloads(state_accessor)
+        itinerary_dict = drop_author_errands(
+            itinerary_dict, searched, getattr(state_accessor, "author", "") or "", remembered
+        )
+        return drop_cities_without_places(itinerary_dict, searched, remembered)
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.error("unresearched_places_check_failed", error=str(exc), error_type=type(exc).__name__)
+        return itinerary_dict
+
+
+def _with_filming_only_stops_labeled(
+    holder: Optional[dict], state_accessor, stops_path: str = "itinerary"
+) -> Optional[dict]:
+    """``label_filming_only_stops`` on this job's research (ai-private#85). A fault in
+    the check keeps the journey as it is."""
+    if not holder or state_accessor.work_kind in _SCREEN_WORK_KINDS:
+        return holder
+    unverified = set(getattr(state_accessor, "unverified_discovery", None) or ())
+    found = {
+        key: getattr(state_accessor, key, None)
+        for key in ("book_context", "city_discovery", "landmark_discovery", "author_sites")
+    }
+    try:
+        return label_filming_only_stops(
+            holder,
+            [value for key, value in found.items() if value and key not in unverified],
+            [value for key, value in found.items() if value and key in unverified],
+            author=getattr(state_accessor, "author", "") or "",
+            stops_path=stops_path,
+        )
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.error("filming_only_check_failed", error=str(exc), error_type=type(exc).__name__)
+        return holder
+
+
 def extract_itinerary_from_response(
     final_response, state_accessor, *, flow: str = "compose"
 ) -> Optional[Tuple[dict, list]]:
@@ -939,6 +1028,31 @@ def extract_itinerary_from_response(
                 getattr(state_accessor, "author_sites", None),
                 author=getattr(state_accessor, "author", "") or "",
             )
+        itinerary_dict = _with_filming_only_stops_labeled(itinerary_dict, state_accessor)
+        # A film's landmark labels, when a researcher that searched gave them.
+        searched_film_places = (
+            landmark_discovery
+            if state_accessor.work_kind in _SCREEN_WORK_KINDS
+            and SessionStateKeys.LANDMARK_DISCOVERY not in (getattr(state_accessor, "unverified_discovery", None) or ())
+            else None
+        )
+        # ai-private#140: a place that inspired the film, or a museum about it. First, so
+        # that no check below reads its lines as evidence for another claim.
+        if flow == "local_atmosphere":
+            itinerary_dict = clear_linked_claims(itinerary_dict)
+        else:
+            itinerary_dict = settle_linked_stops(
+                itinerary_dict,
+                state_accessor.work_kind,
+                searched_film_places,
+                None if "author_sites" in (getattr(state_accessor, "unverified_discovery", None) or ())
+                else getattr(state_accessor, "author_sites", None),
+                creator=getattr(state_accessor, "author", "") or "",
+            )
+        # ai-private#193: a mountain or a lake is a place, also under a heading of its own name.
+        outside_towns = stops_outside_towns(
+            itinerary_dict, state_accessor.work_kind, searched_film_places, getattr(state_accessor, "city_discovery", None)
+        )
         # ai-private#67: a screen journey's "set here" must carry its evidence.
         # Source-less strong set_here stops go first; those that cite evidence the
         # book-path downgrade then rejects follow it (see core/guardrails/screen_claims.py).
@@ -964,7 +1078,8 @@ def extract_itinerary_from_response(
         # QA 2026-12-09 (Notting Hill): a "set here" stop whose own reason
         # says it was used as a filming location is "filmed here".
         itinerary_dict = demote_set_here_described_as_filming(
-            itinerary_dict, state_accessor.work_kind, story_only
+            itinerary_dict, state_accessor.work_kind, story_only,
+            both=stops_shot_where_they_happen(itinerary_dict, searched_film_places),
         )
         strong_set_here = strong_set_here_stops(itinerary_dict, state_accessor.work_kind)
         itinerary_dict = downgrade_ungrounded_match_types(
@@ -974,6 +1089,7 @@ def extract_itinerary_from_response(
         # ai-private#170: "wrote the novel here" needs research that says so.
         if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
             itinerary_dict = _without_unsupported_writing_claims(itinerary_dict, state_accessor)
+            _log_unconfirmed_moves(itinerary_dict, state_accessor)
         # Taken before the screen drops below, which can empty a city too
         # (Codex P2 on #336): its chips must go with it.
         identities_before = _city_names(itinerary_dict)
@@ -997,8 +1113,12 @@ def extract_itinerary_from_response(
         # QA 2026-12-10: a working hospital or care unit is not a stop.
         if flow != "local_atmosphere":
             itinerary_dict = drop_care_facility_stops(itinerary_dict)
+            # ai-private#119: the author's offices, shops that sell the book, author talks.
+            # ai-private#163: a city where the research found no place.
+            if state_accessor.work_kind not in _SCREEN_WORK_KINDS:
+                itinerary_dict = _without_unresearched_places(itinerary_dict, state_accessor)
         # QA 2026-12-10 (item 90): a stop that is only its town's name is no stop.
-        itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind)
+        itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind, [stop for stop, _region in outside_towns])
         # services#378 (2026-12-10): the same for a book, unless the book names that town.
         if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
             itinerary_dict = drop_town_only_book_stops(itinerary_dict, landmark_discovery)
@@ -1012,7 +1132,8 @@ def extract_itinerary_from_response(
                 getattr(state_accessor, "book_context", None),
             )
             itinerary_dict = drop_unclaimed_screen_stops(
-                itinerary_dict, state_accessor.work_kind, keep=unconfirmed
+                itinerary_dict, state_accessor.work_kind,
+                keep=[*unconfirmed, *mood_stops_to_keep(itinerary_dict, searched_film_places)],
             )
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
         # QA 2026-12-10 (item 99): one building is one stop.
@@ -1043,6 +1164,14 @@ def extract_itinerary_from_response(
                     and city["name"].strip().lower() not in surviving
                 ],
             )
+        # ai-private#193: after the drops above, so their texts and chips are already clean. The
+        # grouped places are still in the journey, so the texts may name them; a chip may not,
+        # because it adds places to the heading that it names.
+        itinerary_dict = group_places_of_the_region(
+            itinerary_dict, outside_towns, getattr(state_accessor, "selected_regions", None)
+        )
+        if grouped := identities_after - _city_names(itinerary_dict):
+            suggestions = _drop_suggestions_naming_removed_cities(suggestions, grouped, _city_names(itinerary_dict))
         itinerary_dict = sanitize_itinerary_explanations(itinerary_dict)
         itinerary_dict = clear_screen_claims_unless_screen_work(
             itinerary_dict, state_accessor.work_kind
@@ -1147,12 +1276,14 @@ def extract_expansion_from_state(
     ``searched`` whether it left a search receipt (None: not known).
     """
     expansion = downgrade_unsupported_set_here_claims(
-        sanitize_expansion_explanations(
-            validate_expansion_result(state_accessor.last_expansion)
+        clear_linked_claims(
+            sanitize_expansion_explanations(validate_expansion_result(state_accessor.last_expansion)),
+            stops_path="expansion",
         ),
         state_accessor.work_kind,
         stops_path="expansion",
     )
+    expansion = _with_filming_only_stops_labeled(expansion, state_accessor, stops_path="expansion")
     expansion = _downgrade_ungrounded_expansion(
         expansion, state_accessor, researcher_text, searched
     )

@@ -12,6 +12,7 @@ from google.adk.agents import LlmAgent
 from google.adk.workflow import FunctionNode
 from google.genai import types
 
+from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, load_prompts, prompt_block
 from common.place_text import place_for_prompt
 from models.place_story import PlaceStories
@@ -81,4 +82,4 @@ def create_place_to_story_agents(
         generate_content_config=types.GenerateContentConfig(max_output_tokens=FORMATTER_MAX_OUTPUT_TOKENS),
         instruction=prompts.place_to_story_formatter.format(place=place),
     )
-    return researcher, formatter
+    return researcher, without_tools(formatter, prompts.version)

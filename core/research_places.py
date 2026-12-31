@@ -20,6 +20,7 @@ from pydantic import BaseModel, ValidationError
 
 from common.logging import get_logger
 from models.discovery import AuthorSiteInfo, CityInfo, LandmarkInfo
+from models.place_key import country_key
 from models.research import PlaceEntity, ResearchSource, SavedFinding
 from models.screen import ScreenResearch
 from models.work import DEFAULT_WORK_KIND, WorkRef
@@ -47,6 +48,8 @@ def _landmark_role(label: Optional[str], kind: str) -> Optional[str]:
     role = "_".join(label.strip().lower().split())
     if role in ("in_book", "mentioned_in_book"):
         return "in_book" if kind == DEFAULT_WORK_KIND else "in_work"
+    if role in ("filmed", "set", "filmed_and_set"):  # screen_v6; ``label`` keeps which one
+        return "in_work"
     if role == "suggested_for_atmosphere":
         return "mood_only"
     return role
@@ -100,7 +103,12 @@ def build_places(
 
     def add(finding: SavedFinding, name: str, kind: str, role: Optional[str], **details: Optional[str]) -> None:
         name = name.strip()
-        identity = "\x00".join((finding.key, kind, role or "", name.casefold(), (details.get("city") or "").casefold()))
+        parts = [finding.key, kind, role or "", name.casefold(), (details.get("city") or "").casefold()]
+        if kind == "city":
+            # London in the United Kingdom and London in Canada are two rows;
+            # "England" and "United Kingdom" are still one.
+            parts.append(country_key(details.get("country")))
+        identity = "\x00".join(parts)
         row_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
         places[row_id] = PlaceEntity(
             id=row_id,
@@ -125,7 +133,8 @@ def build_places(
     if finding := findings.get("city_researcher"):
         for city in _items(payloads.get("city_researcher"), "cities", CityInfo):
             countries.setdefault(city.name.strip().casefold(), set()).add(city.country.strip())
-            add(finding, city.name, "city", "setting", city=city.name, country=city.country, scene=city.relevance)
+            role = "filming_location" if (city.city_role or "").strip().lower() == "filmed_only" else "setting"
+            add(finding, city.name, "city", role, city=city.name, country=city.country, scene=city.relevance)
 
     def country_of(city: Optional[str]) -> Optional[str]:
         known = countries.get((city or "").strip().casefold(), set())

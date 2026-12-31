@@ -265,3 +265,30 @@ def correct_region_names(region_analysis: Optional[dict], payloads: Iterable[obj
             region, changed = {**region, "region_name": name}, True
         out.append(region)
     return {**region_analysis, "regions": out} if changed else region_analysis
+
+
+#: "Italian Filming Sites", "California Desert Sites", "Story Settings, France": a sort of
+#: place. "Historic Sites of Boston" and "Lake District" are not caught.
+_CATEGORY = re.compile(
+    r"\b(?:film(?:ing)?|movie|shooting|story|screen|studio|production)\s+(?:sites?|locations?|spots?|settings?|places)\b"
+    r"|\b(?:sites|locations|spots|settings)\s*(?:$|,|\()",
+    re.IGNORECASE,
+)
+
+
+def name_film_regions_after_towns(region_analysis: Optional[dict]) -> Optional[dict]:
+    """A film's or series' region named after a category gets its towns' names (ai-private#140).
+
+    Returns the very same object when no name is one. Never mutates its input.
+    """
+    regions = region_analysis.get("regions") if isinstance(region_analysis, dict) else None
+    if not isinstance(regions, list):
+        return region_analysis
+    out, changed = [], False
+    for region in regions:
+        old = region.get("region_name") if isinstance(region, dict) else None
+        if isinstance(old, str) and _CATEGORY.search(old) and _towns(region):
+            region, changed = {**region, "region_name": _name_from_towns(region)}, True
+            logger.info("region_renamed", old=old, new=region["region_name"], problems=["a category, not a place"])
+        out.append(region)
+    return {**region_analysis, "regions": out} if changed else region_analysis

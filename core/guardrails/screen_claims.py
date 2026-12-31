@@ -20,9 +20,8 @@ Stops are never upgraded. "Filmed here" needs evidence too (ai-private#106):
   ``set_here`` stops above included. The filming scene is the schema's evidence
   slot for that claim; a stop without one has no claim it can honestly carry
   (an original film once got its director's birthplace as "Filmed here");
-* a composed stop whose claim is neither ``filmed_here`` nor ``set_here`` is
-  **dropped** too (2026-12-07): a screen journey has no third, unclaimed kind
-  of stop. Expansions are exempt (see ``drop_unclaimed_screen_stops``).
+* a composed stop with no claim is **dropped** too (2026-12-07): a screen
+  journey has no unclaimed kind of stop. Expansions are exempt (see ``drop_unclaimed_screen_stops``).
 
 One narrow exception runs first (2026-12-09, ``claim_evidenced_setting_stops``):
 an unclaimed stop that already carries the full "set here" evidence (a
@@ -62,7 +61,8 @@ SCREEN_WORK_KINDS = frozenset({"film", "series"})
 _STRONG_MATCH_TYPES = ("literal", "historical")
 _WEAKER_CLAIM = "filmed_here"
 _WEAKER_MATCH_TYPE = "vibe"
-_SCREEN_CLAIMS = ("filmed_here", "set_here")
+# "linked" since 2026-12-27 (core/guardrails/linked_places.py).
+_SCREEN_CLAIMS = ("filmed_here", "set_here", "linked")
 
 
 def _stops(holder: Optional[dict], stops_path: str) -> Iterator[dict]:
@@ -350,7 +350,7 @@ def _filming_text(stop: dict) -> Optional[str]:
 
 
 def demote_set_here_described_as_filming(
-    holder: Optional[dict], work_kind: object, story_only: Iterable[dict] = ()
+    holder: Optional[dict], work_kind: object, story_only: Iterable[dict] = (), both: Iterable[dict] = ()
 ) -> Optional[dict]:
     """Downgrade a ``set_here`` stop whose own text says it was a filming location.
 
@@ -363,12 +363,14 @@ def demote_set_here_described_as_filming(
     of being dropped by ``drop_filmed_here_without_filming_scene``.
     ``story_only`` holds the stops ``clear_scenes_filmed_elsewhere`` found:
     there the filming line is false, so it is no evidence and the stop is
-    skipped. Never upgrades. No-op unless ``work_kind`` is film or series. Mutates and
+    skipped. ``both`` holds the stops that the research calls filmed and set
+    (ai-private#129): there the line is true and so is the claim, so the stop
+    keeps ``set_here``, and only a blank ``filming_scene`` is filled. Never upgrades. No-op unless ``work_kind`` is film or series. Mutates and
     returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS:
         return holder
-    false_filming = list(story_only)
+    false_filming, both = list(story_only), list(both)
     demoted = 0
     for stop in _stops(holder, "itinerary"):
         if stop.get("screen_claim") != "set_here" or any(stop is s for s in false_filming):
@@ -377,10 +379,12 @@ def demote_set_here_described_as_filming(
         if line is None:
             continue
         scene = stop.get("filming_scene")
-        _demote(stop)
+        keeps_claim = any(stop is s for s in both)
+        if not keeps_claim:
+            _demote(stop)
+            demoted += 1
         if not (isinstance(scene, str) and scene.strip()):
             stop["filming_scene"] = line.strip()
-        demoted += 1
     if demoted:
         logger.info("screen_set_here_downgraded", downgraded=demoted, reason="text_describes_filming")
     return holder
@@ -394,17 +398,22 @@ def _fold_name(text: object) -> str:
     return _fold(town_key(text)) if isinstance(text, str) else ""
 
 
-def drop_town_only_screen_stops(holder: Optional[dict], work_kind: object) -> Optional[dict]:
+def drop_town_only_screen_stops(
+    holder: Optional[dict], work_kind: object, places: Iterable[dict] = ()
+) -> Optional[dict]:
     """Drop a stop that is only its own town's name (QA 2026-12-10, item 90).
 
     The Great Gatsby (2013) got "Goulburn · Full day · Used for various
     exterior location shots in the film": a whole day for a town with no named
     spot. A stop is a place a visitor can go to; a town is the city heading
-    above it. A city this empties goes with it. No-op unless ``work_kind`` is
+    above it. ``places`` holds the stops that are places outside any town, a
+    mountain or a park under a heading of its own name: they stay
+    (ai-private#193). A city this empties goes with it. No-op unless ``work_kind`` is
     film or series. Mutates and returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict):
         return holder
+    places = list(places)
     dropped = 0
     for city in holder.get("cities") or []:
         if not isinstance(city, dict) or not isinstance(city.get("stops"), list):
@@ -412,7 +421,10 @@ def drop_town_only_screen_stops(holder: Optional[dict], work_kind: object) -> Op
         town = _fold_name(city.get("name"))
         if not town:
             continue
-        kept = [s for s in city["stops"] if not (isinstance(s, dict) and _fold_name(s.get("name")) == town)]
+        kept = [
+            s for s in city["stops"]
+            if not (isinstance(s, dict) and _fold_name(s.get("name")) == town) or any(s is p for p in places)
+        ]
         dropped += len(city["stops"]) - len(kept)
         if city["stops"] and not kept:
             city["_emptied"] = True
@@ -426,11 +438,12 @@ def drop_town_only_screen_stops(holder: Optional[dict], work_kind: object) -> Op
 def drop_unclaimed_screen_stops(
     holder: Optional[dict], work_kind: object, keep: Iterable[dict] = ()
 ) -> Optional[dict]:
-    """Drop every composed stop whose claim is neither ``filmed_here`` nor ``set_here``.
+    """Drop every composed stop that carries no claim.
 
-    A film or series journey has exactly two kinds of stop (ADR #46,
-    2026-12-07). A stop the composer left unclaimed (the schema default is
-    ``None``) is not a third kind: it is a place the composer could not tie to
+    A film or series journey has three kinds of stop: filmed here, the story
+    happens here, and since 2026-12-27 a place linked to the work
+    (ADR #46, ``linked_places.py``). A stop the composer left unclaimed (the
+    schema default is ``None``) is not a kind of its own: it is a place the composer could not tie to
     a filmed scene or to the story's setting, such as the creator's hometown.
     A city this check empties goes with it, as in
     ``drop_filmed_here_without_filming_scene``.

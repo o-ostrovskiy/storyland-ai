@@ -85,7 +85,7 @@ def test_the_block_asks_for_apostrophes_and_the_word_journey():
 
 
 def test_films_get_the_current_composer_rules():
-    assert SCREEN_PROMPT_VERSION in ("screen_v3", "screen_v4", "screen_v5")
+    assert SCREEN_PROMPT_VERSION in ("screen_v3", "screen_v4", "screen_v5", "screen_v6", "screen_v7")
     for kind in ("film", "series"):
         composer = for_kind(kind).trip_composer
         assert "use defaults: moderate budget" not in composer
@@ -100,7 +100,7 @@ def test_step6_carries_the_qa_49_and_52_lines_for_films():
     for kind in ("film", "series"):
         composer = for_kind(kind).trip_composer
         assert '"provided the location for…"' in composer
-        assert '"set_here" is only for a place where the story itself is set' in composer
+        assert '"set_here" is only for a place where the story itself happens' in composer
         assert 'a "full_day" stop is a day of its own' in composer
         # screen_v2's Step 6 lines survive the re-pin.
         assert "Never leave screen_claim empty" in composer

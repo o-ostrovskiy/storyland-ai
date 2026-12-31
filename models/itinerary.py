@@ -24,11 +24,12 @@ class CityStop(BaseModel):
         default=None,
         description="If this is a filming location: describe the specific scene or sequence filmed here (e.g., 'The opening chase scene from the 2005 film adaptation was filmed on these steps'). Leave null if not a filming location.",
     )
-    screen_claim: Optional[Literal["filmed_here", "set_here"]] = Field(
+    screen_claim: Optional[Literal["filmed_here", "set_here", "linked"]] = Field(
         default=None,
         description=(
             "Only for a film or series journey: 'filmed_here' if scenes were shot at this "
-            "place, 'set_here' if the story takes place here. Keep the two apart; never "
+            "place, 'set_here' if the story takes place here, 'linked' if the research labels the "
+            "place 'inspired' or 'fan_place'. Keep them apart; never "
             "infer one from the other. Leave null for a book journey."
         ),
     )

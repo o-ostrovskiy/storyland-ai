@@ -290,10 +290,10 @@ def test_a_model_claim_in_the_opening_needs_an_attribution():
 TRAVEL_NOTE_RULE = "- travel_note: if the old travel_note is empty, leave it empty."
 
 
-def test_the_rewrite_uses_v2_and_its_prompt_has_the_travel_note_rule():
+def test_the_rewrite_uses_v3_and_its_prompt_has_the_travel_note_rule():
     from core.journey_rewrite import JOURNEY_REWRITE_PROMPT_VERSION
 
-    assert JOURNEY_REWRITE_PROMPT_VERSION == "journey_rewrite_v2"
+    assert JOURNEY_REWRITE_PROMPT_VERSION == "journey_rewrite_v3"
     prompt = build_prompt(OLD, "Rebecca", "Daphne du Maurier", "book", "")
     assert TRAVEL_NOTE_RULE in prompt
     assert 'none starts with "This"' in prompt
@@ -315,3 +315,56 @@ async def test_an_empty_note_kept_empty_is_accepted():
     generate, calls = _gen(_answer(travel_note=""))
     out = await rewrite_journey_text(OLD, title="Rebecca", creator="Daphne du Maurier", kind="book", generate=generate, travel_note="")
     assert out["travel_note"] == "" and len(calls) == 1
+
+
+# --- a near-me outing (ai-private#172) ----------------------------------------------------------
+
+
+def test_v3_adds_a_rule_for_outings_only():
+    from core.journey_rewrite import rewrite_prompt_text
+
+    v2, v3 = rewrite_prompt_text("journey_rewrite_v2"), rewrite_prompt_text("journey_rewrite_v3")
+    assert sorted(k for k in v3 if v3[k] != v2.get(k)) == ["description", "near_me", "version"]
+    args = (OLD, "Rebecca", "Daphne du Maurier", "book")
+    for note in ("", "Kyoto, then Nara.", None):
+        assert build_prompt(*args, note) == build_prompt(*args, note, version="journey_rewrite_v2")
+    outing = build_prompt(*args, None, near_me=True)
+    assert "Never say that a character was at a place" in outing and "{work}" not in outing
+
+
+OUTING = {
+    "headline": "See the harbor and the old houses of Fowey",
+    # Staging, 2026-12-21.
+    "summary_text": "This journey through the Cornish landscape pulls together the haunting mood of Manderley.",
+    "cities": [{"name": "Fowey", "country": "UK", "days_suggested": 1, "overview": "Old houses stand above the river.",
+                "stops": [{"name": "Readymoney Cove", "type": "beach", "reason": "Fog comes in from the sea in the evening.",
+                           "time_of_day": "evening"}]}],
+}
+
+
+async def test_an_outing_goes_through_the_check_once_and_a_repeat_pays_nothing(monkeypatch):
+    from core.events import ItineraryReady
+    from core.session_state import SessionStateKeys as Keys
+    from tests.unit.test_side_flow_cache import FlowDesk, job_of, ready
+
+    good = "Fog and old houses stand on the Cornish coast, as they do around Manderley."
+    fixed = json.loads(json.dumps({**OUTING, "summary_text": good}))
+    generate, calls = _gen(fixed)
+    desk = FlowDesk(monkeypatch, journey_text_check=True)
+    desk.executor._journey_text_generate = generate
+    desk.answers["local_atmosphere_formatter"] = {"itinerary": OUTING, "suggestions": []}
+    for _ in ("fresh", "saved"):
+        events, _calls = await desk.outing("Rebecca", "Daphne du Maurier", "Fowey")
+        assert ready(events, ItineraryReady).itinerary["summary_text"] == good
+        state = await desk.state(job_of(events))
+        assert state[Keys.COMPOSER_ENVELOPE]["itinerary"]["summary_text"] == good
+    assert len(calls) == 1 and "an outing near the reader's home" in calls[0]
+
+
+def test_the_near_me_formatter_is_told_the_same_rules():
+    from agents.prompts import load_prompts
+
+    text = load_prompts("v20").local_atmosphere_formatter
+    for rule in ('No sentence in any text starts with "This journey"', "No sentence is a command to the reader",
+                 "Never say that a character was at this place", '"haunting"'):
+        assert rule in text and rule not in load_prompts("v19").local_atmosphere_formatter

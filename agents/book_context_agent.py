@@ -9,6 +9,7 @@ from google.adk.agents import LlmAgent
 from models.book import BookContext
 from models.screen import ScreenResearch
 from models.work import DEFAULT_WORK_KIND
+from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, book_identity_block, load_prompts, prompt_block
 
 
@@ -97,4 +98,4 @@ def create_book_context_agents(
         + prompts.book_context_formatter,
     )
 
-    return book_context_researcher, book_context_formatter
+    return book_context_researcher, without_tools(book_context_formatter, prompts.version)

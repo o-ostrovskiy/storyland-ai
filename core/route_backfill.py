@@ -36,6 +36,9 @@ gives the same journey:
    region names, else to the region's principal town, else to the first route city
    of that region;
 3. its address stays its own. It never says that the place is in that town.
+
+``with_gateway_towns`` gives the composer the same placement before it writes
+(prompt v20), so the backfill is left with the places that it dropped.
 """
 
 from __future__ import annotations
@@ -294,6 +297,28 @@ def _landmarks(landmark_discovery: object) -> List[dict]:
         if isinstance(item, dict):
             out.append(item)
     return out
+
+
+def with_gateway_towns(landmark_discovery: object, regions: Optional[List[dict]], selected_regions: Optional[List[dict]]) -> object:
+    """The landmark payload in which each place outside any town names its ``gateway_town``.
+
+    The composer is sent this one. A landmark with a city is never touched, and one
+    that the rule cannot place stays as it is. Returns the same object when nothing
+    is added; never mutates its input.
+    """
+    selected = [r for r in selected_regions or [] if isinstance(r, dict)]
+    towns = [c for r in selected for c in r.get("cities") or [] if isinstance(c, dict) and c.get("name")]
+    marks = landmark_discovery.get("landmarks") if isinstance(landmark_discovery, dict) else None
+    if not towns or not isinstance(marks, list):
+        return landmark_discovery
+    known = [r for r in regions or [] if isinstance(r, dict)]
+    out = []
+    for mark in marks:
+        town = _gateway_city(mark, towns, known, selected) if isinstance(mark, dict) else None
+        out.append({**mark, "gateway_town": town["name"]} if town else mark)
+    if all(a is b for a, b in zip(out, marks)):
+        return landmark_discovery
+    return {**landmark_discovery, "landmarks": out}
 
 
 def backfill_book_places(

@@ -12,8 +12,12 @@ place:
 * it gives the years the author had the place ("1809 to 1817") and they cover the
   year the book came out.
 
+From prompt v20 the research records these years on their own (``author_years`` of a place,
+``book_published``), so they are read there first; the sentences are read as before.
+
 When the author came to the place only after the book came out, the claim is never
-supported, whatever else the research says. Another work by name ("his novel The
+supported, whatever else the research says. A title that stands for a series is the
+exception: its year is one book's, so nothing is taken out. Another work by name ("his novel The
 Mystery of Edwin Drood") is no support for this one.
 
 **Each year counts only for what the text ties it to.** The year a museum opened or a
@@ -75,6 +79,14 @@ _NOT_HELD = re.compile(
     r"\b(?:museum|open|opened|opens|reopened|restored|renovated|rebuilt|built|founded|established|plaque|demolished|"
     r"closed|donated|heritage|listed|born|died|death|published|novel|book)\b", re.IGNORECASE
 )
+#: "Neapolitan Novels", "the last Harry Potter book"; and "Harry Potter and the Deathly
+#: Hallows" for the title "Harry Potter" (``_may_be_a_series``).
+_SERIES_WORD = re.compile(r"\b(?:series|saga|trilogy|tetralogy|quartet|quintet|cycle|sequence|chronicles|novels|books)\b", re.IGNORECASE)
+_ONE_OF_SEVERAL = re.compile(
+    r"\b(?:last|final|second|third|fourth|fifth|sixth|seventh|later)\s+(?:\w+\s+){0,3}?(?:book|novel|volume|part|installment)\b",
+    re.IGNORECASE,
+)
+_UNTIL_DEATH = re.compile(r"\b(?:until|till)\s+(?:his|her|their)\s+death\b", re.IGNORECASE)
 _CAME_OUT_WORD = r"(?:published|came\s+out|appeared|serialized|serialised|released)"
 _CAME_OUT = re.compile(
     rf"\b{_CAME_OUT_WORD}\b\s+(?:\w+\s+){{0,2}}?(1[4-9]\d\d|20\d\d)\b"
@@ -162,6 +174,16 @@ def _names_the_series(text: str, title: str) -> bool:
     return len(name) > 2 and not set(name[:2]) & _DANGLING and holds(words(text), name[:2])
 
 
+def _may_be_a_series(title: str, texts: Iterable[str]) -> bool:
+    """Does the title stand for more than one book? Then the one year that we know is one
+    book's, and the author can have finished another at a later place."""
+    if _SERIES_WORD.search(title):
+        return True
+    name = r"[\W_]+".join(re.escape(w) for w in re.findall(r"\w+", title.split(":")[0]))
+    longer = re.compile(rf"\b(?i:{name})(?:\s+and\s+the|:)\s+[A-Z]") if name else None
+    return any(_ONE_OF_SEVERAL.search(t) or (longer and longer.search(t)) for t in texts)
+
+
 def is_writing_claim(sentence: str, author: str, title: str = "") -> bool:
     """Does the sentence say that the author wrote this work at the stop?
 
@@ -222,8 +244,16 @@ def _years_there(text: str) -> Set[int]:
     }
 
 
-def _supported(place_texts: List[str], came_out: Set[int], author: str, title: str, need_dates: bool) -> bool:
-    there = [years for text in place_texts if (years := _years_there(text))]
+def _recorded_years(author_years: object) -> Set[int]:
+    """The years in an ``author_years`` field. A year of the building or of the author's life is not one."""
+    text = _UNTIL_DEATH.sub(" ", str(author_years or ""))
+    return {y for clause in _CLAUSE.split(text) if not _NOT_HELD.search(clause) for y in _years(clause)}
+
+
+def _supported(
+    place_texts: List[str], recorded: List[Set[int]], came_out: Set[int], author: str, title: str, need_dates: bool
+) -> bool:
+    there = [years for text in place_texts if (years := _years_there(text))] + [years for years in recorded if years]
     if came_out and there and min(min(years) for years in there) > max(came_out):
         return False
     for sentence in (s for text in place_texts for s in split_sentences(text)):
@@ -235,6 +265,11 @@ def _supported(place_texts: List[str], came_out: Set[int], author: str, title: s
     return any(
         len(years) > 1 and min(years) <= year <= max(years) + _WRITING_YEARS for years in there for year in came_out
     )
+
+
+def _published(payload: object) -> str:
+    data = as_data(payload)
+    return str(data.get("book_published") or "") if isinstance(data, dict) else ""
 
 
 def _records(payloads: Iterable[object]) -> List[dict]:
@@ -270,10 +305,14 @@ def weaken_unsupported_writing_claims(
             if not any(claims.values()):
                 continue
             own = [r for r in records if names_match(stop.get("name"), r.get("name"), author.split())]
-            about = [str(r.get("connection") or r.get("type") or "") for r in own]
+            about = [str(t or "") for r in own for t in (r.get("connection") or r.get("type"), r.get("written_here"))]
+            recorded = [_recorded_years(r.get("author_years")) for r in own]
             if came_out is None:  # most journeys make no such claim: read the research only then
                 came_out = publication_years((t for p in payloads for t in strings(p)), title, author)
-            if _supported(about, came_out, author, title, need_dates=mode == "dates"):
+                came_out |= {y for p in payloads for y in _years(_published(p))}
+            if _supported(about, recorded, came_out, author, title, need_dates=mode == "dates"):
+                continue
+            if _may_be_a_series(title, [*about, *(s for found in claims.values() for s in found)]):
                 continue
             changed = _without_claims(stop, claims, about, author, title)
             if changed is None:

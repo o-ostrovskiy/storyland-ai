@@ -159,7 +159,7 @@ FLOW_TEXTS = {
         ),
         blocks=(
             "same_title_rule", "book_identity", "book_facts", "book_facts_vibe", "book_facts_loved",
-            "book_facts_moods", "book_context_ref", "book_context_ref_with_author", "book_context_search_hint",
+            "book_facts_moods", "book_context_ref", "book_context_ref_with_author", "book_context_search_hint", "no_tools",
         ),
     ),
     "compose": FlowTexts(
@@ -188,6 +188,7 @@ FLOW_TEXTS["place_to_book_wikidata"] = replace(
     FLOW_TEXTS["place_to_book"],
     messages=(*FLOW_TEXTS["place_to_book"].messages, "wikidata_records_note", "place_to_book_no_evidence"),
 )
+
 
 # Place answers saved before ai-private#187 sit under the version number. While the
 # texts are the ones that number stood for, the key keeps it, so the change of keys
@@ -267,6 +268,7 @@ SIDE_FLOWS = {
         modules=("agents.expansion_agent", "models.itinerary"),
         agents=("expansion_researcher", "expansion_formatter"),
         messages=("expansion", "expansion_no_existing_places"),
+        blocks=("no_tools",),
     ),
     "local_atmosphere": _SideFlow(
         modules=(
@@ -288,6 +290,7 @@ SIDE_FLOWS = {
             "book_context_search_hint",
             "book_identity",
             "same_title_rule",
+            "no_tools",
         ),
     ),
     "recommend_books": _SideFlow(

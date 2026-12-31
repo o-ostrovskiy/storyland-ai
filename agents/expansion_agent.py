@@ -9,6 +9,7 @@ pattern: researcher uses google_search, formatter emits structured output only.
 from google.adk.agents import LlmAgent
 
 from models.itinerary import ExpansionResult
+from agents.no_tools import without_tools
 from agents.prompts import AgentPrompts, load_prompts
 
 
@@ -71,4 +72,4 @@ def create_expansion_agents(
         instruction=formatter_instruction,
     )
 
-    return researcher, formatter
+    return researcher, without_tools(formatter, prompts.version)

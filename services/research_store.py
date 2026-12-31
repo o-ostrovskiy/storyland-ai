@@ -24,14 +24,19 @@ from typing import Callable, Iterable, List, Optional
 from common.author_key import author_key
 from common.logging import get_logger
 from common.title_key import title_key
+from models.place_key import country_key
 from models.research import PlaceEntity, SavedFinding
 
 logger = get_logger("storyland.services.research_store")
 
 _PLACE_COLUMNS = tuple(PlaceEntity.model_fields)
 
-# What makes two rows of one work the same place, for the merge in migrate_work_ids.
-_SAME_PLACE = "agent, kind, COALESCE(role, ''), LOWER(name), LOWER(COALESCE(city, ''))"
+# What makes two rows of one work the same place, for the merges in migrate_work_ids and
+# _rekey. A town also needs its country, as in its row id: London is in England and in Canada.
+_SAME_PLACE = (
+    "agent, kind, COALESCE(role, ''), LOWER(name), LOWER(COALESCE(city, '')), "
+    "CASE WHEN kind = 'city' THEN country_key(country) ELSE '' END"
+)
 
 
 def work_id(kind: str, title: Optional[str], creator: Optional[str]) -> str:
@@ -62,6 +67,7 @@ class ResearchStore:
         if path:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(path or ":memory:", check_same_thread=False)
+        self._db.create_function("country_key", 1, country_key, deterministic=True)
         if path:
             self._db.execute("PRAGMA journal_mode=WAL")
         with self._db:
