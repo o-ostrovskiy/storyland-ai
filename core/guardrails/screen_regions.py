@@ -4,15 +4,14 @@ For a film or series, discovery's context research (``ScreenResearch`` in
 ``state["book_context"]``) lists the places the sources tie to the work itself:
 ``story_locations`` (the story happens there) and ``filming_locations`` (scenes
 were shot there). Those two lists are the evidence. A region that touches
-neither is not a place of this work, whatever the region analyzer grouped: the
-case that prompted this was an original film whose only "region" was its
-director's birthplace.
+neither is not a place of this work, whatever the region analyzer grouped
+(an original film whose only "region" is its director's birthplace).
 
-Why an evidence check and not a biography detector: the creator's birthplace
-shows up in free text ("grew up near", "early life", "hometown") in any
-language and phrasing, so a keyword list would miss cases and also catch
-honest ones. The research lists are typed fields the context formatter fills
-only from its sources, and a region either touches them or it does not.
+This is an evidence check and not a biography detector: the creator's
+birthplace shows up in free text ("grew up near", "early life", "hometown")
+in any language and phrasing, so a keyword list would miss cases and also
+catch honest ones. The research lists are typed fields the context formatter
+fills only from its sources, and a region either touches them or it does not.
 
 A region is kept when one of its cities, its ``primary_locality`` or its
 ``admin_area`` appears, as whole words, in an evidence entry ("Dubrovnik" in
@@ -21,10 +20,9 @@ them ("New York" in "New York City"). A bare country entry ("Norway") keeps a
 region in that country: the sources said no more than that. A region is also
 kept when its own ``highlights`` name an evidence place that no region matches
 directly, of two or more words, in the region's own country
-(``_described_evidence``; Star Wars 1977 lost Death Valley and Elstree on prod
-without it). When there is no
-evidence at all, every region goes and discovery returns its usual empty
-outcome (``NoRegions``) rather than places that are not the work's.
+(``_described_evidence``). When there is no evidence at all, every region goes
+and discovery returns its usual empty outcome (``NoRegions``) instead of
+places that are not the work's.
 
 Books never reach this module's checks.
 """
@@ -46,7 +44,7 @@ def _tokens(text: object) -> List[str]:
     if not isinstance(text, str):
         return []
     # Letters NFKD leaves whole ("ł", "ø", "đ", "æ") are transliterated first,
-    # so "Łódź" matches "Lodz" and "Tromsø" matches "Tromso" (Codex P2 on 551ea79).
+    # so "Łódź" matches "Lodz" and "Tromsø" matches "Tromso".
     decomposed = unicodedata.normalize("NFKD", transliterate(text).casefold())
     plain = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
     return re.findall(r"\w+", plain)
@@ -101,7 +99,7 @@ def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
             return True
         if len(parts) == 1 and (
             any(head == country for country in countries)
-            # "United Kingdom" and "UK" are one country (Codex P2 on #336).
+            # "United Kingdom" and "UK" are one country (#336).
             or resolve_country_name(entry) in country_codes
         ):
             return True
@@ -111,16 +109,14 @@ def region_has_evidence(region: object, evidence: Iterable[str]) -> bool:
 def _described_evidence(region: dict, unclaimed: Iterable[str]) -> bool:
     """Whether the region's own highlights name an evidence place no region holds.
 
-    ai-private#143 follow-up (Star Wars 1977 on prod): the research named Death
-    Valley by its spots ("Desolation Canyon, United States") and the studio as
-    "Elstree Studios, United Kingdom", so the regions "Death Valley, USA" and
-    "Hertfordshire, England" matched nothing and were dropped, although their
-    highlights named those very places. Three conditions keep this from
-    letting a biography region back in (Codex P2 on #372: "grew up in
-    Cincinnati before moving to New York, where the film is set"):
-    the entry is one that NO region matches directly (New York usually has its
-    own region), its leading place has two or more words, and the entry's
-    country is the region's country.
+    The research can name a place by its spots ("Desolation Canyon, United
+    States") while the region is "Death Valley, USA": nothing matches
+    directly, although the region's highlights name those very places
+    (ai-private#143). Three conditions keep a biography region out ("grew up
+    in Cincinnati before moving to New York, where the film is set"): the
+    entry is one that no region matches directly (New York usually has its own
+    region), its leading place has two or more words, and the entry's country
+    is the region's country.
     """
     if not isinstance(region, dict):
         return False

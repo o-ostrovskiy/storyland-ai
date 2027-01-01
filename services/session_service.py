@@ -20,10 +20,10 @@ T = TypeVar("T")
 class CancellationSafeDatabaseSessionService(DatabaseSessionService):
     """``DatabaseSessionService`` whose DB work survives a cancelled caller.
 
-    A client dropping the SSE stream makes sse_starlette cancel its anyio task
-    group. anyio re-delivers that cancellation at EVERY later ``await`` in the
-    scope, so ADK's own unwind (``rollback()``, then the session's ``close()``)
-    is cancelled too and the pooled connection is never checked back in:
+    When a client drops the SSE stream, sse_starlette cancels its anyio task
+    group. anyio delivers that cancellation again at every later ``await`` in
+    the scope, so ADK's own unwind (``rollback()``, then the session's
+    ``close()``) is cancelled too and the pooled connection is never returned:
     the GC "non-checked-in connection" and ``no active connection`` errors
     (storyland-ai-private#11).
 
@@ -84,41 +84,23 @@ def create_session_service(
     Factory for creating the appropriate session service.
 
     Args:
-        connection_string: Optional database URL (e.g., "sqlite+aiosqlite:///sessions.db")
-                          If not provided, defaults to "sqlite+aiosqlite:///storyland_sessions_v2.db"
-                          Note: This is passed as 'db_url' to DatabaseSessionService
-        use_database: If True, use DatabaseSessionService; otherwise InMemorySessionService
+        connection_string: Optional database URL, passed as 'db_url' to
+            DatabaseSessionService (e.g. "sqlite+aiosqlite:///sessions.db").
+            Defaults to "sqlite+aiosqlite:///storyland_sessions_v2.db".
+        use_database: If True, use DatabaseSessionService; otherwise
+            InMemorySessionService.
 
-    Returns:
-        Session service instance (InMemorySessionService or DatabaseSessionService)
-
-    Examples:
-        # Development: In-memory (default)
-        >>> session_service = create_session_service()
-
-        # Production: SQLite database
-        >>> session_service = create_session_service(use_database=True)
-
-        # Custom SQLite database
+    Example:
         >>> session_service = create_session_service(
         ...     connection_string="sqlite+aiosqlite:///custom.db",
-        ...     use_database=True
-        ... )
-
-        # PostgreSQL (requires psycopg2)
-        >>> session_service = create_session_service(
-        ...     connection_string="postgresql://user:pass@localhost/db",
         ...     use_database=True
         ... )
     """
     if use_database:
         if not connection_string:
-            # Default to SQLite with async driver in the current directory.
-            # "_v2" suffix: ADK 2.x writes a session schema incompatible with
-            # the 1.x one, and the migration decision was a FRESH DB at
-            # cutover (jobs are minutes-long; the retention sweeper prunes
-            # anyway). A new filename guarantees 2.x never opens a 1.x file;
-            # the old storyland_sessions.db is deleted manually post-deploy.
+            # Default to SQLite with the async driver, in the current
+            # directory. The "_v2" suffix keeps ADK 2.x from opening a file
+            # written by 1.x, whose session schema is incompatible.
             connection_string = "sqlite+aiosqlite:///storyland_sessions_v2.db"
 
         logger.info("session_service_created", type="database", connection_string=connection_string)
@@ -135,16 +117,6 @@ def create_session_service_from_env():
     Reads from:
         - DATABASE_URL: Connection string for database
         - USE_DATABASE: "true" or "false" to enable database sessions
-
-    Returns:
-        Session service instance
-
-    Examples:
-        # In .env file:
-        # DATABASE_URL=sqlite+aiosqlite:///storyland_sessions_v2.db
-        # USE_DATABASE=true
-
-        >>> session_service = create_session_service_from_env()
     """
     use_database = os.getenv("USE_DATABASE", "false").lower() == "true"
     connection_string = os.getenv("DATABASE_URL")

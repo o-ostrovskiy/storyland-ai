@@ -1,21 +1,15 @@
 """
-Tiny in-process TTL + LRU cache for expensive recommendation results.
+In-process TTL + LRU cache for expensive results, and the builders that pick
+the cache backend.
 
-Scope (G1, opportunity "Cache expensive Gemini / Google Books recommendation
-calls"): an in-memory, per-process cache with no external dependencies. It is
-used to short-circuit the most-repeated, highest-cost chain (Discovery:
-book -> regions) when the same book/author/preferences are requested again.
+``TTLCache`` is in-memory and per-process, with no external dependencies. The
+persistent backend is ``core.disk_cache.DiskTTLCache``.
 
-Design notes:
-- Monotonic-clock expiry (immune to wall-clock changes).
-- ``max_entries`` cap with oldest-first ("LRU-ish": insertion/refresh order)
-  eviction.
-- An ``asyncio.Lock`` guards all mutations so concurrent requests are safe.
-- Values are returned as-is; callers cache only already-validated data, so a
-  hit can never introduce a *new* fabrication. Staleness is bounded by the TTL.
-
-This cache is intentionally simple. A shared/persistent cache (Redis/KV) is an
-explicit follow-up and would add infrastructure (G4), so it is out of scope.
+- Expiry uses a monotonic clock, so wall-clock changes do not affect it.
+- ``max_entries`` caps the size; the entry that was set or read longest ago is
+  evicted first.
+- An ``asyncio.Lock`` guards all mutations, so concurrent requests are safe.
+- Values are returned as-is. Callers cache only validated data.
 """
 
 from __future__ import annotations
@@ -95,11 +89,7 @@ class TTLCache:
             self._store.clear()
 
     def close(self) -> None:
-        """No-op close so the in-memory cache matches the disk cache interface.
-
-        The disk backend releases a SQLite handle here; the in-memory store has
-        nothing to release. Lets the executor call ``close()`` uniformly.
-        """
+        """No-op, so the in-memory cache matches the disk cache interface."""
         return None
 
     def __len__(self) -> int:
@@ -118,11 +108,9 @@ def build_discovery_cache(config):
     * anything else (default ``"memory"``) -> the in-process :class:`TTLCache`.
 
     Disk construction is best-effort: if ``diskcache`` is missing or the
-    directory can't be opened (permissions, read-only fs, disk full), we log and
-    fall back to the in-memory cache rather than breaking discovery. The full
-    rollback is still just reverting the commit (which restores the in-memory
-    default), but this fallback keeps a misconfigured volume from taking the
-    service down.
+    directory can't be opened (permissions, read-only fs, disk full), this logs
+    and falls back to the in-memory cache, so a misconfigured volume does not
+    take the service down.
     """
     ttl = config.cache_ttl_seconds
     max_entries = config.cache_max_entries

@@ -20,8 +20,8 @@ storyland_eval ±0.17), so the human labels gathered through this queue are
 what rubric re-anchoring and gate recomputation will be based on.
 
 Requires LANGFUSE_SECRET_KEY / LANGFUSE_PUBLIC_KEY / LANGFUSE_HOST in the
-environment (or .env). Deliberately does NOT use common.config.load_config:
-that requires the full app environment (GOOGLE_API_KEY etc.), which this
+environment (or .env). It does not use common.config.load_config, which
+requires the full app environment (GOOGLE_API_KEY etc.) that this
 read-mostly tool doesn't need.
 """
 
@@ -37,11 +37,9 @@ from typing import Any, Dict, List, Optional
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from dotenv import load_dotenv
-# Imported at module level, not lazily like the `Langfuse` client below: this is
-# a pure class import with no credentials or network in it, and the classifier
-# that reads it must not be able to fall back to "unclassifiable" because an
-# import was deferred -- that fallback DEGRADES, so a silent import failure
-# would quietly restore the fault this round exists to raise on.
+# Imported at module level, not lazily like the `Langfuse` client below: the
+# fault classifier reads it, and a failed deferred import would make every
+# fault unclassifiable, which degrades silently.
 from langfuse.api.core import ApiError
 
 from common.logging import get_logger
@@ -190,62 +188,46 @@ def make_langfuse_client():
 # --- the Experiments read ------------------------------------------------------
 #
 # Experiments are the only run source: `datasets.get_runs`/`get_run` are retired
-# on 2026-11-16 and runs from before the writes moved (2026-10-11) cannot be read
-# through this API.
+# on 2026-11-16, and runs from before the writes moved (2026-10-11) cannot be
+# read through this API.
 #
-# ⚠️ `from_start_time` is REQUIRED by `experiments.list` and `list_items`
-# (no default). The floor is deliberately WIDE and is not the selector: the
-# newest-N count in `collect_candidates` is. A floor that is never later than
-# anything cannot filter a candidate.
+# `experiments.list` and `list_items` require `from_start_time` (no default).
+# The floor is wide and is not the selector: the newest-N count in
+# `collect_candidates` is.
 _EXPERIMENTS_FLOOR = datetime(2020, 1, 1, tzinfo=timezone.utc)
 
-# All three metadata groups, because which one carries the root span's own
-# metadata is NOT documented -- each field's docstring says only "included when
-# `fields=<group>` is requested". Reading all three is not a fallback: the id is
-# still REQUIRED and its absence still raises. It removes a guess about where
-# the value lives from a code path whose whole job is that the value is there.
+# All three metadata groups, because it is not documented which one carries the
+# root span's own metadata. This is not a fallback: the id is still required
+# and its absence still raises.
 _EXPERIMENT_ITEM_FIELDS = "core,metadata,itemMetadata,experimentMetadata"
 _EVAL_ID_GROUPS = ("metadata", "experiment_item_metadata", "experiment_metadata")
 
-# 🔴 r5 (@el) -- 4xx by number, transport-shaped by nature. Rate limiting and a
-# request timeout are the two statuses where the band and the meaning disagree,
-# and both must DEGRADE: a monthly calibration that hits a rate limit must not
-# abort the build. Named rather than inlined so the carve-out is one fact with
-# one row, not a condition re-derived at a call site.
+# Two 4xx statuses that are transport-shaped: rate limiting and a request
+# timeout. Both must degrade, because a monthly calibration that hits a rate
+# limit must not abort the build.
 _DEGRADE_DESPITE_4XX = frozenset({408, 429})
 
 
 def _experiment_fault_is_systematic(exc: BaseException) -> bool:
-    """Is this fault evidence about the REQUEST rather than about the connection?
+    """Is this fault evidence about the request, not about the connection?
 
-    🔴 @el's r4 FL-1 asked for an OUTCOME rule -- "a skip is only per-run if some
-    other run succeeded" -- and his r5 ruling withdrew it, because at
-    `attempted == 1` there is no other run, so `skipped == attempted` is
-    satisfied by any single failure and carries **zero bits** about
-    systematicity. `storyland_eval` with a monthly prefix routinely matches
-    exactly one experiment, so n=1 is the middle of this distribution, not its
-    tail, and the counting rule turned an ordinary transient failure into a
-    build abort on the common case. Worse, it could not fire at n=1 on the very
-    fault it was written for: a narrowed camelCase spelling in
-    `_EXPERIMENT_ITEM_FIELDS` is a 400 on every request.
+    The rule classifies the exception, so it works at any run count, including
+    a single run. A counting rule ("every run was skipped") says nothing when
+    only one run was attempted, and a monthly prefix routinely matches exactly
+    one experiment.
 
-    ➡️ *An outcome-based discriminator inherits its population's SIZE as a hard
-    bound on what it can distinguish.* So the primary rule classifies the
-    exception, which works at every n including n=1.
-
-    A 4xx is the server stating that the REQUEST is wrong -- a bad `fields`
+    A 4xx is the server stating that the request is wrong: a bad `fields`
     spelling (400), an expired key (401), a revoked scope (403), the endpoint
-    moving (404/405). None of those gets better on the next run, and every one
-    of them is a data-contract violation that must be loud. A 5xx, a timeout, a
-    dropped connection or anything with no status at all is a fact about this
-    attempt, and degrades.
+    moving (404/405). None of those gets better on the next run, and each is a
+    data-contract violation that must be loud. A 5xx, a timeout, a dropped
+    connection or anything with no status at all is a fact about this attempt,
+    and degrades.
 
-    Classification is by `ApiError` alone. Everything else -- `httpx.HTTPError`,
-    a parse error, a bare `Exception` -- degrades, which is the branch that does
-    not stop the build; the gated count below is the backstop for the world this
-    misses. Note `ApiError.status_code` is `Optional[int]` in the pinned SDK, so
-    an ApiError with no status degrades too, and `TestExperimentFaultClass`
-    asserts that shape against the SDK rather than against a double.
+    Classification is by `ApiError` alone. Everything else (`httpx.HTTPError`,
+    a parse error, a bare `Exception`) degrades; the gated count below is the
+    backstop for what this misses. `ApiError.status_code` is `Optional[int]` in
+    the pinned SDK, so an ApiError with no status degrades too
+    (`TestExperimentFaultClass` asserts that shape against the SDK).
     """
     if not isinstance(exc, ApiError):
         return False
@@ -258,56 +240,35 @@ def _experiment_fault_is_systematic(exc: BaseException) -> bool:
 
 
 def _experiment_fault_is_carved_out(exc: BaseException) -> bool:
-    """Did the classifier POSITIVELY identify this fault as retry-able?
+    """Did the classifier positively identify this fault as retry-able?
 
-    🔴 r7 FL-1 (@el, Codex `r3837185006`). The classifier said *degrade* on a
-    429 and the count below then aborted the build anyway -- in the exact
-    situation the carve-out exists for, because rate limiting does not politely
-    hit one request in three, it persists across consecutive requests. @el's r5
-    words were "a monthly calibration that hits a rate limit must not abort the
-    build"; at `attempted >= 2` it did.
+    The all-runs-skipped count below ranges only over faults that are not
+    carved out here. Otherwise a rate limit, which persists across consecutive
+    requests, would satisfy the count and abort the build that the carve-out
+    protects. The count itself stays: an endpoint that answers 5xx on every
+    request, with experiments the only run source, must not send a thin pack
+    out green.
 
-    ➡️ *TWO RULES OVER THE SAME POPULATION, ONE CLASSIFYING AND ONE COUNTING,
-    DO NOT COMPOSE -- the counter re-decides what the classifier already
-    decided, without the evidence the classifier used.* The fix is not to
-    delete the count: the world it was kept for is real (an endpoint genuinely
-    5xx-ing on every request, with experiments the only run source, sending a
-    thin pack out green). The fix is to stop the two
-    rules being independent. This predicate is the classifier's own output, and
-    the count now ranges over what the classifier did NOT carve out -- one
-    classification feeding one count over its own result, rather than two
-    verdicts on the same fault.
-
-    Deliberately NOT `not _experiment_fault_is_systematic(exc)`: that is true
-    of a 5xx, of a bare `RuntimeError` and of an `ApiError` with no status --
-    the whole degrade branch, which is precisely the population the count needs
-    to keep. What is carved out is only the narrow, POSITIVELY identified
-    transient: a 4xx the classifier named as retry-able.
+    This is not `not _experiment_fault_is_systematic(exc)`: that is true of a
+    5xx, of a bare `RuntimeError` and of an `ApiError` with no status, which is
+    the population the count needs to keep. Carved out is only a 4xx that the
+    classifier named as retry-able.
     """
     return (
         isinstance(exc, ApiError)
         and isinstance(exc.status_code, int)
         and exc.status_code in _DEGRADE_DESPITE_4XX
     )
-# 🔴 The live probe (Local Runner, 2026-08-20) found `eval_id` in
-# `experiment_item_metadata` ONLY -- not in `metadata`, not in
-# `experiment_metadata`. All three are still read (the value's home is
-# undocumented and may move), but a future narrowing of
-# `_EXPERIMENT_ITEM_FIELDS` must keep `experiment_item_metadata`: it is the
-# one group observed to carry the id, and `TestExperimentItemCaseId`
-# parametrises all three as equally live, so those rows would stay green
-# while the only group that matters was dropped.
+# A live probe found `eval_id` in `experiment_item_metadata` only. All three
+# groups are still read, because the value's home is undocumented and may move.
+# A future narrowing of `_EXPERIMENT_ITEM_FIELDS` must keep
+# `experiment_item_metadata`.
 _EVAL_ID_GROUP_OBSERVED = "experiment_item_metadata"
-# ⚠️ @el r3 FL-2 -- the note above was a comment, and a comment is a claim
-# about intent, not a guard. What it has to protect spans TWO vocabularies:
-# the response object exposes snake_case attributes
+# The response object exposes snake_case attributes
 # (`experiment_item_metadata`), while `fields=` takes a camelCase enum
-# (`itemMetadata`). The mapping is NOT mechanical, so it cannot be derived --
-# it is established at source: the Local Runner's 2026-08-21 probe sent the
-# snake_case spelling and the API answered 400 with the valid values listed.
-# Naming it here gives `TestEvalIdGroupsAreStillRequested` something to assert
-# in both spellings; without it, narrowing `_EXPERIMENT_ITEM_FIELDS` drops the
-# one group observed to carry `eval_id` with every parametrised row green.
+# (`itemMetadata`); the snake_case spelling in `fields=` is a 400. The mapping
+# is not mechanical, so it is named here, and
+# `TestEvalIdGroupsAreStillRequested` asserts both spellings.
 _EVAL_ID_GROUP_REQUEST_FIELDS = {
     "metadata": "metadata",
     "experiment_item_metadata": "itemMetadata",
@@ -328,20 +289,12 @@ class CalibrationDataError(LookupError):
     """A data-contract violation in the experiments leg: the wrong dataset, or
     a run whose write side never put `eval_id` on the root span.
 
-    🔴 Its own class, not a bare `LookupError` (@el review r2, FL-A). The two
-    raises this signal covers are ours, but the leg they sit in is a
-    third-party SDK call chain -- `experiments.list`, `list_items`, and
-    langfuse's response deserialization -- and `LookupError` is the BASE class
-    of `KeyError` and `IndexError`. A caller re-raising `LookupError` to keep
-    our fail-closed guards loud therefore also aborts the whole calibration
-    build on any incidental container miss anywhere beneath it: a fail-open
-    traded for a fail-closed that cannot survive an ordinary SDK hiccup.
+    Its own class, not a bare `LookupError`: `LookupError` is the base class
+    of `KeyError` and `IndexError`, so a caller that re-raises it to keep our
+    fail-closed guards loud would also abort the whole calibration build on
+    any incidental container miss inside the SDK call chain.
 
-    ➡️ A guard stated over a base class inherits every meaning that class
-    already had. `LookupError` means "our data-integrity signal" only in this
-    file; to Python it means "a container lookup missed".
-
-    Subclasses `LookupError` so existing callers and rows keep working.
+    Subclasses `LookupError` so existing callers and tests keep working.
     """
 
 
@@ -355,11 +308,10 @@ class CalibrationTruncatedError(CalibrationDataError):
 def _normalize_ts(value: Any) -> Any:
     """UTC-normalize a naive datetime; pass everything else through unchanged.
 
-    Experiment `run.start_time` is a timezone-aware `datetime` against the
-    pinned langfuse client, but a naive/aware mix raises `TypeError` at comparison time -- so only a
-    naive `datetime` gets a UTC tzinfo attached here, explicitly, rather than
-    papered over with a `try`. An already-aware datetime, or any non-datetime
-    sort key a test double supplies, is returned unchanged.
+    Experiment `run.start_time` is timezone-aware against the pinned langfuse
+    client, and a naive/aware mix raises `TypeError` at comparison time. So a
+    naive `datetime` gets a UTC tzinfo here. An already-aware datetime, or any
+    non-datetime sort key a test double supplies, is returned unchanged.
     """
     if isinstance(value, datetime) and value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
@@ -385,37 +337,22 @@ def resolve_dataset_id(langfuse: Any, dataset_name: str) -> str:
 
 
 def experiment_item_case_id(item: Any) -> str:
-    """The DATASET-ITEM id of an experiment item, off the root span's metadata.
+    """The dataset-item id of an experiment item, off the root span's metadata.
 
-    🔴 `ExperimentItem` exposes no dataset-item id of its own. Its
-    `experiment_item_id` is run-scoped by Langfuse's data model -- one per
-    dataset item PER EXPERIMENT -- so using it would give the same evalset case
-    a different id in every run, and `select_candidates`' per-case cap
-    (`(dataset, item_id)`) would silently stop capping: same key name, same
-    type, no error, a pack quietly crowded by one case.
+    `ExperimentItem` exposes no dataset-item id of its own. Its
+    `experiment_item_id` is run-scoped (one per dataset item per experiment),
+    so using it would give the same evalset case a different id in every run,
+    and `select_candidates`' per-case cap (`(dataset, item_id)`) would
+    silently stop capping.
 
     The four eval writers put the dataset-item id on the root span as
-    `eval_id`, so a missing one means the write side is wrong.
+    `eval_id`, so a missing one means the write side is wrong. This raises,
+    and the raise propagates and aborts the whole build.
 
-    🔴 This docstring used to justify the raise with "`GET /experiments`
-    returns ZERO runs today, so raising here can only ever be raising on a
-    bug." **That premise is false and the correction is the point.** The Local
-    Runner probed live on 2026-08-20 and found TEN pre-existing experiment
-    runs. The argument was one about an empty population; the population is
-    not empty, and since the raise now PROPAGATES (FL-1) it aborts the whole
-    build rather than shortening one leg.
-
-    What is actually known today: the runs the probe read do carry `eval_id`;
-    nobody has asserted it over all ten. So the honest sentence is that the
-    pre-existing runs are **unverified**, and what makes that survivable is
-    that the failure is loud -- a build that stops is recoverable, a green
-    pack quietly missing a leg is not. A probe over all ten is queued
-    (`handoffs/staff-engineer/`, zero spend, no model, not an eval); until it
-    reports, this raise is safe by LOUDNESS, not by an empty population.
-
-    ➡️ Do not restore the old sentence. A comment arguing from a population
-    nobody re-measured is worse than no comment: the next reader inherits the
-    conclusion without the check.
+    Older experiment runs exist (a live probe found ten), and nobody has
+    checked that all of them carry `eval_id`. The raise is safe because it is
+    loud, not because that population is empty: a build that stops is
+    recoverable, a green pack that quietly misses a leg is not.
     """
     for group in _EVAL_ID_GROUPS:
         value = (getattr(item, group, None) or {}).get("eval_id")
@@ -431,29 +368,19 @@ def experiment_item_case_id(item: Any) -> str:
 def _experiment_items(langfuse: Any, experiment: Any) -> List[Any]:
     """Every item of one experiment run, paged to exhaustion.
 
-    Split out of `collect_experiment_candidates` so a transport failure on
-    ONE run can be caught at the loop that owns the run, and the runs already
-    fetched survive it (Codex `r3832494812`). The refusal below is deliberately
-    INSIDE this function rather than at the call site: it is a statement about
-    this run's completeness, and the caller re-raises it unchanged.
+    Separate from `collect_experiment_candidates` so a transport failure on
+    one run is caught at the loop that owns the run, and the runs already
+    fetched survive it. The truncation refusal is raised inside this function,
+    because it is a statement about this run's completeness; the caller
+    re-raises it unchanged.
     """
     items: List[Any] = []
     cursor = None
-    # 🔴 The bound RAISES when it is reached with a cursor still
-    # outstanding (Codex `r3832093213`), rather than returning what it
-    # has. The first version of this loop stopped at `range(20)`
-    # unconditionally, and a row -- `test_item_paging_stops_at_its_bound`
-    # -- asserted that truncation as the expected behaviour, so the
-    # suite pinned it.
-    #
-    # ➡️ The bound was copied from `_find_root_observation` together with
-    # its shape but not with its MEANING. There, exhausting the pages
-    # returns `None` and the caller drops one candidate: a defined,
-    # local degrade. Here, exhausting them returns a run that LOOKS
-    # complete and is short -- which is precisely the silent-shortfall
-    # this whole card exists to remove, reintroduced by the fix for it.
-    # A bound is a promise about termination; it is not permission to
-    # answer a different question than the one asked.
+    # The bound raises when it is reached with a cursor still outstanding; it
+    # does not return what it has. A truncated run would look complete and be
+    # short, and a short calibration pack has no error anywhere. (In
+    # `_find_root_observation`, exhausting the pages only drops one candidate,
+    # so returning `None` is fine there.)
     for _ in range(_ITEM_PAGE_BOUND):  # 2000 items; eval runs are ~30
         items_page = langfuse.api.experiments.list_items(
             from_start_time=_EXPERIMENTS_FLOOR,
@@ -523,61 +450,37 @@ def collect_experiment_candidates(
     matching.sort(key=lambda e: e.start_time, reverse=True)
 
     run_lists: List[Any] = []
-    # 🔴 r4 FL-1 (@el). The skip arm below discriminates on the exception CLASS,
-    # and class cannot see whether a fault is actually per-RUN. A wrong or
-    # narrowed camelCase spelling in `_EXPERIMENT_ITEM_FIELDS` is a 400 on EVERY
-    # request; so is an expired key, a revoked scope, or the endpoint moving.
-    # None of those is transport and none is run-scoped, but each arrives as a
-    # plain exception once per iteration -- so every run was skipped and named
-    # on stdout, `run_lists` came back `[]`, and the dataset contributed nothing
-    # while the build reported success.
-    #
-    # ➡️ *The scope of a degrade is a claim about the fault's SUBJECT, and the
-    # subject is not readable from the type.*
-    #
-    # 🔴 r5 (@el) RULED against the answer this comment used to give. It said
-    # the subject IS readable from the OUTCOME -- "a skip is only per-run if
-    # some other run succeeded" -- and checked that after the loop. True as a
-    # sentence, and unable to be expressed by the predicate it asked for: at
-    # `attempted == 1` there is no other run, so the test carries zero bits,
-    # and a monthly prefix routinely matches exactly one experiment. The rule
-    # could not fire at n=1 on the 400 it was justified with, and it DID fire
-    # on an ordinary transient failure there. The classification below reads
-    # the fault's own evidence instead and works at every n; the count survives
-    # only where it is evidence at all (`attempted >= 2`), as the backstop for
-    # an endpoint that is genuinely 5xx-ing on every request.
+    # A failed run is classified by its exception
+    # (`_experiment_fault_is_systematic`), not by counting outcomes. A 400 from
+    # a wrong `fields` spelling, an expired key or a moved endpoint fails every
+    # request; skipping each run would return `[]` while the build reports
+    # success. The count after the loop is only a backstop at `attempted >= 2`,
+    # for an endpoint that answers 5xx on every request.
     attempted = 0
     skipped = 0
-    # r7 FL-1: the count's own population. `skipped` still reports how many runs
-    # were lost (it is in the operator's sentence); `countable_skips` is the
-    # subset the classifier did not name retry-able, and only it can abort.
+    # `skipped` counts every lost run (it is in the operator's message);
+    # `countable_skips` is the subset the classifier did not name retry-able,
+    # and only it can abort.
     countable_skips = 0
     for experiment in matching[:max_runs_per_dataset]:
         attempted += 1
-        # 🔴 Codex `r3832494812` (P2). Until this round a transport failure on
-        # ONE experiment -- including on a later page of a run that had already
-        # yielded a hundred items -- propagated out of this function, and
-        # `collect_candidates`'s `except Exception` arm replaced the ENTIRE
-        # experiments leg with `[]`. So one flaky read discarded every run that
-        # had been fetched successfully, and the dataset contributed nothing
-        # at all. Skip the individual run and keep the rest.
+        # A transport failure on one experiment skips that run and keeps the
+        # rest. If it propagated, `collect_candidates` would replace the whole
+        # experiments leg with `[]`.
         #
-        # ➡️ `CalibrationDataError` is re-raised UNCHANGED and that is the whole
-        # care in this arm: it is the fail-closed signal (a dataset that does
-        # not resolve, an item with no `eval_id`), and `CalibrationTruncatedError`
-        # subclasses it precisely so a truncated read cannot be re-read as
-        # "transient" by a broad `except`. A bare `except Exception: continue`
-        # here would restore the silent degrade this card exists to remove --
-        # which is why the rows below drive both directions.
+        # `CalibrationDataError` is re-raised unchanged: it is the fail-closed
+        # signal (a dataset that does not resolve, an item with no `eval_id`,
+        # a truncated read). A bare `except Exception: continue` here would
+        # restore the silent degrade.
         try:
             items = _experiment_items(langfuse, experiment)
         except CalibrationDataError:
             raise
         except Exception as e:
             run_name = getattr(experiment, "name", "?")
-            # 🔴 r5 -- PRIMARY rule, and it fires at every n including n=1. A
-            # 4xx (bar the two carve-outs) is the server telling us the request
-            # is wrong, which no retry and no other run can make right.
+            # Primary rule, at any run count: a 4xx (bar the two carve-outs)
+            # means the request is wrong, which no retry and no other run can
+            # make right.
             if _experiment_fault_is_systematic(e):
                 raise CalibrationDataError(
                     f"experiment run {run_name!r} for {dataset_name!r} failed with "
@@ -607,37 +510,24 @@ def collect_experiment_candidates(
         ]
         run_lists.append((experiment.start_time, candidates))
 
-    # 🔴 r4 FL-1 (@el). Every run attempted, every one skipped: whatever the
-    # exception classes said, the leg could not be READ. `CalibrationDataError`
-    # is the right class -- it is the fail-closed signal, and the caller's arm
-    # re-raises exactly it, so this refusal cannot be swallowed as transient by
-    # the broad handler one level up (the mistake `CalibrationTruncatedError`
-    # was subclassed to avoid).
+    # Every run attempted and every one skipped for a countable reason: the leg
+    # could not be read. `CalibrationDataError` is the fail-closed signal that
+    # the caller re-raises, so the broad handler one level up cannot swallow
+    # this as transient.
     #
-    # `attempted == 0` is NOT this case and must keep returning `[]`: a dataset
-    # with no matching experiment runs is a legitimately empty leg, and raising
-    # on it would fail every build until the writes move in PR2.
+    # `attempted == 0` keeps returning `[]`: a dataset with no matching
+    # experiment runs is a legitimately empty leg.
     #
-    # 🔴 r5 (@el) -- SECONDARY, and gated at `attempted >= 2`. It is kept for the
-    # one world classification misses: an endpoint that is genuinely down
-    # answers 5xx on every request, every run degrades correctly, and no other
-    # source exists -- so the pack goes out thin and green. At `attempted >= 2` all-skipped is weak evidence, and weak
-    # evidence should still push a calibration pack in the fail-closed
-    # direction. At `attempted == 1` it is not evidence and must not fire: that
-    # is the n=1 false positive this round removes, and gating rather than
-    # deleting is what keeps the >= 2 case from being lost with it.
-    # 🔴 r7 FL-1 (@el, Codex `r3837185006`). `countable_skips`, not `skipped`.
-    # Every request returning 429 satisfied `skipped == attempted` and aborted
-    # the build the carve-out was written to protect. The counted population is
-    # now the classifier's own leftovers -- 5xx, no status, non-`ApiError` --
-    # which is exactly the world this backstop was kept for, and it no longer
-    # overrules a verdict the classifier already reached on better evidence.
+    # Gated at `attempted >= 2`: with one run, all-skipped is not evidence.
+    # This backstop exists for an endpoint that is down and answers 5xx on
+    # every request, where every run degrades and the pack would go out thin
+    # and green.
     #
-    # A MIXED window (one 429, one 503 over two runs) does NOT abort: the count
-    # requires that EVERY attempted run failed for a countable reason, so a
-    # window containing a known-transient fault is not evidence that the leg is
-    # systematically unreadable. `countable_skips == attempted` implies
-    # `skipped == attempted`, so this is one counter and one condition.
+    # It counts `countable_skips`, not `skipped`: the classifier's leftovers
+    # (5xx, no status, non-`ApiError`). A 429 on every request must not abort
+    # the build. A mixed window (one 429, one 503 over two runs) does not
+    # abort either, because every attempted run must fail for a countable
+    # reason.
     if attempted >= 2 and countable_skips == attempted:
         raise CalibrationDataError(
             f"every experiment run for {dataset_name!r} failed to read "
@@ -666,45 +556,22 @@ def collect_candidates(
                 langfuse, dataset_name, run_prefix, max_runs_per_dataset
             )
         except CalibrationDataError:
-            # 🔴 The fail-closed signal from `resolve_dataset_id` and
-            # `experiment_item_case_id` -- a malformed write or a dataset name
+            # The fail-closed signal from `resolve_dataset_id` and
+            # `experiment_item_case_id`: a malformed write or a dataset name
             # that does not resolve. Swallowing it here would collapse the
-            # dataset to `[]` behind a warning log instead of surfacing.
+            # dataset to `[]` behind a warning log.
             raise
         except Exception as e:
-            # 🔴 @el r6 FL-1 (Codex `r3836481943`). THE CLASSIFIER BELONGS AT THE
-            # LEG'S CHOKE POINT, not only inside the per-run loop.
+            # The classifier also runs here, at the leg's single handler, not
+            # only inside the per-run loop. `resolve_dataset_id()`
+            # (`datasets.get`) and `experiments.list` run before the loop, and
+            # an expired key (401), a revoked scope (403) or a moved endpoint
+            # (404/405) fails at those first calls. Without this check such a
+            # fault would collapse the whole experiments leg to `[]` behind a
+            # warning: a green build and an empty pack.
             #
-            # `collect_experiment_candidates()` opens with two un-`try`'d
-            # external calls -- `resolve_dataset_id()` (`datasets.get`) and
-            # `experiments.list` -- so neither reaches the in-loop check. An
-            # `ApiError` from either is not a `CalibrationDataError`, so it
-            # landed here and collapsed the whole experiments leg to `[]`
-            # behind a warning.
-            #
-            # 🔴 And it collapsed it on exactly the faults the classifier's own
-            # docstring names. An expired key (401), a revoked scope (403), the
-            # endpoint moving (404/405) do NOT arrive at `list_items` -- they
-            # arrive at the FIRST call, which is `experiments.list`, and on an
-            # expired key at `datasets.get` before even that. So the primary
-            # rule was absent from precisely the path its motivating examples
-            # take and present only on the path they never reach.
-            # With experiments the only source, that is a green build and an
-            # empty pack -- this card's own failure, one
-            # call site above the fix for it.
-            #
-            # ➡️ *A rule installed at the site where the fault was OBSERVED does
-            # not cover the site where the fault ENTERS.* Fourth turn of this
-            # shape on this PR, so per the second-occurrence rule the fix has to
-            # make the class unreachable rather than patch today's member: this
-            # one handler is the single funnel for `resolve_dataset_id`,
-            # `experiments.list`, the per-run loop AND the call site nobody has
-            # written yet. Two `try` blocks would not be -- the fifth call would
-            # be added without one.
-            #
-            # The in-loop check STAYS. It does a different job: it scopes a
-            # degrade to ONE run instead of to the leg, and it feeds the
-            # `attempted >= 2` count rule. This one decides whether the leg
+            # The in-loop check stays. It scopes a degrade to one run and feeds
+            # the `attempted >= 2` count rule; this one decides whether the leg
             # exists at all.
             if _experiment_fault_is_systematic(e):
                 raise CalibrationDataError(
@@ -751,9 +618,9 @@ def collect_candidates(
 def _parse_io(value: Any) -> Any:
     """Observations API v2 returns input/output as raw strings; parse them.
 
-    The legacy trace endpoint parsed I/O to JSON server-side. v2 deliberately
-    does not (its ``parseIoAsJson=true`` returns a 400), so the JSON step
-    moves here. Non-JSON strings and already-parsed values pass through.
+    v2 does not parse I/O to JSON server-side (``parseIoAsJson=true`` returns
+    a 400), so the JSON step is here. Non-JSON strings and already-parsed
+    values pass through.
     """
     if isinstance(value, str):
         try:
@@ -797,20 +664,15 @@ def hydrate_candidate(
     (logged) if the trace has no itinerary output or can't be fetched.
 
     Reads the root observation via the Observations API v2 plus the trace's
-    scores via the Scores API v3 — the two v4 replacements for the deprecated
-    ``GET /traces/{id}`` (Langfuse Cloud serves it only until 2026-11-16, and
-    it already 422s under load telling callers to migrate). The eval harness
-    sets the itinerary I/O on the root span, and the root observation's
-    parsed input/output was verified equal to the legacy trace-level fields —
-    input actually IMPROVES: the legacy endpoint returned it as a raw string,
-    so book_title/author always fell back to "unknown"/"" here.
+    scores via the Scores API v3, which replace the deprecated
+    ``GET /traces/{id}``. The eval harness sets the itinerary I/O on the root
+    span, and the root observation's parsed input/output was verified equal to
+    the legacy trace-level fields. (The legacy endpoint returned the input as
+    a raw string, so book_title/author fell back to "unknown"/"" here.)
 
     Fetches retry on failure — Langfuse read endpoints time out transiently
     under burst reads, and a dropped candidate here silently shrinks the
     labeling pack.
-
-    The eval tools' writes migrated in MYS-951 (they mark their root span as
-    an experiment item; see ``evaluation/tools/experiment_run.py``).
     """
     root = None
     scores_page = None
@@ -855,23 +717,17 @@ def hydrate_candidate(
 
     judge_scores: Dict[str, Optional[int]] = {}
     for score in scores_page.data if scores_page else []:
-        # The v3 API types `source` as langfuse.api.core.enum.StrEnum, which
-        # is enum.StrEnum on py>=3.11 (str(member) == "ANNOTATION") and falls
-        # back to `class StrEnum(str, Enum)` below it, where str(member) is
-        # "ScoreSource.ANNOTATION". CI runs 3.12; this package's own
-        # requires-python floor is 3.10, so a str()-based guard is correct on
-        # the interpreter that tests it and admits every human label as a
-        # judge score on the one it doesn't. Read the value, not the member.
+        # Read the enum's value, not str(member). The v3 API types `source` as
+        # langfuse.api.core.enum.StrEnum: enum.StrEnum on py>=3.11, where
+        # str(member) == "ANNOTATION", but `class StrEnum(str, Enum)` below
+        # that, where str(member) is "ScoreSource.ANNOTATION". A str()-based
+        # guard would admit every human label as a judge score there.
         source = getattr(score, "source", None)
         source_value = getattr(source, "value", source)
-        # Codex P2, valid: v3 returns scores NEWEST FIRST, so a rescored trace
-        # carries several judge scores per dimension and assigning every match
-        # let the OLDEST win -- the manifest would then calibrate the human
-        # labels against a judge result that is no longer the judge's. The
-        # sibling loop in fetch_human_scores() below has carried exactly this
-        # guard (`dimension not in human_scores`) since it was written, with
-        # the ordering documented in its own comment: one rule, two hand-kept
-        # copies, and only one of them was kept.
+        # v3 returns scores newest first, so a rescored trace carries several
+        # judge scores per dimension. Keep the first match (the newest), as
+        # fetch_human_scores() does; otherwise the oldest wins and the human
+        # labels are calibrated against a stale judge result.
         if (
             score.name in DIMENSIONS
             and score.name not in judge_scores

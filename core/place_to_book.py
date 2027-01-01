@@ -7,24 +7,22 @@ filter and label invariants. Results are cached under the key
 ``place2book:v3:<prompt version>:<normalized place>``, on disk in the deployed
 app (see ``build_place_to_book_cache``), so they survive a restart.
 
-What gets cached (engineering-standards §2): a ``found`` answer for 30 days, a
-``not_found`` answer for 1h, and never a "couldn't check". A "couldn't check" is
-answered with ``inconclusive: true``, so the gateway does not keep it as "no
-books here" either (storyland-services#522). A model error raises
-before any write; an empty or malformed pipeline answer returns the not-found
-envelope unwritten, because it says nothing about the place. So does an empty
-answer from a researcher that never searched for a book (Luga, 2026-11-21: it
-ran only "is Luga a real place" searches and gave up): that run is retried
-once before any not-found is cached (see ``searched_for_books``). A second
-empty answer with no book search is still inconclusive and is not cached, unless
-the researchers that searched say that the place is invented
-(``says_place_is_invented``): that is a verdict, cached as not-found.
+What gets cached: a ``found`` answer for 30 days, a ``not_found`` answer for 1h,
+and never a "couldn't check". A "couldn't check" is answered with
+``inconclusive: true``, so the gateway does not keep it as "no books here"
+either (storyland-services#522). A model error raises before any write. These
+count as "couldn't check":
+  * An empty or malformed pipeline answer, which says nothing about the place.
+  * An empty answer from a researcher that never searched for a book
+    (``searched_for_books``). That run is retried once. A second such answer is
+    still inconclusive, unless the researchers that searched say that the place
+    is invented (``says_place_is_invented``): that is a verdict, cached as
+    not-found.
 
-HTTP surface: exposed as the internal ``POST /place-to-book`` endpoint
-(``api/routes.py``, gateway secret enforced). The storyland-services gateway
-calls it and then runs the authoritative Google Books *existence* check on
-each candidate, decorating the user-facing grounding object. The grounding
-filter here is a defensive AI-side complement, not the hard gate.
+HTTP surface: the internal ``POST /place-to-book`` endpoint (``api/routes.py``).
+The storyland-services gateway calls it and then runs the Google Books
+existence check on each candidate. That check is the hard gate; the grounding
+filter here is an AI-side complement.
 
 Grounding contract:
   * Every candidate's title must appear in the grounded researcher text
@@ -79,22 +77,18 @@ logger = get_logger("storyland.core.place_to_book")
 APP_NAME = "storyland"
 
 # Cache key version; bump when the candidate shape or grounding rules change.
-# The key also carries this flow's own prompt texts (flow_prompt_label, ai-private#187):
-# a persistent store has no restart to wash out answers an older prompt gave. v2 (2026-11-22): the formatter gained
-# READER_CLARITY_RULES (agents/prompts.py) without a prompt-version bump, so the
-# prefix moves instead and no answer written under the old wording is served.
-# v3 (ai-private#114): the key keeps the country ("saint petersburg|us"); a v2
-# key had merged "Saint Petersburg, USA" with "Saint Petersburg, Russia".
+# The key also carries this flow's own prompt texts (flow_prompt_label,
+# ai-private#187), because a persistent store has no restart to clear answers
+# an older prompt gave. v3 keeps the country in the key ("saint petersburg|us").
 _CACHE_KEY_PREFIX = "place2book:v3:"
 
-# Cache sizing: place→book lookups are cheap to keep and repeat often for the
-# seeded/landing destinations. A found answer is kept 30 days (Olga, 2026-12-10,
-# same as journeys) and mirrors the BE place→book hit TTL; a change to this flow's
-# prompt texts still empties it through the key.
+# A found answer is kept 30 days, the same as journeys and as the BE
+# place→book hit TTL. A change to this flow's prompt texts still empties it
+# through the key.
 PLACE_TO_BOOK_TTL_SECONDS = 30 * 24 * 60 * 60
 # A found answer with fewer books than this gets one more run, and the two are
-# merged (ai-private#142). Each run of a place with few well-known books finds a
-# different few of them: Sochi gave 2 to 5 per run on 2026-12-15.
+# merged (ai-private#142). Each run of a place with few well-known books finds
+# a different few of them.
 TOP_UP_BELOW = 6
 # Mirrors the BE not-found TTL: a miss is worth re-checking sooner, so a place
 # with no books can get results later.
@@ -119,13 +113,12 @@ def normalize_place(place: object) -> str:
     Lowercases, strips surrounding punctuation/whitespace and collapses internal
     whitespace. A single trailing ", <country>" becomes "|<country code>", so
     "Saint Petersburg, USA" and "Saint Petersburg, United States" share a key and
-    "Saint Petersburg, Russia" gets its own (ai-private#114). It is the backend's
-    ``qualified_key`` rule (services#141): an unqualified place keys as before.
-    Intentionally lighter than the BE normalizer (which owns the canonical alias
-    map) — this only needs to be a consistent cache key on the AI side.
+    "Saint Petersburg, Russia" gets its own (ai-private#114). The country stays
+    because the answer depends on it: without it, whichever of two same-named
+    towns was asked first would answer both from the cache.
 
-    Why the country stays: the answer depends on it. Dropping it let whichever
-    of two same-named towns was asked first answer both, from the cache.
+    Lighter than the BE normalizer, which owns the canonical alias map: this
+    only needs to be a consistent cache key on the AI side.
     """
     if not isinstance(place, str):
         return ""
@@ -145,14 +138,13 @@ def cache_key(
 ) -> str:
     """Return the versioned cache key for a (raw) place string.
 
-    The ``search`` key is the production key and has no variant part, so
-    answers cached before ai-private#81 keep being served. Any other variant
-    gets its own segment: an eval run of ``wikidata`` must never fill the cache
-    production reads. A Wikidata variant run through the MCP server gets the
-    run label as its segment (``both-mcp``), so an MCP run never serves the
-    HTTP run's cached answers (ai#329 round 1). ``search`` asks no Wikidata,
-    so it has no transport. For the same reason ``place_qid`` counts only for a
-    Wikidata variant: there it decides which same-named place was looked up.
+    The ``search`` key is the production key and has no variant part. Any other
+    variant gets its own segment, so an eval run of ``wikidata`` never fills the
+    cache production reads (ai-private#81). A Wikidata variant run through the
+    MCP server gets the run label as its segment (``both-mcp``), so it never
+    serves the HTTP run's answers. ``search`` asks no Wikidata, so it has no
+    transport, and ``place_qid`` counts only for a Wikidata variant: there it
+    decides which same-named place was looked up.
     """
     if variant == "search":
         variant_part = ""
@@ -166,12 +158,9 @@ def cache_key(
     return f"{_CACHE_KEY_PREFIX}{label}:{variant_part}{normalize_place(place)}"
 
 
-# The grounding-match primitive (grounding_token_set / is_title_grounded) is
-# shared with core.extraction (imported above). The grounding FILTERS
-# themselves stay separate on purpose: this module's filter treats an
-# all-dropped result as a valid honest not-found, while the
-# book-recommendation filter fails open on that outcome — different contracts,
-# documented on each function.
+# is_title_grounded is shared with core.extraction, but the filters stay
+# separate: here an all-dropped result is a valid not-found, while the
+# book-recommendation filter fails open on it.
 
 
 def validate_place_to_book_candidates(value: object) -> Optional[List[dict]]:
@@ -305,12 +294,9 @@ def filter_grounded_candidates(
     """Drop candidates whose title is not grounded in the researcher text
     (per the shared ``is_title_grounded`` token-overlap rule).
 
-    Output-side complement to the formatter's "never invent" instruction. Unlike
-    the book-recommendation filter, dropping every candidate is a VALID outcome
-    here (it produces the honest not-found state), so this does not fail open on
-    a fully-ungrounded result. It DOES fail open when no researcher text was
-    captured at all (a plumbing/capture miss is not proof of fabrication — and
-    BE's Google Books existence check remains the hard gate downstream).
+    Dropping every candidate is a valid outcome here: it gives the not-found
+    state. The filter fails open only when no researcher text was captured at
+    all, because a capture miss is not proof of invention.
     """
     if not candidates:
         return []
@@ -334,8 +320,7 @@ _FUNCTION_WORDS = grounding_token_set(
     "will with"
 )
 # Share of a ``why_it_fits`` line's words that the research must contain. The formatter copies ``description`` word
-# for word (697 of 697 recorded ones pass the title rule) but writes this line itself: in 708 recorded lines
-# (2026-12-15..21) the median share is 0.86 and 14 are under 0.5.
+# for word but writes this line itself: in 708 recorded lines the median share is 0.86 and 14 are under 0.5.
 WHY_MIN_SHARE = 0.5
 
 
@@ -343,9 +328,9 @@ def ground_blurbs(candidates: List[dict], researcher_text: str, place: str) -> L
     """Remove a ``description`` or ``why_it_fits`` that the research does not back (ai-private#8).
 
     ``researcher_text`` is everything the formatter was handed, also from a researcher that did not search. The title
-    check is stricter and reads only ``searched_text``. About half the researchers answer without searching, and the
-    formatter often takes a searched book's description from one of them: held to ``searched_text``, 40 of the 128
-    books in the v17 eval lost their description (2026-12-21).
+    check is stricter and reads only ``searched_text``. The formatter often takes a searched book's description from
+    a researcher that answered without searching, so holding descriptions to ``searched_text`` would remove many
+    real ones.
 
     The words of the place the reader typed are left out of the count: the researchers read that text, so finding
     it in their answer proves nothing, and a sentence made of it has no evidence at all. ``description`` follows
@@ -417,7 +402,7 @@ _NO_AUTHOR = re.compile(
 
 def drop_unnamed_authors(candidates: List[dict]) -> List[dict]:
     """Drop a candidate whose author is missing or is not a person: the catalog
-    check downstream cannot confirm such a book (Sochi, 2026-12-15)."""
+    check downstream cannot confirm such a book."""
     kept = [c for c in candidates if not _NO_AUTHOR.search(c.get("author") or "")]
     if len(kept) != len(candidates):
         logger.info("place_to_book_dropped_without_author", dropped=len(candidates) - len(kept))
@@ -473,11 +458,10 @@ _BOOK_QUERY = re.compile(
 def searched_text(capture: RunCapture) -> str:
     """The text of the researchers that really searched.
 
-    A model sometimes skips google_search and answers from memory (measured
-    2026-12-15: 3 of 12 runs of the v13 prompt). Its answer reads the same, so the
-    search receipts are the only way to tell. Text with no search behind it is
-    not evidence for a book: a title that only such a researcher named is dropped
-    by the grounding filter.
+    A model sometimes skips google_search and answers from memory. Its answer
+    reads the same, so the search receipts are the only way to tell. Text with
+    no search behind it is not evidence for a book: the grounding filter drops a
+    title that only such a researcher named.
     """
     texts = []
     for name in PLACE_TO_BOOK_RESEARCHERS:
@@ -495,11 +479,9 @@ def searched_for_books(queries: List[str]) -> bool:
     """True if any researcher search was a book search.
 
     An empty place→book answer is only a verdict on the place once the
-    researcher has looked for its books. The 2026-11-21 Luga trace
-    (``22802024ae591d84ff203bb7cb4198a0``) ran only reality-check queries
-    ("is Luga a real place", "where is Luga located") and then answered that
-    it could not confirm five books, which was cached as not-found for a real
-    town. No queries at all counts as no book search.
+    researcher has looked for its books. A run that asks only reality-check
+    queries ("is Luga a real place") and then gives up says nothing about a
+    real town. No queries at all counts as no book search.
     """
     return any(_BOOK_QUERY.search(q or "") for q in queries)
 
@@ -530,13 +512,11 @@ def says_place_is_invented(researcher_text: str, place: str) -> bool:
 def drop_repeated_titles(candidates: List[dict]) -> List[dict]:
     """Keep each book once (ai-private#71).
 
-    The prompts say "each book once", but a model can still list the same
-    book twice (another casing, a leading article, a subtitle punctuation
-    change). A book is its title + author (``_book_key``), so same-title books
-    by different authors are both kept. The first entry is kept in place; if
-    a later repeat is ``literal`` and the kept one is ``vibe``, the literal one
-    replaces it, because the stronger grounded claim is the one the reader
-    should see.
+    A model can list the same book twice (another casing, a leading article).
+    A book is its title + author (``_book_key``), so same-title books by
+    different authors are both kept. The first entry keeps its place; if a
+    later repeat is ``literal`` and the kept one is ``vibe``, the literal one
+    replaces it, because the reader should see the stronger grounded claim.
     """
     kept: List[dict] = []
     index: dict = {}
@@ -622,8 +602,8 @@ class PlaceToBookResolver:
     """Resolve a destination to grounded place→book candidates.
 
     Runs the place_to_book pipeline, applies grounding + label invariants, and
-    caches the result. Designed to be driven directly (tests / EVAL / a future
-    BE call), independent of the HITL discovery/compose session lifecycle.
+    caches the result. It can be driven directly (tests, the eval), outside the
+    discovery/compose session lifecycle.
     """
 
     def __init__(
@@ -642,9 +622,8 @@ class PlaceToBookResolver:
         if variant not in PLACE_TO_BOOK_VARIANTS:
             raise ValueError(f"unknown place_to_book variant {variant!r}")
         self._model = model
-        # ai-private#81: where candidates come from. Production stays "search";
-        # "wikidata" / "both" exist for the eval comparison until Olga picks a
-        # default from its numbers.
+        # ai-private#81: where candidates come from. Production is "search";
+        # "wikidata" and "both" exist for the eval comparison.
         self.variant = variant
         if variant != "search" and wikidata_source is None:
             wikidata_source = HttpWikidataSource()
@@ -662,11 +641,7 @@ class PlaceToBookResolver:
         self._cache = cache if cache is not None else TTLCache(
             ttl_seconds=ttl_seconds, max_entries=max_entries
         )
-        # Optional: direct construction (tests / EVAL / a future BE call, per
-        # the class docstring) works with no Langfuse credentials at all —
-        # LangfusePlugin(secret_key=None, ...) is the same credential-less,
-        # enabled=False plugin this resolver always built before real tracing
-        # was wired in.
+        # Optional: with no credentials LangfusePlugin is built disabled.
         self._langfuse_secret_key = langfuse_secret_key
         self._langfuse_public_key = langfuse_public_key
         self._langfuse_host = langfuse_host
@@ -696,18 +671,12 @@ class PlaceToBookResolver:
         self._cache.close()
 
     def _create_langfuse_plugin(self) -> LangfusePlugin:
-        """Fresh observer per pipeline run. Mirrors
-        ``WorkflowExecutor._create_langfuse_plugin`` — split out from
-        ``_build_runner`` so the caller can hold a reference and flush it
-        after the run, instead of it becoming unreachable the moment
-        ``_build_runner`` returns.
+        """A fresh observer per pipeline run. Separate from ``_build_runner``
+        so the caller holds a reference and can flush it after the run.
 
-        Credential-less (``enabled=False``, no client) when this resolver was
-        constructed with no Langfuse config — the direct-construction path
-        (tests / EVAL / a future BE call, per the class docstring). Search-
-        receipt logging does not depend on credentials either way:
-        ``_log_search_grounding`` runs BEFORE the ``enabled`` gate (see its
-        docstring), so receipts are captured regardless.
+        Disabled when this resolver has no Langfuse config. Search receipts
+        are still logged then: ``_log_search_grounding`` runs before the
+        ``enabled`` gate.
         """
         return LangfusePlugin(
             secret_key=self._langfuse_secret_key,
@@ -722,11 +691,8 @@ class PlaceToBookResolver:
         module-level ``Runner`` name so tests keep monkeypatching
         ``core.place_to_book.Runner`` as the single fake seam.
         """
-        # MYS-815 r2: the reverse-discovery researcher is configured with
-        # google_search, so it belongs in the "did researchers actually
-        # search?" measurement -- and with only LoggingPlugin registered it
-        # emitted neither search_grounding_captured nor _absent, silently
-        # excluding every /place-to-book cache miss from the numbers.
+        # MYS-815: the Langfuse plugin is what logs search_grounding_captured /
+        # _absent, so it is registered even without credentials.
         langfuse_plugin.root_name = getattr(workflow, "name", None)
         return Runner(
             app=App(
@@ -788,8 +754,7 @@ class PlaceToBookResolver:
 
         # Under ``wikidata`` an empty answer is never a decided "no books":
         # either no record came back, or the formatter returned only titles no
-        # record names. Neither says the place has no books, so it is not
-        # cached (ai#327 review).
+        # record names. So it is not cached (ai#327).
         if not cleaned and (
             raw_candidates is None or not evidence.strip() or self.variant == "wikidata"
         ):
@@ -858,7 +823,7 @@ class PlaceToBookResolver:
         Each run's formatter writes its guide from its own books, so two short runs
         that reach 6 books together have no moments. That is accepted: the page
         leaves the section out below three moments, and another model call for
-        every small town is not worth it (ai#377 review)."""
+        every small town is not worth it (ai#377)."""
         try:
             raw, more, researcher_text, _queries, lookup = await self._run_pipeline(place)
         except Exception as exc:  # noqa: BLE001 - keep the answer we have
@@ -974,12 +939,8 @@ class PlaceToBookResolver:
             ):
                 pass
         finally:
-            # Codex review, PR #285: langfuse_plugin used to go unreachable
-            # the moment this method returned, so a credentialed run's
-            # buffered trace was never flushed and could be lost. Flush
-            # unconditionally in the finally -- collect_token_usage() is
-            # itself a no-op when the plugin is disabled (no credentials
-            # configured), and this must still run if the pump raises.
+            # Flush the buffered trace here, also when the pump raises, or it
+            # is lost. collect_token_usage() is a no-op for a disabled plugin.
             usage = await collect_token_usage(langfuse_plugin)
             self.last_run["token_usage"] = add_token_usage(self.last_run.get("token_usage"), usage)
 

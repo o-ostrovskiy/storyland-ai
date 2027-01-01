@@ -20,17 +20,16 @@ from services.session_retention import SessionSweeper
 async def lifespan(app: FastAPI):
     """Initialize on startup, cleanup on shutdown.
 
-    Also starts the bounded session-retention sweep so the in-memory /
-    SQLite session store does not grow unbounded on the single box (evicts
-    discover->compose job state older than SESSION_TTL_SECONDS; disabled when
-    SESSION_TTL_SECONDS=0).
+    Also starts the session-retention sweep, which evicts discover->compose
+    job state older than SESSION_TTL_SECONDS so the session store stays
+    bounded. SESSION_TTL_SECONDS=0 disables it.
     """
     state = await initialize()
 
     def _live_session_services():
-        # The executor's store is the discover->compose leak source. The
-        # place->book resolver keeps its own isolated in-memory store, created
-        # lazily on first request - include it once it exists.
+        # The executor's store holds discover->compose state. The place->book
+        # resolver keeps its own in-memory store, created on first request:
+        # include it once it exists.
         services = [state.executor.session_service]
         import api.dependencies as deps
 
@@ -100,10 +99,9 @@ def create_app() -> FastAPI:
         ],
     )
 
-    # CORS: off unless CORS_ORIGINS names origins (ai-private#78). No browser
-    # calls this service (browser → be → ai), so the default is no CORS
-    # middleware at all, which answers a cross-origin preflight with no
-    # Access-Control-Allow-Origin. Prod sets CORS_ORIGINS=https://${DOMAIN_NAME}.
+    # CORS is off unless CORS_ORIGINS names origins (ai-private#78): no
+    # browser calls this service (browser → be → ai). Prod sets
+    # CORS_ORIGINS=https://${DOMAIN_NAME}.
     origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
     if origins:
         # Browsers reject Access-Control-Allow-Origin: * with credentials.

@@ -3,8 +3,6 @@ Result extraction and validation.
 
 Handles extracting structured data from agent responses, with fallback
 to JSON text parsing when output_key doesn't work.
-
-Extracted from api/streaming.py lines 89-104 and 564-598.
 """
 
 import json
@@ -150,15 +148,12 @@ def extract_json_from_text(text: str) -> Optional[dict]:
     return None
 
 
-# Match types that assert a grounded, verifiable book<->place connection and
-# therefore must trace to the grounded discovery research. The other two
-# ("thematic", "vibe") are explicitly weaker/atmospheric claims that need no
-# source, so they are never touched here.
+# Match types that claim a verifiable book<->place connection, so they must
+# trace to the discovery research. "thematic" and "vibe" need no source.
 _GROUNDED_MATCH_TYPES = ("literal", "historical")
 
-# The weakest, safest claim. An ungroundable strong claim is downgraded to this
-# (never dropped, never upgraded), mirroring the schema default and the org
-# "choose the weaker claim when unsure" guardrail.
+# The weakest claim, and the schema default. A strong claim that cannot be
+# grounded is downgraded to this, never dropped.
 _DOWNGRADE_TARGET = "vibe"
 
 
@@ -169,29 +164,21 @@ def downgrade_ungrounded_match_types(
 ) -> Optional[dict]:
     """Downgrade literal/historical stops that don't trace to grounded research.
 
-    The trust core of the hallucination guardrail: the formatter self-labels each
-    stop's ``match_type``, but a self-label is not evidence. Here we *derive* the
-    label server-side from a real check — any stop the formatter marked
-    ``literal``/``historical`` whose name is not grounded in the discovery
-    research (city/landmark/author/context; see ``is_title_grounded`` for the
-    token-overlap matching rule) is downgraded to the
-    weakest claim (``vibe``) and has its ``grounding_source`` and ``book_hook``
-    cleared, since the cited evidence didn't hold up. Stops are never dropped and never upgraded.
+    The formatter labels each stop's ``match_type`` itself, and a self-label is
+    not evidence. A ``literal``/``historical`` stop whose name is not grounded in
+    the discovery research (``is_title_grounded``) becomes ``vibe``, and its
+    ``grounding_source`` and ``book_hook`` are cleared. Stops are never dropped
+    and never upgraded.
 
-    Conservative and fail-open by design (it must never make results worse):
-      * No grounding text captured -> return unchanged (we cannot prove anything
-        is ungrounded, e.g. the local-atmosphere path has no discovery research).
-      * ``thematic``/``vibe`` stops are left untouched (no source required).
+    Fail-open: with no grounding text nothing can be proven ungrounded (the
+    local-atmosphere path has no discovery research), so the itinerary is
+    returned unchanged.
 
-    ``evidence_disqualified`` is the one case where an empty haystack must NOT
-    fail open (MYS-816 r2). "No research ran" and "research ran and every
-    payload came from a researcher that never searched" both arrive here as an
-    empty ``grounding_text``, and they are opposite situations: in the second,
-    nothing on the itinerary can possibly be grounded, so every literal/
-    historical stop is downgraded rather than every one surviving. Without the
-    flag the guard is weakest precisely when the run is least trustworthy --
-    the same inversion this whole ticket is about, one layer down. The caller
-    supplies it from ``SessionStateAccessor.all_discovery_unverified``.
+    ``evidence_disqualified`` is the one case where an empty haystack must not
+    fail open (MYS-816): the research ran, but every payload came from a
+    researcher that never searched. Then nothing can be grounded, so every
+    literal/historical stop is downgraded. The caller supplies it from
+    ``SessionStateAccessor.all_discovery_unverified``.
     """
     if not itinerary_dict:
         return itinerary_dict
@@ -209,9 +196,8 @@ def downgrade_ungrounded_match_types(
                 continue
             stop["match_type"] = _DOWNGRADE_TARGET
             stop["grounding_source"] = None
-            # The v7 hook ("Where Theo stays") asserts the very book event that
-            # just failed the check, so it goes too. `highlights` stay: they are
-            # copied from `reason`, not from the hook.
+            # The hook ("Where Theo stays") asserts the book event that just
+            # failed the check. `highlights` stay: they come from `reason`.
             if "book_hook" in stop:
                 stop["book_hook"] = None
             downgraded += 1
@@ -232,19 +218,19 @@ def _find_reconciliation_target(
     city_indices_by_slug: dict,
     own_index: int,
 ) -> Optional[int]:
-    """Does this stop's address positively name a DIFFERENT city already on this
-    itinerary? Its index, or None when there is no single clear answer.
+    """The index of a different city on this itinerary that the stop's address
+    names, or None when there is no single clear answer.
 
     The city is read by its position in the address (``core/address_locality.py``,
-    ai-private#16). The rules around that reading, each from a real regression:
+    ai-private#16). The rules around that reading:
 
-    * Own-city evidence anywhere in the address wins (MYS-660 r4). It is the one
-      check that reads every segment: a false hit here only skips a move, and a
-      false hit on the other side would move a correct stop.
-    * A city whose country contradicts the address is not a match (r5): "Paris,
+    * Own-city evidence anywhere in the address wins. It is the one check that
+      reads every segment: a false hit here only skips a move, and a false hit
+      on the other side would move a correct stop.
+    * A city whose country contradicts the address is not a match: "Paris,
       Texas, USA" never goes to Paris, France. An unknown country contradicts
       nothing.
-    * An address that names no city on the trip is no signal, not a mismatch (r3).
+    * An address that names no city on the trip is no signal, not a mismatch.
     * Two cities on the trip that both fit are ambiguous, so nothing moves.
     """
     place = read_address(address)
@@ -270,9 +256,8 @@ def _find_reconciliation_target(
 
 
 def _city_indices_by_slug(cities: list) -> dict:
-    """EVERY CityPlan index sharing a given name slug (not just the first) --
-    needed so a same-named different-country city can be disambiguated
-    rather than silently shadowed by an earlier entry of the same name."""
+    """Every CityPlan index for each name slug, not only the first, so two
+    cities with the same name in different countries can be told apart."""
     city_indices_by_slug: dict = {}
     for i, city in enumerate(cities):
         if not isinstance(city, dict):
@@ -286,36 +271,18 @@ def _city_indices_by_slug(cities: list) -> dict:
 def reconcile_stop_city_grouping(itinerary_dict: Optional[dict]) -> Optional[dict]:
     """MYS-660: never render a stop under a city its own address contradicts.
 
-    The composer groups stops by city itself, as free-form text, with no
-    coordinates and nothing that cross-checks a stop's ``address`` against
-    the ``CityPlan`` it ends up filed under. Both fields are already on the
-    record we hold (zero new upstream calls, zero spend) -- confirmed live:
-    a real itinerary filed 3 Cartagena-addressed restaurants under
-    Aracataca, ~250km away, while Cartagena was ALSO its own city on the
-    same trip.
+    The composer groups stops by city as free text, and nothing checks a
+    stop's ``address`` against the ``CityPlan`` it is filed under (example:
+    Cartagena restaurants filed under Aracataca, ~250km away). This pass
+    checks it, with no new upstream calls:
 
-    Policy, per AC-2 (a wholesale envelope reject is explicitly the "last
-    resort, not the default" -- not implemented here; see PR notes):
-      * A stop whose address positively, unambiguously names a DIFFERENT
-        CityPlan already on this same itinerary is RE-FILED there (the
-        Colombia case: the 3 mismatched stops move to the existing
-        Cartagena entry).
-      * A stop whose address names no CityPlan on this itinerary at all --
-        whether because it has no discernible locality, or because every
-        comma segment fails to match any CityPlan here, or because a match
-        is ambiguous (same-named cities, unresolvable country) -- is left
-        exactly where the composer put it. "No signal" is not evidence of a
-        mismatch (see ``_find_reconciliation_target``; this also closes the
-        MYS-660 r3 regression where a state/administrative segment like
-        "Massachusetts" used to be misread as the locality and a genuinely
-        correct Salem stop was dropped for not matching anything).
-      * A CityPlan left with zero stops after this pass is dropped entirely
-        (MYS-268: an empty city section is worse than no section).
-
-    Deterministic post-processing on whatever the composer emitted -- holds
-    regardless of MYS-563's composition non-determinism, which is a
-    *different* defect (a truncated/degenerate envelope) this validation
-    layer does not attempt to fix.
+      * A stop whose address clearly names a different CityPlan on this
+        itinerary is re-filed there.
+      * A stop whose address names no CityPlan here, or names one
+        ambiguously, stays where the composer put it. "No signal" is not
+        evidence of a mismatch (see ``_find_reconciliation_target``).
+      * A CityPlan this pass leaves with zero stops is dropped (MYS-268: an
+        empty city section is worse than no section).
     """
     if not itinerary_dict:
         return itinerary_dict
@@ -326,9 +293,8 @@ def reconcile_stop_city_grouping(itinerary_dict: Optional[dict]) -> Optional[dic
 
     city_indices_by_slug = _city_indices_by_slug(cities)
 
-    # A city that arrived with zero stops was never this pass's business --
-    # only a city THIS PASS emptied (had >=1 stop before, none after) is
-    # "worse than no section" per MYS-268. Recorded before any mutation.
+    # Recorded before any mutation: only a city this pass empties is dropped
+    # below. A city that arrived with zero stops is left as the composer wrote it.
     city_had_stops: dict = {}
     for i, city in enumerate(cities):
         if isinstance(city, dict):
@@ -373,11 +339,7 @@ def reconcile_stop_city_grouping(itinerary_dict: Optional[dict]) -> Optional[dic
     if refiled_count:
         logger.info("itinerary_stop_city_reconciled", refiled=refiled_count)
 
-    # A city THIS PASS emptied carries nothing honest to show -- drop it
-    # (MYS-268). A city that arrived with zero stops already was never
-    # touched by this guard and is left exactly as the composer emitted it
-    # (e.g. a legitimate zero-stop city elsewhere in the pipeline's own
-    # fixtures) -- this pass only removes what it itself created.
+    # Drop only the cities this pass emptied (MYS-268).
     itinerary_dict["cities"] = [
         c
         for i, c in enumerate(cities)
@@ -391,20 +353,15 @@ def refile_expansion_places(
 ) -> Tuple[list, Dict[int, list]]:
     """ai-private#20: the MYS-660 rule on the expansion path.
 
-    An expansion adds its places to ONE city (``ExpansionResult.parent_city``,
-    resolved by the executor to ``home_index`` in ``cities``). A new place whose
-    address positively names a DIFFERENT city on the same trip goes to that
-    city instead, by the same test ``reconcile_stop_city_grouping`` applies to a
-    composition (``_find_reconciliation_target``: own-city evidence wins, case
-    and accents ignored, country-checked, and no address or an off-trip city is
-    "no signal", so the place stays). Only the new places are checked; the
-    itinerary they join was already reconciled when it was composed, and no
-    city can end up empty because nothing is taken out of one.
+    An expansion adds its places to one city (``home_index`` in ``cities``). A
+    new place whose address names a different city on the same trip goes to
+    that city instead, by the test ``_find_reconciliation_target`` applies to a
+    composition. Only the new places are checked: the itinerary they join was
+    reconciled when it was composed.
 
     Returns ``(kept, moved)``: the places that stay in the home city, in order,
     and ``{city_index: [places]}`` for the ones re-filed. Pure: ``cities`` and
-    the places are not mutated. Each move is logged as
-    ``stop_city_mismatch_refiled`` with ``path="expansion"``.
+    the places are not mutated.
     """
     kept: list = []
     moved: Dict[int, list] = {}
@@ -500,17 +457,13 @@ def drop_off_trip_expansion_places(
     """ai-private#103: an expansion place in a city that is NOT on this trip.
 
     ``refile_expansion_places`` moves a place whose address names another city
-    ON the trip. A place whose address names a city that is off the trip used to
-    stay under the expansion's city, because an off-trip name is "no signal"
-    there (prod 2026-12-03: two Bogotá places and the town of Ciénaga filed
-    under Aracataca). This step acts only on positive evidence: the address
-    names, as a whole comma segment, a city this job's own discovery knows
-    (``job_known_cities``) that is not on the trip. Such a place is dropped:
-    it has no city on this journey to go to. An address with no such city is
-    kept, as before. Expansion path only; composition does not change.
+    on the trip; an off-trip name is "no signal" there (example: two Bogotá
+    places filed under Aracataca). This step drops a place only on positive
+    evidence: its address names, as a whole comma segment, a city this job's
+    own discovery knows (``job_known_cities``) that is not on the trip. Such a
+    place has no city on this journey to go to. Expansion path only.
 
-    Returns ``(kept, dropped)`` in order. Pure. Each drop is logged as
-    ``stop_city_mismatch_dropped`` with ``path="expansion"``.
+    Returns ``(kept, dropped)`` in order. Pure.
     """
     kept: list = []
     dropped: list = []
@@ -569,21 +522,10 @@ def _city_names(itinerary_dict: Optional[dict]) -> set:
     """The (lowercased name, resolved-country-or-None) identity of every
     CityPlan currently on this itinerary.
 
-    MYS-660 r6: `_finalize` diffs this before/after `reconcile_stop_city_
-    grouping` to learn which cities the guard just removed, rather than
-    changing that function's return signature -- every existing caller
-    (this module's own tests included) expects a single `dict` back.
-
-    MYS-660 r7 (Codex P2): country-qualified, same lesson as MYS-548 and
-    `_find_reconciliation_target`'s own country check -- a bare name-only
-    set can't tell two same-named CityPlans apart. Two same-trip cities
-    both named "London" (UK and Canada) collapsed to one `"london"` entry;
-    if the pass removed one of them, the before/after diff saw `"london"`
-    on both sides (the survivor covering for the one that was actually
-    dropped) and reported no removal at all. An unresolvable country is
-    tolerated as `None`, matching every other guard in this module's
-    fail-open convention -- it still distinguishes from a resolved country
-    that disagrees, it just can't rule anything out on its own.
+    `_finalize` diffs this before and after its guards to learn which cities
+    they removed (MYS-660). The country is part of the identity so that two
+    cities with one name ("London" in the UK and in Canada) do not cover for
+    each other in that diff. A country that cannot be resolved is `None`.
     """
     if not itinerary_dict:
         return set()
@@ -605,37 +547,20 @@ def _matches_city_as_standalone_word(
     other_city_names: Sequence[str] = (),
 ) -> bool:
     r"""True if ``city_name`` appears in ``action_prompt`` as its own place
-    mention, not as the tail of a different, longer proper noun (MYS-401 —
-    a plain substring check let a trip city named "York" match an
-    action_prompt mentioning "New York", merging into the wrong city).
+    mention, not as the tail of a longer proper noun (MYS-401: "York" must
+    not match a prompt that mentions "New York").
 
-    Heuristic, not a gazetteer: a match is rejected only when the word
-    immediately preceding it is capitalized AND the two-word phrase it forms
-    (``"<preceding> <city_name>"``) is itself, case-insensitively, one of
-    ``other_city_names`` -- i.e. this trip has another, longer city name that
-    the same text plausibly refers to instead. Being preceded by a
-    capitalized word is NOT enough on its own to reject a match: real
-    ``action_prompt``s routinely lead with a capitalized verb or adjective
-    right before the target city ("Explore Bath", "Discover Barcelona",
-    "Victorian London bookshops"), and none of those two-word phrases are
-    themselves another trip city, so the shorter city name still wins.
-    Case-sensitive by design -- it reads capitalization from
-    ``action_prompt`` as-is, so pass the original-cased trusted prompt, not
-    a lowercased copy.
+    A heuristic, not a gazetteer. A match is rejected only when the word
+    before it is capitalized and the two-word phrase
+    (``"<preceding> <city_name>"``) is, ignoring case, one of
+    ``other_city_names``. A capitalized word before the city is not enough
+    to reject: prompts often start with one ("Explore Bath", "Victorian
+    London bookshops"). The check reads capitals from ``action_prompt``, so
+    pass the prompt in its original case, not a lowercased copy.
 
-    Boundary is plain word-character adjacency (``\w``), NOT ``[\w-]``
-    (MYS-401 r4 -- Codex P2): a hyphen is punctuation, not a word character,
-    so it already ends a word on its own. Excluding it from the boundary
-    class rejected perfectly standalone mentions immediately followed by a
-    hyphenated compound ("Find Bath-based literary experiences"), falling
-    back to cities[0] -- the same misroute class this helper exists to
-    prevent. Known tradeoff: a city name that is itself the tail of a
-    genuinely hyphenated proper noun ("Winston-Salem") can now match a
-    bare search for "Salem", since the preceding-word reject only fires
-    on a clean alphabetic word and "Winston-" isn't one. Out of scope for
-    this fix -- not the failure mode reported, and gazetteer-grade
-    hyphenated-compound detection is a bigger change than this heuristic
-    is trying to be.
+    The boundary is ``\w``, not ``[\w-]``: a hyphen ends a word, so "Find
+    Bath-based literary experiences" names Bath. Known tradeoff: "Salem"
+    also matches inside "Winston-Salem".
     """
     other_city_names_lower = {
         name.lower()
@@ -680,68 +605,23 @@ def _names_city_explicitly(city_name: str, action_prompt: str, other_city_names:
 def _drop_suggestions_naming_removed_cities(
     suggestions: list, removed_identities: set, surviving_identities: set
 ) -> list:
-    """MYS-660 r6/r7: a suggestion chip whose `action_prompt` names a city
-    `reconcile_stop_city_grouping` just removed can no longer resolve to any
-    persisted city. Left alone, `executor.expand()`'s target-city scan
-    (`core/executor.py`, ``city_name.lower() in action_prompt_lower``) finds
-    no match on any CURRENTLY-persisted city and silently falls back to
-    ``cities[0]`` -- the expansion's new places get appended, and PERSISTED,
-    under whatever city happens to be first. That is the exact "stop under
-    the wrong city" defect this ticket exists to kill, newly reachable
-    through this guard's own side effect: before this guard existed no city
-    was ever removed, so a chip's named city always existed; a city this
-    pass drops (r1-r5's fix) can now orphan a suggestion that named it.
+    """Drop a suggestion chip that can only resolve to a removed city (MYS-660).
 
-    r7 (Codex P1): r6's filter used ONE substring test -- "does the prompt
-    contain a removed city's name" -- as the whole decision, which over-
-    drops. A removed name is often a substring of unrelated, still-valid
-    prompt text ("York" removed matches surviving "New York"; "Nice"
-    matches "nice restaurants"; "Bath" matches "bathhouse") -- r6's own doc
-    comment claimed this "survives iff `expand()` would still resolve it",
-    which was false: `expand()` never even LOOKS at removed names, it scans
-    the CURRENT cities list for a substring match. Mirroring that directly
-    is both simpler and correct: a chip is dropped only if (a) it names a
-    removed city AND (b) it does NOT ALSO still resolve to a surviving
-    city -- the exact two conditions `expand()`'s own resolution loop
-    implies. Condition (a) alone over-drops (case above); condition (b)
-    alone would never trigger on a plain rename/re-file since some city
-    almost always survives an itinerary. Both together match `expand()`'s
-    real behavior exactly, never a stricter or looser test than the one
-    that actually matters.
+    A chip whose `action_prompt` names a city the guards just removed matches
+    no city that is left. `executor.expand()` would then fall back to
+    ``cities[0]`` and save the new places under the wrong city.
 
-    r8 (Codex P2, lower severity than the r7 P1 fixed alongside it): the
-    (a)/(b) test above is name-only, same as `expand()` itself -- neither
-    can do better, `action_prompt` is free text with no country field to
-    qualify against. That is an INHERENT limit, not a bug to fix here. What
-    r6/r7 got wrong is going silent about it: if a removed identity and a
-    surviving identity share a bare name but resolve to DIFFERENT countries
-    (a removed London, GB chip "surviving" only because a same-trip
-    London, CA also exists), condition (b) still keeps the chip -- correct,
-    since that's exactly what `expand()` will do too -- but `expand()`
-    will resolve it to the WRONG London with no signal anywhere that this
-    happened. Flag that specific shape loudly (still keep the chip; there
-    is nothing safer to do with no country in the prompt) rather than let
-    it look identical to the ordinary, unambiguous "still resolves" case.
+    A chip is dropped only when both hold:
+      (a) it names a removed city explicitly (`_names_city_explicitly`, so
+          "nice restaurants" does not name Nice), and
+      (b) it does not also resolve to a surviving city. This uses
+          `_matches_city_as_standalone_word`, the predicate `expand()` calls,
+          so the filter and `expand()` cannot disagree.
 
-    r9 (MYS-401 r4, Codex P1): condition (b) -- "does the prompt still
-    resolve to a surviving city" -- used the same plain substring test as
-    condition (a). That was consistent with `expand()`'s OWN resolution at
-    the time (also plain substring), but MYS-401 later switched `expand()`
-    to the stricter, word-boundary `_matches_city_as_standalone_word`
-    (now defined above, in this module, for exactly this reason) --
-    without updating this filter to match, the two silently drifted apart.
-    A chip could survive here on a substring match ("York" found inside a
-    prompt mentioning "Yorkshire") and then still get rejected by
-    `expand()`'s stricter scan and fall back to `cities[0]` -- the precise
-    orphaned-fallback defect this whole filter exists to prevent, just
-    reached via a different door. Condition (b) now calls the SAME
-    predicate `expand()` calls, so "this filter says it resolves" and
-    "`expand()` actually resolves it" can no longer disagree.
-
-    ai-private#16: condition (a) is an explicit mention of the city now
-    (`_names_city_explicitly`), not a substring. It did decide whether a chip
-    survives: "Find nice restaurants near the existing stops" names no city at
-    all, so (b) never saved it, and it was dropped once Nice was removed.
+    Both tests read names only: a prompt is free text with no country. When a
+    removed city and a surviving one share a name but not a country, the chip
+    is kept, as `expand()` will resolve it, and a warning is logged because it
+    may now point at the wrong city.
     """
     if not removed_identities or not isinstance(suggestions, list):
         return suggestions
@@ -765,15 +645,10 @@ def _drop_suggestions_naming_removed_cities(
             if _names_city_explicitly(name, prompt, surviving_names | removed_names)
         } if prompt_lower else set()
         if not matched_removed:
-            # Either city-agnostic (empty prompt, intentionally resolves via
-            # expand()'s own cities[0] fallback) or doesn't name anything
-            # this pass removed -- not this guard's concern either way.
+            # Names no removed city (or has no prompt): not this guard's concern.
             kept.append(chip)
             continue
-        # r9: mirror expand()'s ACTUAL resolution -- the same standalone-
-        # word predicate, not a plain substring test -- so this filter's
-        # "still resolves to a survivor" agrees with what expand() will
-        # really do with this exact prompt.
+        # The same predicate expand() uses to pick the city.
         matched_surviving = {
             name
             for name in surviving_names
@@ -782,11 +657,7 @@ def _drop_suggestions_naming_removed_cities(
             )
         } if isinstance(prompt, str) else set()
         if matched_surviving:
-            # Names a removed city, but the prompt ALSO still
-            # resolves (standalone-word) to a surviving city's name --
-            # expand() will resolve it to that survivor, same as it
-            # always has. Not the orphaned-fallback-to-cities[0] defect
-            # this guard exists to prevent.
+            # The prompt still resolves to a surviving city, so the chip stays.
             for name in matched_removed & matched_surviving:
                 removed_countries = removed_countries_by_name.get(name, set())
                 surviving_countries = surviving_countries_by_name.get(name, set())
@@ -795,10 +666,8 @@ def _drop_suggestions_naming_removed_cities(
                     for rc in removed_countries
                     for sc in surviving_countries
                 ):
-                    # r8: a genuine cross-country name collision -- the
-                    # surviving match expand() will actually use may not be
-                    # the city this chip meant. Can't resolve it (no
-                    # country in free text); flag it so it's visible.
+                    # Same name, different countries: the survivor may not be
+                    # the city this chip meant. Log it.
                     logger.warning(
                         "suggestion_kept_despite_removed_city_name_collision",
                         action_prompt=prompt,
@@ -979,13 +848,10 @@ def extract_itinerary_from_response(
         final_response: The final ADK event from runner.run_async()
         state_accessor: SessionStateAccessor wrapping session.state
         flow: ``"compose"`` (default) or ``"local_atmosphere"``. A local outing
-            is exempt from ``drop_unclaimed_screen_stops``, as expansions are:
-            its formatter writes no ``screen_claim``, so on a film or series
-            every stop would arrive unclaimed and the outing would come back
-            empty (Eng Lead + Codex on ai#336).
-
-    Returns:
-        (itinerary_dict, suggestions_list) tuple or None
+            is exempt from ``drop_unclaimed_screen_stops``: its formatter
+            writes no ``screen_claim``, so on a film or series every stop
+            would arrive unclaimed and the outing would come back empty
+            (ai#336).
     """
     grounding_text = state_accessor.grounding_research_text
     # An empty grounding_text means either "no discovery ran" or "every
@@ -993,10 +859,9 @@ def extract_itinerary_from_response(
     evidence_disqualified = state_accessor.all_discovery_unverified
 
     def _finalize(itinerary_dict, suggestions):
-        # ai-private#99: the composer once wrote "S\u0006dermalm" (its own bad
-        # JSON escape). First, so every guard below reads clean text; here, not
-        # at validation, because every path (envelope, legacy, text fallback)
-        # and every cache replay ends in _finalize, once per composition.
+        # ai-private#99: strip control characters from the composer's text (a bad
+        # JSON escape gave "S\u0006dermalm"). First, so every guard below reads
+        # clean text; here, because every path and cache replay ends in _finalize.
         itinerary_dict, itinerary_hits = strip_control_chars(itinerary_dict, "itinerary")
         suggestions, suggestion_hits = strip_control_chars(suggestions, "suggestions")
         hits = itinerary_hits + suggestion_hits
@@ -1019,8 +884,7 @@ def extract_itinerary_from_response(
                 regions=getattr(state_accessor, "regions", None),
                 selected_regions=getattr(state_accessor, "selected_regions", None),
             )
-        # QA 2026-12-09: a visitor centre or author site is never "in the
-        # book" (Rebecca: the Daphne du Maurier Literary Centre was literal).
+        # A visitor centre or author site is never "in the book".
         if state_accessor.work_kind not in _SCREEN_WORK_KINDS:
             itinerary_dict = cap_literal_on_author_sites(
                 itinerary_dict,
@@ -1067,16 +931,15 @@ def extract_itinerary_from_response(
         itinerary_dict = downgrade_unsupported_set_here_claims(
             itinerary_dict, state_accessor.work_kind
         )
-        # 2026-12-09: "set here" in a city the research knows only as a
-        # filming location is a setting inferred from filming (Ischia for the
-        # invented Mongibello).
+        # "Set here" in a city the research knows only as a filming location
+        # is a setting inferred from filming (Ischia for the invented Mongibello).
         itinerary_dict = demote_set_here_in_filming_only_cities(
             itinerary_dict,
             state_accessor.work_kind,
             getattr(state_accessor, "book_context", None),
         )
-        # QA 2026-12-09 (Notting Hill): a "set here" stop whose own reason
-        # says it was used as a filming location is "filmed here".
+        # A "set here" stop whose own reason says it was used as a filming
+        # location is "filmed here".
         itinerary_dict = demote_set_here_described_as_filming(
             itinerary_dict, state_accessor.work_kind, story_only,
             both=stops_shot_where_they_happen(itinerary_dict, searched_film_places),
@@ -1090,8 +953,8 @@ def extract_itinerary_from_response(
         if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
             itinerary_dict = _without_unsupported_writing_claims(itinerary_dict, state_accessor)
             _log_unconfirmed_moves(itinerary_dict, state_accessor)
-        # Taken before the screen drops below, which can empty a city too
-        # (Codex P2 on #336): its chips must go with it.
+        # Taken before the screen drops below, which can empty a city too:
+        # its chips must go with it.
         identities_before = _city_names(itinerary_dict)
         envelope_cities_before = [
             {"name": c.get("name")} for c in (itinerary_dict or {}).get("cities") or [] if isinstance(c, dict)
@@ -1110,22 +973,22 @@ def extract_itinerary_from_response(
         itinerary_dict = drop_filmed_here_without_filming_scene(
             itinerary_dict, state_accessor.work_kind
         )
-        # QA 2026-12-10: a working hospital or care unit is not a stop.
+        # A working hospital or care unit is not a stop.
         if flow != "local_atmosphere":
             itinerary_dict = drop_care_facility_stops(itinerary_dict)
             # ai-private#119: the author's offices, shops that sell the book, author talks.
             # ai-private#163: a city where the research found no place.
             if state_accessor.work_kind not in _SCREEN_WORK_KINDS:
                 itinerary_dict = _without_unresearched_places(itinerary_dict, state_accessor)
-        # QA 2026-12-10 (item 90): a stop that is only its town's name is no stop.
+        # A stop that is only its town's name is no stop.
         itinerary_dict = drop_town_only_screen_stops(itinerary_dict, state_accessor.work_kind, [stop for stop, _region in outside_towns])
-        # services#378 (2026-12-10): the same for a book, unless the book names that town.
+        # services#378: the same for a book, unless the book names that town.
         if state_accessor.work_kind not in _SCREEN_WORK_KINDS and flow != "local_atmosphere":
             itinerary_dict = drop_town_only_book_stops(itinerary_dict, landmark_discovery)
         if flow != "local_atmosphere":
-            # 2026-12-09: an unclaimed stop that already carries "set here"
-            # evidence in a story-location city keeps its place (Gatsby 2013,
-            # New York). After the book-path downgrade, so its source held up.
+            # An unclaimed stop that already carries "set here" evidence in a
+            # story-location city keeps its place. After the book-path
+            # downgrade, so its source held up.
             itinerary_dict = claim_evidenced_setting_stops(
                 itinerary_dict,
                 state_accessor.work_kind,
@@ -1136,23 +999,20 @@ def extract_itinerary_from_response(
                 keep=[*unconfirmed, *mood_stops_to_keep(itinerary_dict, searched_film_places)],
             )
         itinerary_dict = reconcile_stop_city_grouping(itinerary_dict)
-        # QA 2026-12-10 (item 99): one building is one stop.
+        # One building is one stop.
         itinerary_dict = merge_same_address_stops(itinerary_dict)
-        # QA 2026-12-09: a city's days cover its stops (a full_day stop is a
-        # day; Notting Hill had 5 stops, one of them full_day, in "2 days").
+        # A city's days cover its stops (a full_day stop is a day).
         itinerary_dict = fit_days_to_stops(itinerary_dict)
-        # MYS-660 r6/r7: a city the guards above just removed can orphan a
-        # suggestion chip that named it -- see _drop_suggestions_naming_
-        # removed_cities's own doc comment for why that matters, and why it
-        # needs BOTH the removed and surviving identity sets (r7).
+        # MYS-660: a city the guards above removed can orphan a suggestion
+        # chip that named it (see _drop_suggestions_naming_removed_cities).
         identities_after = _city_names(itinerary_dict)
         removed_identities = identities_before - identities_after
         if removed_identities:
             suggestions = _drop_suggestions_naming_removed_cities(
                 suggestions, removed_identities, identities_after
             )
-            # QA 2026-12-10 (item 97): a town the guards dropped leaves the
-            # headline and summary too ("across Sydney and Goulburn").
+            # A town the guards dropped leaves the headline and summary too
+            # ("across Sydney and Goulburn").
             surviving = {name for name, _country in identities_after}
             itinerary_dict = drop_removed_city_mentions(
                 itinerary_dict,
@@ -1179,20 +1039,18 @@ def extract_itinerary_from_response(
         itinerary_dict = stamp_screen_world(
             itinerary_dict, state_accessor.work_kind, state_accessor.book_context
         )
-        # Prompt v7: bold the book's known names in code and keep at most one
-        # verified model pick per field (core/reading_highlights.py). Runs
-        # last, on the text the page will actually show.
-        # QA 2026-12-10: a known multi-word place written all lowercase
-        # ("long island") gets its own case back, before highlights match.
+        # Bold the book's known names in code and keep at most one verified
+        # model pick per field (core/reading_highlights.py). Last, on the text
+        # the page will show. Before highlights match, a known multi-word place
+        # written all lowercase ("long island") gets its own case back.
         itinerary_dict = restore_itinerary_place_case(
             itinerary_dict, getattr(state_accessor, "book_context", None)
         )
         itinerary_dict = apply_reading_highlights(
             itinerary_dict, names_from_state(state_accessor)
         )
-        # Codex on ai#390: the steps above also add text the first pass never
-        # saw (backfilled book places from discovery, the screen world's name
-        # from research), so the journey is cleaned once more on its way out.
+        # ai#390: the steps above add text the first pass never saw (backfilled
+        # places, the screen world's name), so the journey is cleaned once more.
         # Both passes go into the one log line.
         itinerary_dict, late_hits = strip_control_chars(itinerary_dict, "itinerary")
         suggestions, late_suggestion_hits = strip_control_chars(suggestions, "suggestions")
@@ -1327,11 +1185,8 @@ def extract_book_recommendations_from_state(state_accessor) -> Optional[dict]:
 # of surface-form mismatches ("Pump Room" vs "The Grand Pump Room").
 _ARTICLES = frozenset({"the", "a", "an"})
 
-# 1-2 token titles require every token in the grounding text; 3+ token titles
-# tolerate exactly this many missing tokens, which absorbs surface variants
-# like "The Grand Pump Room" vs "Pump Room". A flat overlap ratio is
-# deliberately avoided: it would let long titles pass with several unsupported
-# tokens, and long place names are where scattered-word false matches bite.
+# How many tokens a title of 3+ tokens may miss in the grounding text. Shorter
+# titles need every token. See is_title_grounded.
 _GROUNDING_MAX_MISSING = 1
 
 
@@ -1339,8 +1194,8 @@ def grounding_token_set(text: object) -> frozenset:
     """Tokenize grounding text once for repeated is_title_grounded() checks.
 
     Word tokens (unicode-aware, lowercased, punctuation stripped). An empty
-    result means "no usable evidence" — every caller treats that as its
-    fail-open branch, same as the old empty-string check.
+    result means "no usable evidence", which every caller treats as its
+    fail-open branch.
     """
     if not isinstance(text, str):
         return frozenset()
@@ -1350,16 +1205,13 @@ def grounding_token_set(text: object) -> frozenset:
 def is_title_grounded(title: object, haystack_tokens: frozenset) -> bool:
     """Shared grounding-match primitive for the output-side guards.
 
-    Token containment replacing naive substring matching, which failed in
-    both directions: "The Mill" false-matched any text containing the
-    substring (e.g. "the millionaire"), while a grounded "The Grand Pump
-    Room" was missed when the research said "Pump Room". Matching on whole
-    word tokens fixes the former; tolerating at most one missing token on
-    3+ token titles fixes the latter. The allowance is a fixed count, not a
-    ratio, so a long title cannot pass on scattered partial support.
+    Matches whole word tokens, not substrings, so "The Mill" does not match
+    "the millionaire". A title of 3+ tokens may miss one, so "The Grand Pump
+    Room" matches research that says "Pump Room". The allowance is a fixed
+    count, not a ratio, so a long title cannot pass on scattered support.
 
-    A title with no significant tokens (empty/None/articles-only) is never
-    grounded — identical to the old empty-normalized-title behavior.
+    A title with no significant tokens (empty, None, articles only) is never
+    grounded.
     """
     title_tokens = grounding_token_set(title) - _ARTICLES
     if not title_tokens:
@@ -1384,25 +1236,18 @@ def audit_discovery_grounding(
 ) -> Optional[dict[str, tuple]]:
     """Measure how much of the discovery output traces back to the research.
 
-    OBSERVATION ONLY — returns counts and mutates nothing. It exists to answer
-    a question we currently cannot: the discovery *formatters* turn researcher
-    prose into the structured payloads that every downstream stage then treats
-    as ground truth, and nothing checks that a formatted place was actually
-    found by the researcher. A fabrication entering there is laundered into
-    fact by the time the composer sees it.
+    Observation only: it returns counts and mutates nothing. The discovery
+    formatters turn researcher prose into the payloads every later stage
+    treats as ground truth, and nothing else checks that a formatted place
+    was found by the researcher.
 
-    Note the deliberate asymmetry with the composer-stage guard
-    (``downgrade_ungrounded_match_types``), which DOES act on its finding.
-    That guard is safe to enforce because the composer's haystack is exactly
-    its own input, so a miss is unambiguously an invention. Here the haystack
-    is free-form researcher prose, so a miss may equally be the token rule
-    being strict about a paraphrase. We measure first and decide enforcement
-    from the numbers.
+    Unlike ``downgrade_ungrounded_match_types``, it does not act on a miss.
+    The haystack here is free-form prose, so a miss may be the token rule
+    being strict about a paraphrase, not an invention.
 
     Returns ``{payload_key: (grounded, total)}``, or None when there is no
-    usable evidence — no researcher text (fail-open, same rule as every other
-    grounding guard here) or no entries at all. A None means "cannot say",
-    never "nothing was grounded"; the caller logs the two cases apart.
+    usable evidence: no researcher text, or no entries at all. None means
+    "cannot say", never "nothing was grounded".
     """
     haystack = grounding_token_set(researcher_text)
     if not haystack:
@@ -1432,21 +1277,16 @@ def filter_grounded_recommendations(
 ) -> Optional[dict]:
     """Drop recommendations whose title is not grounded in the researcher's text.
 
-    The book-recommendation formatter is tool-less and instructed never to
-    invent books, but as a defensive post-validation we drop any recommendation
-    whose title is not grounded in the researcher candidate text (per the
-    ``is_title_grounded`` token-overlap rule). This
-    is the output-side complement to relaxing the schema floor: relaxing the
-    floor removes the *pressure* to fabricate; this removes any title that was
-    fabricated anyway.
+    The formatter is told never to invent books; this check removes a title
+    it invented anyway (``is_title_grounded``).
 
-    Conservative and fail-open by design (it must never make results worse):
-      * No researcher text captured -> return ``rec_data`` unchanged (we cannot
-        prove anything is ungrounded, so we never drop on missing evidence).
-      * Filtering that would drop *every* recommendation -> return ``rec_data``
-        unchanged (treat as a capture/formatting mismatch, never surface empty).
-      * Otherwise return the grounded subset with ``limited_matches=True`` so the
-        caller can signal an honest "fewer real matches" state instead of padding.
+    Fail-open:
+      * No researcher text -> ``rec_data`` unchanged (nothing can be proven
+        ungrounded).
+      * Every recommendation would be dropped -> ``rec_data`` unchanged
+        (treated as a capture or formatting mismatch).
+      * Otherwise the grounded subset, with ``limited_matches=True`` so the
+        caller can say there are fewer real matches.
     """
     if rec_data is None:
         return None

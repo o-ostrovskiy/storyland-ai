@@ -1,12 +1,9 @@
 """
-LLM-as-judge scorer for itinerary evaluation.
+LLM-as-judge scorer for itinerary evaluation (#96).
 
-This module provides automated scoring of travel itineraries with structured
-output, across 6 quality dimensions aligned with the scoring functions defined
-in langfuse_eval.py. The judge model is ``_DEFAULT_JUDGE_MODEL`` below — read
-its comment before changing it; the choice is load-bearing, not incidental.
-
-Issue: #96 - Add LLM-as-judge scoring to evaluation pipeline
+Scores a travel itinerary with structured output across 6 quality dimensions,
+aligned with the scoring functions in langfuse_eval.py. The judge model is
+``_DEFAULT_JUDGE_MODEL`` below; read its comment before changing it.
 """
 
 import json
@@ -26,23 +23,19 @@ from evaluation.tools.judge_prompts import (
 
 logger = get_logger("storyland.llm_scorer")
 
-# The judge model. Three constraints, learned the hard way (MYS-825).
+# The judge model. Three constraints (MYS-825):
 #
-# 1. AVAILABILITY. This was `gemini-2.5-flash-lite` until 2026-08-09, when the
-#    API began answering it — and the whole 2.5 line on this key — with 404
-#    "no longer available to new users". The failure was per-case and caught,
-#    so `make eval-run` still exited 0 and printed "All evaluations completed
-#    successfully" while every case recorded `scores: None`. A dead judge that
-#    reports success is worse than no judge at all.
-# 2. INDEPENDENCE. The agents under test run `gemini-3.1-flash-lite`
-#    (common/config.py). Scoring their output with the same model has the
-#    family grade its own work — backwards for the book_relevance /
-#    geographical_accuracy fabrication watch. Keep judge and generator apart.
-# 3. PINNED, NOT ALIASED. `gemini-flash-latest` / `gemini-pro-latest` resolve
-#    to whatever is current, so the instrument would drift under the
-#    measurements without anything in the diff — the same silent-change class
-#    as (1). A pinned id fails loudly when it is retired, which is what we
-#    want. Re-pin here when it 404s; that is the only place to change it.
+# 1. Available. A retired model answers 404 on every case, and the per-case
+#    failure is caught, so `make eval-run` exits 0 with every case at
+#    `scores: None`. (`gemini-2.5-flash-lite` went this way.)
+# 2. Independent. The agents under test run `gemini-3.1-flash-lite`
+#    (common/config.py). A judge on the same model has the family grade its
+#    own work, which is backwards for the book_relevance /
+#    geographical_accuracy fabrication watch.
+# 3. Pinned, not aliased. `gemini-flash-latest` / `gemini-pro-latest` resolve
+#    to whatever is current, so the instrument would drift with nothing in the
+#    diff. A pinned id fails loudly when it is retired. Re-pin here when it
+#    404s; this is the only place to change it.
 _DEFAULT_JUDGE_MODEL = "gemini-3.1-pro-preview"
 
 
@@ -102,19 +95,7 @@ def _build_scoring_prompt(
     quality_criteria: Optional[Dict[str, str]] = None,
     expected_output: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """
-    Build the scoring prompt for LLM-as-judge evaluation.
-
-    Args:
-        book_title: Title of the book
-        author: Author of the book
-        input_text: Original user input/prompt
-        itinerary: Generated itinerary data
-        preferences: User preferences (optional)
-
-    Returns:
-        Formatted prompt string with all scoring criteria
-    """
+    """Build the scoring prompt for the LLM judge, with all scoring criteria."""
     judge = _ITINERARY_JUDGE
     if preferences:
         preferences_json = json.dumps(preferences, indent=2)
@@ -134,14 +115,12 @@ def _build_scoring_prompt(
         reference_section = ""
 
     def _criterion_block(key: str, number: int, label: str) -> str:
-        # Calibration ablation (MYS-586): injecting per-book requirements here
-        # is the DOMINANT similarity mechanism — the judge grades compliance
-        # with expected specifics, not quality (books_v1 divergence −0.95 with
-        # them, +0.07 without, vs a second model's read). The itinerary runner
-        # therefore no longer passes quality_criteria to the quality judge;
-        # compliance is scored separately (score_criteria_coverage). The
-        # injection remains for callers that WANT a compliance-inflected judge
-        # (local-atmosphere asserts radius adherence through it, by design).
+        # Per-book requirements make the judge grade compliance with expected
+        # specifics, not quality (MYS-586). So the itinerary runner does not
+        # pass quality_criteria to the quality judge; compliance is scored
+        # separately (score_criteria_coverage). The injection stays for callers
+        # that want a compliance-inflected judge (local-atmosphere asserts
+        # radius adherence through it).
         block = judge["criterion_block"].format(number=number, label=label, criterion=SCORING_CRITERIA[key])
         if quality_criteria and quality_criteria.get(key):
             block += judge["book_specific_requirement"].format(requirement=quality_criteria[key])
@@ -182,13 +161,11 @@ def parse_itinerary_scores(text: str, score_preferences: bool) -> ItineraryScore
         # Judge scored a dimension it was told to skip — force honesty.
         scores = scores.model_copy(update={"preference_adherence": None})
     if score_preferences and scores.preference_adherence is None:
-        # The inverse gap (Codex P2 on PR #228): the field is Optional for
-        # the no-preference shape, so a judge that OMITS it on a
-        # preference-carrying case would silently produce a 5-dimension
-        # average — the API-contract shape passing without adherence ever
-        # being measured. A missing demanded dimension is a scoring
-        # FAILURE, not a thinner success: raise into the existing
-        # scoring-failed path so the case shows up unscored and visible.
+        # The field is Optional for the no-preference shape, so a judge that
+        # omits it on a preference-carrying case would give a 5-dimension
+        # average without adherence ever being measured. That is a scoring
+        # failure: raise into the scoring-failed path so the case shows up
+        # unscored.
         raise ValueError(
             "judge omitted preference_adherence on a preference-carrying case"
         )

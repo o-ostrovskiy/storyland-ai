@@ -1,31 +1,29 @@
 """Rec-explanation tone guardrail.
 
-Storyland's recommendations are AI-generated and *explained* ("why this place
-fits this book"). This guardrail keeps every such explanation focused on the
-book<->place **fit** and forbids the model from characterizing, psychoanalyzing,
-grading, moralizing about, or inferring the identity of the **reader** or their
-taste. It is purely downside-protective (cf. the Dec-2024 Fable AI blow-up where
-an "explained" AI graded users' reading taste with bigoted commentary).
+Storyland explains its recommendations ("why this place fits this book"). This
+guardrail keeps every explanation on the fit between book and place, and
+forbids the model to characterize, grade, moralize about, or infer the
+identity of the reader or their taste.
 
 Two layers:
 
-1. ``READER_TONE_GUARDRAIL`` — a system-instruction clause + prohibited-pattern
-   list appended to every explanation-producing agent prompt (see
-   ``agents.prompts.load_prompts``). This is the primary control: the model is
-   told not to write reader-directed judgements.
+1. ``READER_TONE_GUARDRAIL``: a system-instruction clause with a list of
+   prohibited patterns, appended to every agent prompt that produces an
+   explanation (see ``agents.prompts.load_prompts``). This is the primary
+   control.
 
-2. ``flag_reader_directed`` / ``sanitize_explanation`` — a deterministic,
-   regex/string-rule checker (ZERO Gemini calls, safe to run on every request)
-   that scans finalized explanation text and drops any reader-directed clause
-   that slipped through, falling back to the fit-only explanation. Wired into the
-   ``core.extraction`` finalization points (itinerary, expansion, book recs).
+2. ``flag_reader_directed`` / ``sanitize_explanation``: a deterministic regex
+   checker (no model call, safe to run on every request) that scans final
+   explanation text and drops any sentence that judges the reader. Wired into
+   the ``core.extraction`` finalization points (itinerary, expansion, book
+   recommendations).
 
-Conservative & fail-open by design — it must never make a result worse:
-  * It only removes clauses that judge the *reader*; legitimate fit text about
-    scenes, themes, history, mood, or geography (incl. benign second person like
+The checker must never make a result worse:
+  * It removes only text that judges the reader; fit text about scenes,
+    themes, history, mood or geography (including second person such as
     "you'll walk the same misty streets") is never touched.
   * If sanitizing would empty a required field, a neutral fit-only fallback is
-    used instead of surfacing an empty or reader-grading line.
+    used instead.
 """
 
 from __future__ import annotations
@@ -38,23 +36,20 @@ from common.logging import get_logger
 logger = get_logger("storyland.core.guardrails.tone")
 
 
-# System-instruction clause (primary control). Appended to every
-# explanation-producing agent prompt so the model never writes reader-directed
-# judgement in the first place. The text is versioned with the agent prompts
-# (``blocks.tone_guardrail`` in agents/prompts/vN.json, 2026-12-13); this name
-# is the current version's text, for callers that read it.
+# System-instruction clause (primary control). The text is versioned with the
+# agent prompts (``blocks.tone_guardrail`` in agents/prompts/vN.json); this
+# name is the current version's text, for callers that read it.
 from agents.prompts import prompt_block  # noqa: E402
 
 READER_TONE_GUARDRAIL = prompt_block("tone_guardrail")
 
 
-# Deterministic checker (secondary, zero-spend safety net).
+# Deterministic checker (secondary safety net, no model call).
 #
-# Each pattern targets a reader-DIRECTED judgement (a verdict/label/inference
-# about the reader or their taste/identity). Patterns are deliberately narrow
-# and high-precision to avoid stripping legitimate fit explanations that happen
-# to use second person to invite the reader into the *place* ("you'll wander the
-# foggy quays", "you can stand where the duel was fought").
+# Each pattern targets a judgement of the reader (a verdict, label or
+# inference about the reader or their taste or identity). The patterns are
+# narrow, so that fit text in the second person stays ("you'll wander the
+# foggy quays").
 _READER_NOUNS = r"(?:taste|tastes|personality|character|soul|mind|intellect|reading habits?|reading|choices?|preferences?|picks?|selections?)"
 
 _PATTERNS: tuple[tuple[str, "re.Pattern[str]"], ...] = (

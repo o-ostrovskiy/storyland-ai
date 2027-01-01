@@ -1,12 +1,11 @@
 """Which city does a free-text address name? By position, not by scanning (ai-private#16).
 
-A stop's address is written by the composer, with no fixed shape. The wrong-city
-guard first took every comma segment as a possible city, and then needed a list of
-US states to undo what that let in: "Seattle, Washington, USA" must not name the
-trip city Washington. The list cost the opposite case, "New York, New York, USA",
-where the state's name is the city's name too.
+A stop's address is written by the composer, with no fixed shape. Taking every
+comma segment as a possible city is wrong: "Seattle, Washington, USA" must not name
+the trip city Washington, while in "New York, New York, USA" the state's name is the
+city's name too.
 
-One rule replaces both. Reading from the end of the address:
+One rule covers both. Reading from the end of the address:
 
 1. the last segment gives the country, when it is one;
 2. a segment that is a state or a province (its name, its abbreviation, or the
@@ -23,8 +22,8 @@ A two-letter ending can be read in several ways: "MA" is Massachusetts and Moroc
 must fit one of them, so "Brookline, MA" fits a Brookline in the USA and "London, CA"
 still never fits a London in the UK.
 
-Unsure means no answer. A caller may then miss a wrong city, which is the state of
-things without the guard; it must never move a stop on a guess.
+Unsure means no answer. A caller may then miss a wrong city, but it must never move
+a stop on a guess.
 """
 
 from __future__ import annotations

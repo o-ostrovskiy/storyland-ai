@@ -1,36 +1,29 @@
-"""Ask a place researcher once more when it answered without searching.
-
-storyland-ai-private#150. On prod, The Great Gatsby (2013) ended with an empty
-New York journey. The landmark researcher had not called ``google_search``: it
-wrote the call as plain text (``call:google:search{queries:[The Plaza Hotel
-...]}``) and stopped. The formatter turned that text into two landmarks, the
-grounding check rightly refused them as evidence (MYS-816), and on a film a
-"set here" stop without evidence is removed, so no stop was left. The discovery
-was then cached, so every later reader got the same empty journey.
+"""Ask a researcher once more when it answered without searching.
 
 ``with_search_retry`` wraps the model of one researcher. When a finished
-response carries no search receipt, the same request is sent once more:
+response carries no search receipt, the same request is sent once more
+(storyland-ai-private#150):
 
-* always, when the text is a search call written out as text: that response is
-  never an answer;
+* always, when the text is a search call written out as text
+  (``call:google:search{queries:[...]}``): that response is never an answer,
+  and the formatter would turn it into places with no evidence;
+* always, when Gemini refused the answer (``RECITATION``: it was too close to
+  a published text) and sent no text. The refusal depends on one answer's
+  wording, so the next run can answer in full (storyland-ai-private#157);
 * with ``any_unsearched=True``, also when the researcher answered from memory.
-  Films and series use it for the place researchers, because there an unsearched
-  place cannot support a stop; every work uses it for the author and
-  book-context researchers (storyland-ai-private#7).
+  Films and series use it for the place researchers, because there an
+  unsearched place cannot support a stop; every work uses it for the author
+  and book-context researchers (storyland-ai-private#7).
 
-* always, when Gemini refused the answer (``RECITATION``: it was too close to a
-  published text) and sent no text. The refusal is a matter of one answer's
-  wording: *The Name of the Rose* was refused once and answered in full on the
-  next run (storyland-ai-private#157).
+The second response is used only if it is a complete answer and it did
+search, or if the first one was a written-out call or a refusal. Nothing is
+relaxed downstream: a researcher that still has not searched is still
+unverified.
 
-The second response is used only if it is a complete answer and it did search, or if the first one was a
-written-out call or a refusal. Nothing is relaxed downstream: a researcher that still has
-not searched is still unverified.
-
-There is one retry, never a loop. ``max_seconds`` limits what it can add to the
-run: a retry is cut off after that long and the first answer stands, and there
-is none at all when the first request already took longer. How the retry ended is
-on the response (``SEARCH_RETRY``), so the trace shows it.
+There is one retry, never a loop. ``max_seconds`` limits what it can add to
+the run: a retry is cut off after that long and the first answer stands, and
+there is no retry when the first request already took longer. How the retry
+ended is on the response (``SEARCH_RETRY``), so the trace shows it.
 
 The tokens of a replaced response are not in the run's token usage, which is
 collected from the responses that reach the agent.

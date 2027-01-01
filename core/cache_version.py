@@ -1,13 +1,11 @@
 """Content fingerprint used to auto-invalidate the Discovery result cache.
 
-The Discovery cache (``core.cache`` / ``core.disk_cache``) now persists across
-process restarts and redeploys (SQLite on a docker volume). A persistent store
-introduces a new hazard the old process-local dict never had: after a model or
-prompt change, stale-but-still-live entries computed by the *previous* logic
-would keep being served.
+The Discovery cache (``core.cache`` / ``core.disk_cache``) persists across
+restarts and redeploys. Without a version in the key, entries computed before a
+model or prompt change would keep being served.
 
-To make that impossible, every cache key is namespaced by a **version hash**
-derived from the inputs that determine the recommendation output:
+So every cache key carries a version hash of the inputs that determine the
+output:
 
 * the active model name,
 * the source text of the code that builds the flow's requests and instructions, and
@@ -16,16 +14,14 @@ derived from the inputs that determine the recommendation output:
   (ai-private#187): a prompt version that leaves a flow's texts alone leaves its
   saved answers alone.
 
-Any change to the model or those prompts changes the hash, so all prior entries
-simply stop matching (they are ignored and eventually TTL-evicted) and fresh
-results are computed under the new key. This is what lets us drop post-deploy
-cache warmup entirely: a deploy that changes nothing recomputes nothing, and a
-deploy that changes the model/prompts self-invalidates.
+Any change to the model or those prompts changes the hash, so earlier entries
+stop matching and expire by TTL. A deploy that changes nothing recomputes
+nothing, so no cache warmup is needed after a deploy.
 
-The fingerprint is best-effort: if a prompt module's source can't be read
-(e.g. a frozen/stripped build), that input contributes an empty string rather
-than raising, so cache versioning degrades to "keyed by model name only" and
-never breaks discovery.
+The fingerprint never raises: a module or prompt that can't be read (e.g. a
+frozen/stripped build) contributes ``_UNREADABLE``, a value that is new in
+every process, so each boot misses the cache instead of serving entries built
+by code it could not see.
 """
 
 from __future__ import annotations
@@ -40,49 +36,33 @@ from common.logging import get_logger
 
 logger = get_logger(__name__)
 
-#: storyland-ai-private#34: what an unreadable module or prompt contributes to
-#: the cache version. It used to be '', which left a code change in that module
-#: out of the version, so a redeploy could keep serving entries built by the
-#: old code. A per-process value makes every boot's version new instead: the
-#: cache misses (costs a fresh run) rather than serving stale answers.
+#: What an unreadable module or prompt contributes to the cache version
+#: (storyland-ai-private#34). The value is new in every process, so every boot
+#: gets a new version: the cache misses rather than serving answers that old
+#: code may have built.
 _UNREADABLE = f"<unreadable:{uuid.uuid4().hex}>"
 
 # Modules whose text determines the discovered region set. A change to any of
 # these must invalidate cached discovery results.
 #
-# ``models.discovery`` is in this list on purpose (MYS-460). The cached value IS
-# a discovery payload, so the payload's SHAPE is an input to it: when we added
-# ``place_key`` to RegionOption, every pre-existing entry became a region with no
-# identity — and a persistent, cross-user cache would have gone on serving those
-# keyless regions forever, hardest on the popular repeated titles the combined
-# readaway is for. Hashing the schema module makes that self-invalidating instead
-# of a thing someone has to remember. The prompt *texts* are data, not source, so
-# inspect.getsource() can't see them: compute_cache_version() hashes the ones the
-# flow sends (FLOW_TEXTS), so an in-place JSON edit flushes the cache like any
-# other prompt change (MYS-462). ``module:function`` names one function: the rest of
-# ``core.prompts`` and ``agents.prompts`` serves other flows, and the second holds
-# CURRENT_PROMPT_VERSION and its long history (ai-private#187).
+# ``models.discovery`` (MYS-460): the cached value is a discovery payload, so
+# the payload's shape is an input to it. A schema change must not leave entries
+# of the old shape in a persistent cache.
 #
-# ``models.place_key`` and ``core.regions`` are in this list for the same reason,
-# one seam deeper (MYS-460 review round 7). The cached payload doesn't just have
-# the *shape* ``place_key`` — every ``place_key`` value in it was MINTED by
-# ``mint_checked_place_key()`` (``models/place_key.py``) and applied at the
-# ``enrich_region_analysis`` seam (``core/regions.py``). That mint logic is an
-# INPUT to the cached value, not just its schema, and it has been corrected six
-# times in this PR alone (hostile incoming key, ISO membership, locality-vs-cities,
-# the country pair, the full ISO name table, admin_area). Without these two
-# modules in the fingerprint, the next correction to how a key is minted would be
-# invisible on every cache hit — hardest on the popular, repeated titles the
-# combined readaway exists for, which is the MYS-222 trap: a cache that turns a
-# real fix into a permanent false green. (``core.regions`` also carries
-# ``validate_region_selection``, which does not shape the cached payload — an
-# edit to it flushes the cache spuriously. That is an unnecessary re-warm, not a
-# wrong combine, so it is the safe side to be wrong on.)
+# The prompt texts are data, not source, so inspect.getsource() can't see them.
+# compute_cache_version() hashes the ones the flow sends (FLOW_TEXTS), so an
+# in-place JSON edit flushes the cache too (MYS-462). ``module:function`` names
+# one function: the rest of ``core.prompts`` and ``agents.prompts`` serves other
+# flows (ai-private#187).
 #
-# ``core.book_identity`` decides which fresh runs are allowed to reach the
-# cache at all (a run that researched a different book than the one typed is
-# stopped before the write). A stricter guard must not be bypassed by entries
-# the looser one let in, so its source is an input too.
+# ``models.place_key`` and ``core.regions``: every ``place_key`` in a cached
+# payload was minted by ``mint_checked_place_key()`` and applied in
+# ``enrich_region_analysis``. A fix to how a key is minted must reach cached
+# entries too. (An edit to ``validate_region_selection`` in ``core.regions``
+# flushes the cache without need; that is the safe side to be wrong on.)
+#
+# ``core.book_identity`` decides which fresh runs may reach the cache at all. A
+# stricter guard must not be bypassed by entries the looser one let in.
 _PROMPT_MODULES = (
     "core.prompts:build_discovery_prompt",
     "agents.prompts:book_facts_block",
@@ -96,9 +76,8 @@ _PROMPT_MODULES = (
     # False, which the site would read as a decided "real world".
     "models.screen",
     # storyland-ai-private#12: the discovery factories wire the book identity
-    # into each agent's instruction. A wiring change there (an agent that gains
-    # or loses the block) changes what the model is told, so it flips the
-    # namespace too. The orchestrator is left out: it also builds the
+    # into each agent's instruction, so a wiring change there changes what the
+    # model is told. The orchestrator is left out: it also builds the
     # place→book, expansion and recommendation flows.
     "agents.book_context_agent",
     "agents.discovery_agents",
@@ -111,9 +90,10 @@ _PROMPT_MODULES = (
 # decides which outputs are complete enough to store. A composer-only change
 # re-pays composes but never the costlier discovers. The Discovery inputs are not
 # here (ai-private#187): the compose key holds a digest of the whole composer
-# message, so a discovery that found something else is another key anyway. The guards that run AFTER the model (core.extraction,
-# core.guardrails) are deliberately absent: a cache hit stores the raw envelope
-# and re-runs them on every replay, so a guard fix applies to hits at once.
+# message, so a discovery that found something else is another key anyway. The
+# guards that run after the model (core.extraction, core.guardrails) are absent:
+# the cache stores the raw envelope and re-runs them on every hit, so a guard
+# fix applies to hits at once.
 _COMPOSE_MODULES = (
     "core.prompts:build_composition_prompt",
     "agents.trip_composer_agent",

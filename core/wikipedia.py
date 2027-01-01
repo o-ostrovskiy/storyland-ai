@@ -5,7 +5,7 @@ The researcher writes its own SET and FILMED lines, so its text cannot prove the
 ``core.place_stories`` keeps a label only when a sentence of the article says so.
 
 ``fetch_articles`` takes all titles of one place at once and sends two requests, whatever their
-number (Wikipedia throttles a client that reads page by page: seen on 2026-12-25):
+number (Wikipedia throttles a client that reads page by page):
 
 1. which of the usual page names exist ("Rome", "Rome (TV series)", "Rome (2005 TV series)" …);
 2. the text of those that can be a film or series.

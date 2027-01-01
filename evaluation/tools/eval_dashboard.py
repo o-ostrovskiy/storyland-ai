@@ -1,9 +1,4 @@
-"""
-Evaluation Dashboard for StoryLand AI.
-
-Creates visualizations and reports for tracking evaluation metrics over time.
-Can be run locally or integrated into monitoring systems.
-"""
+"""Evaluation dashboard for StoryLand AI: trend reports and metric exports from saved eval results."""
 
 import os
 import json
@@ -80,14 +75,14 @@ def build_spot_check_section(
     """
     Render the "Human spot-checks" report section from loaded results files.
 
-    Every flagged case in the window gets a row; a case stays listed as
-    PENDING (with its age) until an ANNOTATION-source score exists on its
-    trace, so skipped reviews accumulate visibly instead of disappearing.
+    Every flagged case in the window gets a row. A case stays listed as
+    PENDING (with its age) until its trace has an ANNOTATION-source score, so
+    skipped reviews stay visible.
 
     Args:
         results: Loaded results-file dicts (each may carry human_spot_check)
-        annotation_checker: Optional trace_id -> Optional[bool] (True =
-            reviewed). None means review status can't be verified.
+        annotation_checker: trace_id -> Optional[bool] (True = reviewed).
+            None means review status can't be verified.
         now: Clock override for age computation (tests)
 
     Returns:
@@ -195,35 +190,15 @@ def build_screen_section(results_dir: str, days: int = 30) -> List[str]:
 
 
 class EvalDashboard:
-    """
-    Dashboard for tracking evaluation quality metrics over time.
-
-    Features:
-    - Load evaluation results from JSON files
-    - Generate trend reports
-    - Export metrics for external dashboards (Grafana, etc.)
-    """
+    """Tracks evaluation quality over time: loads result JSON files, writes trend reports, exports metrics."""
 
     def __init__(self, results_dir: str = "evaluation/results"):
-        """
-        Initialize evaluation dashboard.
-
-        Args:
-            results_dir: Directory containing evaluation result JSON files
-        """
+        """`results_dir` is the directory that holds the evaluation result JSON files."""
         self.results_dir = results_dir
         logger.info("eval_dashboard_initialized", results_dir=results_dir)
 
     def load_all_results(self, days: int = 30) -> List[Dict[str, Any]]:
-        """
-        Load all evaluation results from the last N days.
-
-        Args:
-            days: Number of days to look back
-
-        Returns:
-            List of evaluation results sorted by timestamp
-        """
+        """Load the evaluation results of the last `days` days, sorted by timestamp."""
         cutoff_date = datetime.now() - timedelta(days=days)
 
         results = []
@@ -252,13 +227,7 @@ class EvalDashboard:
         output_path: str = "evaluation/trend_report.md",
         days: int = 30,
     ) -> None:
-        """
-        Generate a markdown report showing evaluation trends.
-
-        Args:
-            output_path: Path to save the report
-            days: Number of days to include in the report
-        """
+        """Write a markdown report of the evaluation trends over the last `days` days to `output_path`."""
         results = self.load_all_results(days=days)
 
         report_lines = [
@@ -349,13 +318,7 @@ class EvalDashboard:
         output_path: str = "evaluation/metrics.json",
         days: int = 30,
     ) -> None:
-        """
-        Export evaluation metrics in a format suitable for external dashboards.
-
-        Args:
-            output_path: Path to save metrics JSON
-            days: Number of days to include
-        """
+        """Export the metrics of the last `days` days to `output_path` as JSON for external dashboards."""
         results = self.load_all_results(days=days)
 
         metrics = {
@@ -388,12 +351,7 @@ class EvalDashboard:
         print(f"\n✅ Metrics exported to: {output_path}")
 
     def print_summary(self, days: int = 7) -> None:
-        """
-        Print a summary of recent evaluations to console.
-
-        Args:
-            days: Number of days to include
-        """
+        """Print a summary of the last `days` days of evaluations to the console."""
         results = self.load_all_results(days=days)
 
         print("\n" + "=" * 60)

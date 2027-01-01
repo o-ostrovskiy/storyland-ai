@@ -1,29 +1,23 @@
 """
 Bounded session retention for the in-memory / SQLite ADK session stores.
 
-The ADK ``InMemorySessionService`` and SQLite ``DatabaseSessionService`` have no
-TTL, eviction, or cleanup of their own, so on the single self-hosted box the
-discover -> compose job state (regions, composer envelopes, full itineraries
-keyed by ``job_id``) accumulates forever:
+The ADK ``InMemorySessionService`` and SQLite ``DatabaseSessionService`` have
+no TTL, eviction or cleanup of their own, so the discover -> compose job state
+(regions, composer envelopes, full itineraries keyed by ``job_id``) would grow
+without bound: RAM until an OOM kill drops all live jobs, or the ``sessions``
+table until lookups slow down.
 
-* in-memory -> RAM grows monotonically with traffic until an OOM kill drops
-  *all* live jobs at once;
-* SQLite    -> the ``sessions`` table grows unbounded, degrading lookup latency.
+One periodic background sweep, started from the FastAPI lifespan, evicts
+sessions older than ``SESSION_TTL_SECONDS`` and, for the in-memory store, caps
+the total count at ``SESSION_MAX_ENTRIES`` (oldest update first).
 
-This module adds a single periodic background sweep (started from the FastAPI
-lifespan) that evicts sessions older than ``SESSION_TTL_SECONDS`` and, for the
-in-memory store, caps the total count at ``SESSION_MAX_ENTRIES`` (oldest-update
-first). It is additive and reversible:
+* ``SESSION_TTL_SECONDS=0`` disables the sweep.
+* The default TTL (24h) is longer than a full discover -> compose -> expand
+  lifetime, and every ``append_event`` refreshes a session's
+  ``last_update_time``, so a session in active use is never evicted.
 
-* ``SESSION_TTL_SECONDS=0`` disables the sweep entirely (config kill-switch ->
-  byte-identical legacy behaviour);
-* the default TTL (24h) is comfortably longer than a full discover -> compose ->
-  expand lifetime, and every ``append_event`` refreshes a session's
-  ``last_update_time``, so an actively-used mid-flow session is never evicted.
-
-The sweep is intentionally tolerant: any unexpected store shape is logged and
-skipped rather than raised, so a retention hiccup can never take down request
-serving.
+The sweep logs and skips any unexpected store shape instead of raising, so a
+retention fault cannot take down request serving.
 """
 
 import asyncio
@@ -40,8 +34,8 @@ def _iter_inmemory_sessions(store) -> List[Tuple[str, str, str, object]]:
     """Flatten an InMemorySessionService's nested store into a list.
 
     ADK stores in-memory sessions as ``store.sessions[app_name][user_id][session_id]``.
-    Returns ``(app_name, user_id, session_id, session)`` tuples. A snapshot list
-    (not a live generator) so we can delete while iterating safely.
+    Returns ``(app_name, user_id, session_id, session)`` tuples as a snapshot
+    list, so the caller can delete while iterating.
     """
     out: List[Tuple[str, str, str, object]] = []
     sessions = getattr(store, "sessions", None)
@@ -61,9 +55,9 @@ def _iter_inmemory_sessions(store) -> List[Tuple[str, str, str, object]]:
 def _session_age_seconds(session, now: float) -> float:
     """Seconds since a session was last updated.
 
-    Reads ADK's ``last_update_time`` (epoch seconds, bumped on every
-    ``append_event``). Unknown/garbage timestamps return 0.0 (treated as
-    "fresh" so we never evict a session we can't reason about).
+    Reads ADK's ``last_update_time`` (epoch seconds, updated on every
+    ``append_event``). An unknown or unreadable timestamp returns 0.0, which
+    counts as fresh: a session we cannot date is never evicted by age.
     """
     ts = getattr(session, "last_update_time", None)
     try:
@@ -77,10 +71,9 @@ def _session_age_seconds(session, now: float) -> float:
 def _eviction_order(session) -> float:
     """Sort key for the hard cap: oldest update first.
 
-    storyland-ai-private#34: an unknown or garbage ``last_update_time`` used to
-    sort as 0.0, the OLDEST possible, so the cap evicted first exactly the
-    sessions ``_session_age_seconds`` promises to keep ("never evict a session
-    we can't reason about"). It now sorts as the newest, so it goes last.
+    An unknown or unreadable ``last_update_time`` sorts as the newest, so the
+    cap evicts such a session last, in line with ``_session_age_seconds``
+    (storyland-ai-private#34).
     """
     ts = getattr(session, "last_update_time", None)
     try:
@@ -149,10 +142,9 @@ async def _prune_database(store, ttl_seconds: int) -> int:
     """Best-effort age-based prune of the SQLite/SQL ``sessions`` table.
 
     Runs ``DELETE FROM sessions WHERE update_time < :cutoff`` against the ADK
-    engine. Handles both sync and async SQLAlchemy engines. Any failure
-    (unexpected schema, engine shape, driver) is logged and swallowed - the
-    in-memory path is the primary OOM guard, and a DB prune hiccup must not
-    break serving.
+    engine, sync or async. Any failure (unexpected schema, engine shape,
+    driver) is logged and ignored, because a failed prune must not break
+    serving.
     """
     if ttl_seconds <= 0:
         return 0
@@ -196,9 +188,9 @@ async def _prune_database(store, ttl_seconds: int) -> int:
 async def prune_sessions(session_service, ttl_seconds: int, max_entries: int) -> int:
     """Evict expired (and, in-memory, over-cap) sessions from one store.
 
-    Dispatches on the store shape: an in-memory store (has a ``.sessions``
-    dict) gets age + cap eviction; anything exposing a SQL engine gets the
-    age-based table prune. Returns the number of sessions evicted. Never raises.
+    An in-memory store (one with a ``.sessions`` dict) gets age and cap
+    eviction; a store with a SQL engine gets the age-based table prune.
+    Returns the number of sessions evicted. Never raises.
     """
     try:
         if isinstance(getattr(session_service, "sessions", None), dict):
@@ -214,18 +206,17 @@ async def prune_sessions(session_service, ttl_seconds: int, max_entries: int) ->
     return 0
 
 
-# A provider yields the session services that are currently live. We use a
-# callable (not a fixed list) because some stores - e.g. the place->book
-# resolver's isolated in-memory store - are created lazily on first request,
-# after the sweep has already started.
+# A provider yields the session services that are live now. It may be a
+# callable because some stores (the place->book resolver's in-memory store)
+# are created on first request, after the sweep has started.
 ServicesProvider = Union[Callable[[], Iterable[object]], Sequence[object]]
 
 
 class SessionSweeper:
     """Periodic background task that prunes live session stores.
 
-    Started/stopped from the FastAPI lifespan. Disabled (no task) when
-    ``ttl_seconds <= 0`` so ``SESSION_TTL_SECONDS=0`` is a true kill-switch.
+    Started and stopped from the FastAPI lifespan. No task runs when
+    ``ttl_seconds <= 0``.
     """
 
     def __init__(

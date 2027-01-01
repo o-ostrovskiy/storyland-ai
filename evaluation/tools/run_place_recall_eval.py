@@ -439,7 +439,7 @@ def release_verdict(
     max_filler_rate: float = None,
     results_path: Optional[Path] = None,
 ) -> int:
-    """``RELEASE:`` line for this measurement (2026-12-10).
+    """``RELEASE:`` line for this measurement.
 
     A book has no pass/fail here, so the gate is on the pooled route numbers:
     recall of in-book places must reach ``min_route_recall`` and, when a judge

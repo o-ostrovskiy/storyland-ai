@@ -1,14 +1,10 @@
 """
 Place→book reverse-routing agent (AI candidate layer).
 
-Two-stage pipeline mirroring book_recommendation_agent: a researcher uses
-google_search to find books set in / evoking a destination, and a tool-less
-formatter shapes the grounded candidates into PlaceToBookCandidates, labelled
-literal (set there) vs. vibe (feels like it).
-
-This is the reverse of the existing book→place discovery flow: the place is the
-input and books are the output. No new model and no new paid API — it reuses the
-same google_search researcher pass already used across discovery.
+The reverse of book→place discovery: the place is the input and books are the
+output. A researcher uses google_search to find books set in or evoking a
+destination, and a formatter without tools shapes the grounded candidates into
+PlaceToBookCandidates, labelled literal (set there) or vibe (feels like it).
 """
 
 from google.adk.agents import LlmAgent
@@ -69,19 +65,14 @@ def create_place_to_book_agents(
 ):
     """Create the place→book reverse-routing pipeline.
 
-    Researcher uses google_search to find books genuinely set in (or strongly
-    associated with) the place plus thematically-fitting "vibe" books; the
-    tool-less formatter shapes them into a PlaceToBookCandidates result with
-    literal/vibe labels. An ungroundable place yields an empty candidate list.
+    A place with no grounded books yields an empty candidate list.
 
     Args:
-        model: The LLM model to use.
-        google_search_tool: The Google Search tool.
         place: Free-text destination (e.g. "Lisbon", "the Scottish Highlands").
-        prompts: Optional AgentPrompts instance. Loads default version if not provided.
+        prompts: Optional AgentPrompts instance; the default version if None.
 
     Returns:
-        (researcher, formatter) LlmAgent pair that researches and formats place→book candidates.
+        The (researcher, formatter) LlmAgent pair.
     """
     if prompts is None:
         prompts = load_prompts()

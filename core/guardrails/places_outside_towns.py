@@ -1,9 +1,8 @@
 """A film's places outside any town (storyland-ai-private#193).
 
 A mountain or a lake has no town, so the region step lists it as a "city" of its own, and the
-composer gives it a heading with its own name. ``drop_town_only_screen_stops`` then took the stop
-for a whole town given as a stop and removed it; Brokeback Mountain's Kananaskis Country lost all
-seven of its places, and the reader got an error.
+composer gives it a heading with its own name. Without these rules
+``drop_town_only_screen_stops`` would take the stop for a whole town given as a stop and remove it.
 
 Two rules, for films and series only:
 

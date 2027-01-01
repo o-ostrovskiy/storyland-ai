@@ -3,10 +3,10 @@
 Wikidata states "this literary work is set in this place" as structured data:
 property P840 (narrative location) links a work to a place, and every work and
 place has a stable id (QID). This module turns a place into the written works
-Wikidata says are set there, with their QIDs as receipts. Part 2 wires it into
-the ``place_to_book`` graph as its own node beside the search researcher.
+Wikidata says are set there, with their QIDs as receipts. The ``place_to_book``
+graph runs it as its own node beside the search researcher.
 
-Rules this module keeps (the card's acceptance):
+Rules this module keeps:
 
 * **The model never writes SPARQL.** Every query is a fixed template below,
   filled only with QIDs that passed ``_QID_RE``. A place name reaches Wikidata
@@ -27,14 +27,12 @@ Rules this module keeps (the card's acceptance):
 * **Written works only.** P840 also covers films and series; the second query
   keeps works that are an instance of a subclass of "literary work" (Q7725634).
 
-Transport: one small interface, ``WikidataSource``, with two implementations.
-``HttpWikidataSource`` (the default) calls the public endpoints (the
-entity-search API and the query service at query.wikidata.org).
-``McpWikidataSource`` (Part 3/4) calls the Wikidata project's MCP server through
-ADK's ``McpToolset``, allow-listed to ``search_items`` and ``execute_sparql``,
-and sends it the same fixed SPARQL. Nothing above the interface changes, so the
-MCP server going away costs one switch back to HTTP. Requests carry a
-descriptive User-Agent, as Wikimedia's policy asks.
+Transport: one interface, ``WikidataSource``, with two implementations.
+``HttpWikidataSource`` (the default) calls the public entity-search API and the
+query service at query.wikidata.org. ``McpWikidataSource`` calls the Wikidata
+project's MCP server through ADK's ``McpToolset``, allow-listed to
+``search_items`` and ``execute_sparql``, and sends it the same fixed SPARQL.
+Requests carry a descriptive User-Agent, as Wikimedia's policy asks.
 """
 
 from __future__ import annotations
@@ -65,8 +63,8 @@ MCP_URL = "https://wd-mcp.wmcloud.org/mcp/"
 MCP_TOOLS = ("search_items", "execute_sparql")
 
 # Per-request timeout, and the whole lookup's budget (search + 3 queries).
-# Measured on 2026-11-25 for Dublin: search ~0.5 s, place check ~2 s, works by
-# location ~3.7 s, the bounded type filter ~6.9 s.
+# Measured for Dublin: search ~0.5 s, place check ~2 s, works by location
+# ~3.7 s, the bounded type filter ~6.9 s.
 REQUEST_TIMEOUT_SECONDS = 12.0
 LOOKUP_BUDGET_SECONDS = 20.0
 
@@ -203,7 +201,7 @@ class HttpWikidataSource:
         return rows
 
 
-# --- The MCP transport (Part 3/4) ---------------------------------------------
+# --- The MCP transport --------------------------------------------------------
 
 # The columns of our templates that hold an entity. The MCP server shortens an
 # entity URI to its QID; these are turned back into binding-shaped URIs, every
@@ -290,11 +288,8 @@ class McpWikidataSource:
     The toolset is built with ``tool_filter=MCP_TOOLS``, and a call to any
     other name is refused before it reaches the server. The SPARQL it sends is
     the same fixed templates the HTTP source sends; the model never sees this
-    toolset. ``K`` (the server's row cap) is one above the location template's
-    LIMIT, so that query is never cut. A template with no LIMIT can still reach
-    the cap, and an answer of ``K`` rows raises ``WikidataError`` (the lookup
-    reads it as unavailable) rather than passing on a shorter answer than HTTP
-    would give.
+    toolset. An answer that reaches the server's row cap (``_MCP_ROW_CAP``)
+    raises ``WikidataError``, which the lookup reads as unavailable.
     """
 
     transport = "mcp"

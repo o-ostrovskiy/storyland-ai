@@ -1,6 +1,6 @@
-"""Versioned judge prompts (2026-12-13: "every prompt we use must be versioned").
+"""Versioned judge prompts: every prompt an eval sends to a judge is versioned.
 
-Every prompt an eval sends to a judge model lives in ``evaluation/judges/<name>_vN.json``,
+Each one lives in ``evaluation/judges/<name>_vN.json``,
 not in code. The constants below name the version each judge uses; a wording change is a
 new file and a bump here, never an edit of a published file. Each runner stamps
 ``judge_prompt_versions()`` (only the judges it uses) into its results JSON and its
