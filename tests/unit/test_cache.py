@@ -301,11 +301,8 @@ def _base_env(monkeypatch) -> None:
     required = {
         "GOOGLE_API_KEY": "test-key",
         "USE_DATABASE": "false",
-        "SESSION_MAX_EVENTS": "20",
-        "MAX_CONTEXT_TOKENS": "30000",
         "MODEL_NAME": "gemini-test",
         "WORKFLOW_TIMEOUT": "600",
-        "AGENT_TIMEOUT": "120",
         "LOG_LEVEL": "INFO",
         "ENABLE_ADK_DEBUG": "false",
     }

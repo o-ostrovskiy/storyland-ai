@@ -445,8 +445,8 @@ def test_the_app_turns_it_on_and_cache_enabled_turns_it_off(monkeypatch):
     from common.config import load_config
 
     for key, value in {
-        "GOOGLE_API_KEY": "k", "USE_DATABASE": "false", "SESSION_MAX_EVENTS": "1", "MAX_CONTEXT_TOKENS": "1",
-        "WORKFLOW_TIMEOUT": "1", "AGENT_TIMEOUT": "1", "LOG_LEVEL": "INFO", "ENABLE_ADK_DEBUG": "false",
+        "GOOGLE_API_KEY": "k", "USE_DATABASE": "false",
+        "WORKFLOW_TIMEOUT": "1", "LOG_LEVEL": "INFO", "ENABLE_ADK_DEBUG": "false",
     }.items():
         monkeypatch.setenv(key, value)
     for key in ("RESEARCH_STORE_ENABLED", "CACHE_ENABLED"):
