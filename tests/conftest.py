@@ -35,9 +35,7 @@ if os.environ.get(LANGFUSE_EXPORT_OPT_IN) != "1":
         os.environ[_var] = ""
     os.environ["LANGFUSE_TRACING_ENABLED"] = "false"
 
-import json
 import pytest
-from unittest.mock import MagicMock, patch, AsyncMock
 from typing import Dict, Any
 
 from models.book import BookMetadata, BookContext, BookInfo

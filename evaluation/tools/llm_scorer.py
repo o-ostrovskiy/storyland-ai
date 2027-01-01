@@ -10,7 +10,6 @@ Issue: #96 - Add LLM-as-judge scoring to evaluation pipeline
 """
 
 import json
-from datetime import datetime
 from typing import Dict, Any, Optional
 
 from langfuse import get_client, observe
@@ -319,9 +318,6 @@ class CriteriaCoverage(BaseModel):
         ..., ge=1, le=5,
         description="How fully the itinerary satisfies the book-specific criteria",
     )
-
-
-COVERAGE_RUBRIC = _COVERAGE_JUDGE["rubric"]
 
 
 def _build_coverage_prompt(

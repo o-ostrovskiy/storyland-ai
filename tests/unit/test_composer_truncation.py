@@ -23,7 +23,6 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
-import core.executor as executor_module
 import core.extraction as extraction_module
 from agents.composer_truncation import (
     COMPOSER_ATTEMPTS,

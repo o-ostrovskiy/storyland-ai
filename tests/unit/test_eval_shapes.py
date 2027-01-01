@@ -989,7 +989,7 @@ class TestProductionGroundingDowngradeInEval:
         what preserves it, and it is the reason r4 did not simply disqualify
         every expected researcher.
         """
-        from core.executor import RESEARCHER_PAYLOAD_KEYS, WorkflowExecutor
+        from core.executor import WorkflowExecutor
         from evaluation.tools.run_scheduled_eval import unverified_payload_keys
         from plugins.langfuse_plugin import LangfusePlugin
 

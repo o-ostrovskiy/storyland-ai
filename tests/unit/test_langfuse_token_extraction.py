@@ -114,9 +114,7 @@ class TestResolveRootName:
 
     def test_build_runner_injects_workflow_name(self):
         """The executor seam is the injection point — every flow gets it."""
-        from types import SimpleNamespace
 
-        import core.executor as ex
         from core.executor import WorkflowExecutor
         from core.types import ExecutorConfig
         from services.session_service import create_session_service

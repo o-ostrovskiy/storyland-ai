@@ -8,7 +8,7 @@ import asyncio
 import json
 
 import pytest
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import MagicMock, AsyncMock
 from pydantic import ValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -20,7 +20,6 @@ from api.models import (
     LocalAtmosphereRequest,
     UserLocation,
     SSEProgressEvent,
-    SSEStartedEvent,
     SSEMetadataEvent,
     SSERegionsEvent,
     SSEItineraryEvent,

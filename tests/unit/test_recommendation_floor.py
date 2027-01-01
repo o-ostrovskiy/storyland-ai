@@ -7,7 +7,6 @@ Covers:
     is fail-open on missing/total-mismatch evidence, and flags limited_matches.
 """
 
-import importlib
 
 import pytest
 from pydantic import ValidationError

@@ -19,7 +19,6 @@ any of them, these fail before the eval gate has to catch it:
 
 import json
 
-import pytest
 from pydantic import BaseModel
 
 import google.adk.models.google_llm as google_llm

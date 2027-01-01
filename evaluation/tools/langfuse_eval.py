@@ -262,49 +262,6 @@ class LangfuseEvalPipeline:
         logger.info("creating_scoring_functions", count=len(names))
         return names
 
-    def export_evaluation_results(
-        self,
-        output_path: str,
-        dataset_name: Optional[str] = None,
-    ) -> None:
-        """
-        Export evaluation results to JSON file.
-
-        Args:
-            output_path: Path to save results JSON
-            dataset_name: Filter by dataset name (optional)
-        """
-        logger.info("exporting_evaluation_results", output_path=output_path)
-
-        results = {
-            'export_date': datetime.now().isoformat(),
-            'dataset_name': dataset_name,
-            'instructions': (
-                'To view detailed results, visit Langfuse dashboard at '
-                f'{self.host} and navigate to Datasets > {dataset_name}'
-            ),
-        }
-
-        with open(output_path, 'w') as f:
-            json.dump(results, f, indent=2)
-
-        logger.info("evaluation_results_exported", path=output_path)
-
-    def get_dataset_stats(self, dataset_name: str) -> Dict[str, Any]:
-        """
-        Get statistics about a dataset.
-
-        Args:
-            dataset_name: Name of the dataset
-
-        Returns:
-            Dictionary with dataset statistics
-        """
-        return {
-            'dataset_name': dataset_name,
-            'message': f'View dataset at {self.host}',
-        }
-
 
 def create_dataset_from_evalsets(
     evalset_dir: str = "agents/storyland",
