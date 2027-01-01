@@ -23,6 +23,13 @@ repos:
         args: ["--maxkb=1000"]
       - id: check-merge-conflict
 
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      # Unused imports and variables, undefined names (rules in pyproject.toml).
+      # Keep the version equal to the one `make lint` names.
+      - id: ruff-check
+
   - repo: local
     hooks:
       - id: forbid-junk-and-env-files

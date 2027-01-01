@@ -487,6 +487,7 @@ make test-integration      # Integration tests with VCR cassettes (excludes real
 make test-integration-live # Live tests that hit real APIs (real_api marker; uses quota)
 make test-all              # Both
 make test-cov              # With coverage
+make lint                  # Unused imports and variables, undefined names (ruff; also runs in CI and pre-commit)
 ```
 
 Tests never reach Langfuse by default, even with real keys in `.env`: `tests/conftest.py` blanks them and turns tracing off. `make test-integration-live` and `make test-integration-vcr-record` opt back in with `STORYLAND_TEST_LANGFUSE_EXPORT=1`; a run that includes `tests/unit/` refuses that flag.

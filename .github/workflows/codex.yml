@@ -38,6 +38,9 @@ jobs:
           pip install --require-hashes -r requirements-dev.lock
           pip install -e . --no-deps
 
+      - name: Lint (unused imports and variables, undefined names)
+        run: make lint
+
       - name: Assert google-adk pinned to the tested 2.x line
         # Now validates the LOCKED resolution (strictly stronger than a live resolve).
         run: |

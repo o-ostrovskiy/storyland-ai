@@ -50,6 +50,7 @@ Documentation files:
 ## Code Quality
 
 - Follow existing code style and patterns
+- `make lint` (ruff, pyflakes rules) must pass: CI and pre-commit run it. No unused imports or variables
 - Use structured logging via `common.logging.get_logger()`
 - Validate input data using Pydantic models
 - Handle errors gracefully with proper error messages
