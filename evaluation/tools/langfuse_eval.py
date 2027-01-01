@@ -256,7 +256,13 @@ class LangfuseEvalPipeline:
         output_path: str,
         dataset_name: Optional[str] = None,
     ) -> None:
-        """Export evaluation results to a JSON file at `output_path`, optionally for one dataset."""
+        """
+        Export evaluation results to JSON file.
+
+        Args:
+            output_path: Path to save results JSON
+            dataset_name: Filter by dataset name (optional)
+        """
         logger.info("exporting_evaluation_results", output_path=output_path)
 
         results = {
@@ -274,7 +280,15 @@ class LangfuseEvalPipeline:
         logger.info("evaluation_results_exported", path=output_path)
 
     def get_dataset_stats(self, dataset_name: str) -> Dict[str, Any]:
-        """Return a small statistics dict for the dataset."""
+        """
+        Get statistics about a dataset.
+
+        Args:
+            dataset_name: Name of the dataset
+
+        Returns:
+            Dictionary with dataset statistics
+        """
         return {
             'dataset_name': dataset_name,
             'message': f'View dataset at {self.host}',
