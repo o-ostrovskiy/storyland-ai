@@ -5,7 +5,6 @@ is used by every workflow phase, each wrapped in ``workflow_timeout`` (300s),
 so the worst-case retry schedule must finish well inside that budget.
 """
 
-import os
 
 import pytest
 

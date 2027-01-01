@@ -290,7 +290,6 @@ class TestExecutorCacheHit:
 # var: an absent CACHE_ENABLED falls back to on. These tests pin that contract
 # and the flag's propagation Config -> ExecutorConfig -> WorkflowExecutor.
 
-import os
 from unittest.mock import MagicMock
 
 from common.config import _env_bool, load_config

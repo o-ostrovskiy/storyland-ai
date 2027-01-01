@@ -21,7 +21,6 @@ class SessionStateKeys:
     WORK_KIND = "work_kind"
     BOOK_METADATA = "book_metadata"
     BOOK_CONTEXT = "book_context"
-    READER_PROFILE = "reader_profile"
     CITY_DISCOVERY = "city_discovery"
     LANDMARK_DISCOVERY = "landmark_discovery"
     AUTHOR_SITES = "author_sites"

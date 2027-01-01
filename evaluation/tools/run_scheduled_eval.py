@@ -17,7 +17,7 @@ from typing import Dict, Any, List, Optional
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from common.logging import get_logger, configure_logging
+from common.logging import get_logger
 from common.config import load_config
 from common.control_chars import count_control_chars
 from core.extraction import downgrade_ungrounded_match_types, validate_composer_envelope
@@ -1975,7 +1975,6 @@ def main(argv: Optional[List[str]] = None):
         evaluated = result.get('evaluated_cases', 0)
         placeholders = result.get('placeholder_cases', 0)
         total_cases = result.get('total_cases', 0)
-        failed_cases = result.get('failed_cases', 0)
         skipped_cases = result.get('skipped_cases', 0)
 
         if evaluated > 0:
@@ -1985,7 +1984,7 @@ def main(argv: Optional[List[str]] = None):
         if skipped_cases > 0:
             print(f"SKIPPED: {skipped_cases} case(s) could not be parsed")
         if evaluated == 0 and placeholders == 0 and total_cases > 0:
-            print(f"Evaluated: 0 cases")
+            print("Evaluated: 0 cases")
 
         total_evaluated += evaluated
         total_placeholders += placeholders

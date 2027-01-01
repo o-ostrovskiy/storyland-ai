@@ -422,7 +422,7 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
         raise RewriteError(
             f"stock opening: summary_text tells the reader to {command.group(1)!r}; write statements about the story"
         )
-    word = FRAME_WORD.search(opening := itinerary.get("summary_text") or "")
+    word = FRAME_WORD.search(itinerary.get("summary_text") or "")
     if word:
         raise RewriteError(
             f"stock opening: the word {word.group(0)!r} in summary_text; write it about the characters and places only"

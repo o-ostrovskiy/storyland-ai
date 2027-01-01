@@ -31,7 +31,6 @@ import asyncio
 import copy
 import hashlib
 import json
-import re
 import uuid
 from collections import OrderedDict
 from contextlib import aclosing
@@ -121,7 +120,6 @@ from .prompts import (
     NO_EXISTING_PLACES,
 )
 from .cache import (
-    TTLCache,
     build_compose_cache,
     build_discovery_cache,
     build_side_flow_cache,
