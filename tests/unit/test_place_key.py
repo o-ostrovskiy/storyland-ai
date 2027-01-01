@@ -749,7 +749,9 @@ class TestExecutorWiring:
     """
 
     def test_both_discovery_paths_enrich(self):
-        src = Path("core/executor.py").read_text(encoding="utf-8")
+        src = "".join(
+            Path(f"core/flows/{flow}.py").read_text(encoding="utf-8") for flow in ("discovery", "composition")
+        )
         assert "enrich_region_analysis" in src
         # Fresh run: the value we CACHE and the value we EMIT come from the same
         # enriched payload — a cached hit and a fresh run must be identical on the wire.

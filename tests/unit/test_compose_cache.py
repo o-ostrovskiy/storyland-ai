@@ -24,7 +24,6 @@ import google.adk.models.google_llm as google_llm
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-import core.executor as executor_module
 from core.cache import TTLCache, build_compose_cache
 from core.cache_version import (
     _COMPOSE_MODULES,
@@ -234,7 +233,7 @@ async def test_expand_accepts_a_chip_from_a_cache_hit(monkeypatch):
     def stop(*args, **kwargs):
         raise Stop
 
-    monkeypatch.setattr(executor_module, "create_expansion_workflow", stop, raising=False)
+    monkeypatch.setattr("core.flows.expansion.create_expansion_workflow", stop, raising=False)
     monkeypatch.setattr(executor, "_build_runner", stop)
     events = [
         e
@@ -264,13 +263,15 @@ async def test_a_hit_reruns_extraction_against_the_new_session(monkeypatch):
     stored = (await _state(executor, first_job))[SessionStateKeys.COMPOSER_ENVELOPE]
 
     seen = []
-    real = executor_module.extract_itinerary_from_response
+    import core.flows.composition as composition_flow
+
+    real = composition_flow.extract_itinerary_from_response
 
     def spy(final_response, state_accessor):
         seen.append(state_accessor.composer_envelope)
         return real(final_response, state_accessor)
 
-    monkeypatch.setattr(executor_module, "extract_itinerary_from_response", spy)
+    monkeypatch.setattr("core.flows.composition.extract_itinerary_from_response", spy)
     await _compose(executor, await _discover(executor))
     assert seen == [stored], "the raw envelope goes through extraction on a hit"
 

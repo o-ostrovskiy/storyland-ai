@@ -12,7 +12,7 @@ import pytest
 
 import agents.prompts as prompts_module
 import core.cache_version as cv
-import core.executor as ex
+from core.flows import book_recommendations, composition, expansion, local_atmosphere
 from core.cache import build_side_flow_cache
 from core.cache_version import SIDE_FLOWS, compute_cache_version, compute_side_flow_cache_version
 from core.events import (
@@ -63,8 +63,8 @@ FLOW_ANSWERS = {
     },
 }
 FACTORIES = (
-    "create_book_to_place_composition_workflow", "create_expansion_workflow",
-    "create_local_atmosphere_workflow", "create_book_recommendation_workflow",
+    (composition, "create_book_to_place_composition_workflow"), (expansion, "create_expansion_workflow"),
+    (local_atmosphere, "create_local_atmosphere_workflow"), (book_recommendations, "create_book_recommendation_workflow"),
 )
 
 
@@ -75,8 +75,8 @@ class FlowDesk(World):
         super().__init__(monkeypatch, **{"cache_enabled": True, "research_store_enabled": False, **config})
         self.answers.update(copy.deepcopy(FLOW_ANSWERS))
         self.instructions = {}
-        for name in FACTORIES:
-            monkeypatch.setattr(ex, name, self._watched(getattr(ex, name)))
+        for module, name in FACTORIES:
+            monkeypatch.setattr(module, name, self._watched(getattr(module, name)))
 
     def _watched(self, factory):
         def build(*args, **kwargs):

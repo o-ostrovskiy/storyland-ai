@@ -5,7 +5,6 @@ import copy
 import pytest
 from structlog.testing import capture_logs
 
-import core.executor as ex
 from core.events import RegionsReady, WorkflowError
 from core.guardrails.region_cities import keep_discovered_cities
 from core.session_state import SessionStateKeys as Keys
@@ -170,7 +169,7 @@ async def test_a_fault_in_the_check_never_costs_the_reader_the_journey(monkeypat
     def broken(*_args):
         raise RuntimeError("bug")
 
-    monkeypatch.setattr(ex, "keep_discovered_cities", broken)
+    monkeypatch.setattr("core.flows.discovery.keep_discovered_cities", broken)
     desk = FlowDesk(monkeypatch)
     events, _ = await _discover(desk)
     assert not errors(events) and not [e for e in events if isinstance(e, WorkflowError)]

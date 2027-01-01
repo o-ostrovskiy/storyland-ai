@@ -267,12 +267,11 @@ def _runner_with_skip(monkeypatch, skipped_agent):
 
 
 def _executor(monkeypatch, cache_enabled):
-    import core.executor as ex
     from core.executor import WorkflowExecutor
     from services.session_service import create_session_service
 
     monkeypatch.setattr(
-        ex, "create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
+        "core.flows.discovery.create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
     )
     return WorkflowExecutor(
         config=ExecutorConfig(

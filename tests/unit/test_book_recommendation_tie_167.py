@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-import core.executor as executor_module
 from agents.book_ties import drop_untied_books, names_a_tie
 from core.events import BookRecommendationsReady
 from core.executor import APP_NAME, WorkflowExecutor
@@ -147,9 +146,9 @@ async def test_recommend_books_keeps_the_shared_model_and_drops_the_untied_book(
     async def no_usage(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(executor_module, "create_book_recommendation_workflow", lambda *a, **k: built.update(k))
-    monkeypatch.setattr(executor_module, "pump_events", no_events)
-    monkeypatch.setattr(executor_module, "collect_token_usage", no_usage)
+    monkeypatch.setattr("core.flows.book_recommendations.create_book_recommendation_workflow", lambda *a, **k: built.update(k))
+    monkeypatch.setattr("core.flows.book_recommendations.pump_events", no_events)
+    monkeypatch.setattr("core.flows.book_recommendations.collect_token_usage", no_usage)
     executor = _executor(discovery_research_model_name="strong", discovery_research_thinking_level="low", cache_enabled=False)
     monkeypatch.setattr(executor, "_build_runner", lambda *a, **k: object())
     monkeypatch.setattr(executor, "_create_langfuse_plugin", lambda *a, **k: None)

@@ -119,12 +119,13 @@ def test_with_nothing_to_place_the_same_payload_is_sent(found):
 
 @pytest.mark.parametrize("kind", ["book", "film"])
 async def test_the_composers_message_names_the_town_for_a_book(monkeypatch, kind):
-    import core.executor as ex
     from models.work import WorkRef
 
     sent = []
-    real = ex.build_composition_prompt
-    monkeypatch.setattr(ex, "build_composition_prompt", lambda *a, **k: sent.append(real(*a, **k)) or sent[-1])
+    import core.flows.composition as composition_flow
+
+    real = composition_flow.build_composition_prompt
+    monkeypatch.setattr("core.flows.composition.build_composition_prompt", lambda *a, **k: sent.append(real(*a, **k)) or sent[-1])
     desk = FlowDesk(monkeypatch)
     desk.answers["landmark_formatter"] = {"landmarks": [MEADOWS]}
     desk.answers["city_formatter"] = {"cities": [{"name": "Lone Pine", "country": "USA", "relevance": "Near the trail."}]}

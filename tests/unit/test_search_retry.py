@@ -404,7 +404,7 @@ def _stub_discovery(monkeypatch, unverified):
 
     monkeypatch.setattr(ex, "Runner", StubRunner)
     monkeypatch.setattr(
-        ex, "create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
+        "core.flows.discovery.create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
     )
     monkeypatch.setattr(
         WorkflowExecutor, "_unverified_discovery_keys", staticmethod(lambda *a, **k: list(unverified))

@@ -337,7 +337,7 @@ def _make_executor(monkeypatch, region_analysis, book_context):
     from services.session_service import create_session_service
 
     monkeypatch.setattr(
-        ex, "create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
+        "core.flows.discovery.create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
     )
 
     class _FakeRunner:
