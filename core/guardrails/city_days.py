@@ -1,16 +1,13 @@
-"""A city's days cover its stops (QA 2026-12-09, item 52).
+"""A city's days cover its stops.
 
-Notting Hill (1999) got "London · 2 days" with five stops timed Morning,
-Afternoon, Morning, Afternoon and Full day. The film composer still carries
-v8's "1-3 days" line, while books ask for "about 3-4 stops per day" (prompt
-v10). Whatever the prompt says, the page must not promise fewer days than the
-stops need.
+Whatever the prompt says, the page must not promise fewer days than the stops
+need ("London · 2 days" over five stops timed Morning, Afternoon, Morning,
+Afternoon and Full day).
 
 ``fit_days_to_stops`` raises ``days_suggested`` to what the stops need, capped
-at ``CityPlan``'s 7. Since the QA retest of 2026-12-10 it also lowers a city
-that has more days than stops can fill (The Master and Margarita: six stops
-over five days in Moscow) to ``days_most``: one day per full-day stop plus one
-day per two other stops. The rules for the lower bound:
+at ``CityPlan``'s 7. It also lowers a city that has more days than its stops
+can fill (six stops over five days) to ``days_most``: one day per full-day
+stop plus one day per two other stops. The rules for the lower bound:
 
 * a ``full_day`` stop is a day on its own;
 * the other stops need ``ceil(n / 4)`` days (the v10 pace), and at least one

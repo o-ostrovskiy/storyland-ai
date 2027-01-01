@@ -7,9 +7,10 @@ filming location is sold as the setting (Dubrovnik is not King's Landing). So a
 ``literal``/``historical`` label must (``core.extraction.downgrade_ungrounded_match_types``):
 
 * a ``set_here`` stop is downgraded to the weaker claim, ``filmed_here`` +
-  ``vibe`` (its ``grounding_source`` and ``book_hook`` cleared), before any event leaves the service unless it is labelled
-  ``literal``/``historical`` **and** carries a ``grounding_source`` (a
-  ``vibe``/``thematic`` label, or no label, is no evidence for "set here");
+  ``vibe`` (its ``grounding_source`` and ``book_hook`` cleared), before any
+  event leaves the service, unless it is labelled ``literal``/``historical``
+  **and** carries a ``grounding_source`` (a ``vibe``/``thematic`` label, or no
+  label, is no evidence for "set here");
 * a ``set_here`` stop that was ``literal``/``historical`` but lost its grounding
   in the book-path downgrade (the cited evidence did not trace to research) is
   downgraded the same way.
@@ -19,32 +20,32 @@ Stops are never upgraded. "Filmed here" needs evidence too (ai-private#106):
 * a ``filmed_here`` stop with no ``filming_scene`` is **dropped**, the demoted
   ``set_here`` stops above included. The filming scene is the schema's evidence
   slot for that claim; a stop without one has no claim it can honestly carry
-  (an original film once got its director's birthplace as "Filmed here");
-* a composed stop with no claim is **dropped** too (2026-12-07): a screen
-  journey has no unclaimed kind of stop. Expansions are exempt (see ``drop_unclaimed_screen_stops``).
+  (a director's birthplace shown as "Filmed here");
+* a composed stop with no claim is **dropped** too: a screen journey has no
+  unclaimed kind of stop. Expansions are exempt (see
+  ``drop_unclaimed_screen_stops``).
 
-One narrow exception runs first (2026-12-09, ``claim_evidenced_setting_stops``):
-an unclaimed stop that already carries the full "set here" evidence (a
+One narrow exception runs first (``claim_evidenced_setting_stops``): an
+unclaimed stop that already carries the full "set here" evidence (a
 ``literal``/``historical`` label with a ``grounding_source`` that survived the
 book-path check) in a city the context research names as a story location is
 given ``set_here``. The Great Gatsby (2013) was filmed in Sydney and is set in
-New York; the composer once returned New York's three stops with no claim, and
-the whole journey was dropped. A creator's hometown is still dropped: it is
-not one of the research's story locations.
+New York, so without this rule New York's unclaimed stops would all be
+dropped. A creator's hometown is still dropped: it is not one of the
+research's story locations.
 
-An unconfirmed story place stays, with no claim (Olga, 2026-12-15,
-``release_unconfirmed_story_stops``): a stop the composer called ``set_here``
-in a city of the story, whose evidence did not hold up and which names no
-filmed scene, keeps its place as an unclaimed ``vibe`` stop, the way a book's
-unconfirmed stop does. Before that it was dropped, and *The Great Gatsby*'s New
-York journey came out empty (ai-private#150). Outside the story's cities it is
+An unconfirmed story place stays, with no claim
+(``release_unconfirmed_story_stops``, ai-private#150): a stop the composer
+called ``set_here`` in a city of the story, whose evidence did not hold up and
+which names no filmed scene, keeps its place as an unclaimed ``vibe`` stop,
+the way a book's unconfirmed stop does. Outside the story's cities it is
 still dropped.
 
 Its mirror image (``demote_set_here_in_filming_only_cities``): a ``set_here``
 stop in a city the research lists only as a filming location, and not as a
 city of the story, is downgraded to ``filmed_here``. That is a setting inferred
 from a filming location (Ischia stood in for the invented Mongibello in *The
-Talented Mr. Ripley*; a live run on 2026-12-09 called its beach "Set here").
+Talented Mr. Ripley*).
 
 Book journeys are untouched here:
 ``clear_screen_claims_unless_screen_work`` nulls every screen claim on them.
@@ -61,7 +62,7 @@ SCREEN_WORK_KINDS = frozenset({"film", "series"})
 _STRONG_MATCH_TYPES = ("literal", "historical")
 _WEAKER_CLAIM = "filmed_here"
 _WEAKER_MATCH_TYPE = "vibe"
-# "linked" since 2026-12-27 (core/guardrails/linked_places.py).
+# "linked": see core/guardrails/linked_places.py.
 _SCREEN_CLAIMS = ("filmed_here", "set_here", "linked")
 
 
@@ -150,8 +151,9 @@ def drop_filmed_here_without_filming_scene(
 
     Runs after the ``set_here`` demotions, so a demoted stop that cannot name a
     filmed scene goes too. A city this check leaves with no stops is removed
-    with them, so a journey whose every stop was unevidenced has no cities. No-op unless ``work_kind`` is film or
-    series. Mutates and returns ``holder``.
+    with them, so a journey whose every stop was unevidenced has no cities.
+    No-op unless ``work_kind`` is film or series. Mutates and returns
+    ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS:
         return holder
@@ -173,15 +175,15 @@ def clear_scenes_filmed_elsewhere(
 ) -> List[dict]:
     """Clear ``filming_scene`` on a ``set_here`` stop nothing was filmed at; return those stops.
 
-    The case (ai-private#155): *The Great Gatsby* (2013) was shot in Sydney, and
-    prod said that scenes "were filmed" at the Plaza Hotel and on the Queensboro
-    Bridge. The composer had filled ``filming_scene`` on two story places. When
-    the research's filming locations are all elsewhere
-    (``screen_regions.filmed_elsewhere``), the line is false and goes; the stop
-    keeps "set here". Run it before every other check: a demotion reads
-    ``filming_scene`` as evidence for "filmed here". The text check
-    (``core/journey_rewrite.py``, ``FILMED_CLAIM``) then covers the stop's other
-    lines. No-op unless ``work_kind`` is film or series. Mutates ``holder``.
+    The composer can fill ``filming_scene`` on a story place where nothing was
+    shot: *The Great Gatsby* (2013) was filmed in Sydney, not at the Plaza
+    Hotel (ai-private#155). When the research's filming locations are all
+    elsewhere (``screen_regions.filmed_elsewhere``), the line is false and
+    goes; the stop keeps "set here". Run it before every other check: a
+    demotion reads ``filming_scene`` as evidence for "filmed here". The text
+    check (``core/journey_rewrite.py``, ``FILMED_CLAIM``) then covers the
+    stop's other lines. No-op unless ``work_kind`` is film or series. Mutates
+    ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict) or not isinstance(book_context, dict):
         return []
@@ -326,8 +328,8 @@ def demote_set_here_in_filming_only_cities(
 
 
 #: Words that describe a place as a filming location, not as the story's own
-#: place (QA 2026-12-09, Notting Hill: "This location was used as the site for
-#: the failing restaurant", "provided the location for the period film").
+#: place: "This location was used as the site for the failing restaurant",
+#: "provided the location for the period film".
 _FILMING_TEXT = re.compile(
     r"\b(?:used\s+as\s+(?:the\s+|a\s+)?(?:site|location|setting|backdrop|stand-?in)"
     r"|provided\s+the\s+(?:location|setting|backdrop)"
@@ -365,7 +367,8 @@ def demote_set_here_described_as_filming(
     there the filming line is false, so it is no evidence and the stop is
     skipped. ``both`` holds the stops that the research calls filmed and set
     (ai-private#129): there the line is true and so is the claim, so the stop
-    keeps ``set_here``, and only a blank ``filming_scene`` is filled. Never upgrades. No-op unless ``work_kind`` is film or series. Mutates and
+    keeps ``set_here``, and only a blank ``filming_scene`` is filled. Never
+    upgrades. No-op unless ``work_kind`` is film or series. Mutates and
     returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS:
@@ -391,7 +394,7 @@ def demote_set_here_described_as_filming(
 
 
 def _fold_name(text: object) -> str:
-    # QA 2026-12-10: "Goulburn filming area" is still only the town.
+    # "Goulburn filming area" is still only the town.
     from core.guardrails.journey_text import town_key
     from core.route_backfill import _fold
 
@@ -401,15 +404,14 @@ def _fold_name(text: object) -> str:
 def drop_town_only_screen_stops(
     holder: Optional[dict], work_kind: object, places: Iterable[dict] = ()
 ) -> Optional[dict]:
-    """Drop a stop that is only its own town's name (QA 2026-12-10, item 90).
+    """Drop a stop that is only its own town's name.
 
-    The Great Gatsby (2013) got "Goulburn · Full day · Used for various
-    exterior location shots in the film": a whole day for a town with no named
-    spot. A stop is a place a visitor can go to; a town is the city heading
-    above it. ``places`` holds the stops that are places outside any town, a
-    mountain or a park under a heading of its own name: they stay
-    (ai-private#193). A city this empties goes with it. No-op unless ``work_kind`` is
-    film or series. Mutates and returns ``holder``.
+    A stop is a place a visitor can go to; a town is the city heading above
+    it ("Goulburn · Full day" is a whole day for a town with no named spot).
+    ``places`` holds the stops that are places outside any town, a mountain or
+    a park under a heading of its own name: they stay (ai-private#193). A city
+    this empties goes with it. No-op unless ``work_kind`` is film or series.
+    Mutates and returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS or not isinstance(holder, dict):
         return holder
@@ -441,21 +443,20 @@ def drop_unclaimed_screen_stops(
     """Drop every composed stop that carries no claim.
 
     A film or series journey has three kinds of stop: filmed here, the story
-    happens here, and since 2026-12-27 a place linked to the work
-    (ADR #46, ``linked_places.py``). A stop the composer left unclaimed (the
-    schema default is ``None``) is not a kind of its own: it is a place the composer could not tie to
-    a filmed scene or to the story's setting, such as the creator's hometown.
-    A city this check empties goes with it, as in
+    happens here, and a place linked to the work (ADR #46,
+    ``linked_places.py``). A stop the composer left unclaimed (the schema
+    default is ``None``) is not a kind of its own: it is a place the composer
+    could not tie to a filmed scene or to the story's setting, such as the
+    creator's hometown. A city this check empties goes with it, as in
     ``drop_filmed_here_without_filming_scene``.
 
-    Composed itineraries only. Expansions are left alone on purpose: the
-    expansion formatter writes no claim, so every "Add restaurants" place
-    arrives unclaimed, and dropping them would empty every expansion on a
-    screen journey. The local-atmosphere outing is left alone for the same
-    reason (its formatter writes no claim either): ``extract_itinerary_from_response``
-    skips this check when ``flow="local_atmosphere"``. ``keep`` holds the stops
-    ``release_unconfirmed_story_stops`` chose to keep. No-op unless ``work_kind`` is film or series. Mutates and
-    returns ``holder``.
+    Composed itineraries only. Expansions are left alone: the expansion
+    formatter writes no claim, so dropping unclaimed places would empty every
+    expansion on a screen journey. The local-atmosphere outing is left alone
+    for the same reason: ``extract_itinerary_from_response`` skips this check
+    when ``flow="local_atmosphere"``. ``keep`` holds the stops
+    ``release_unconfirmed_story_stops`` chose to keep. No-op unless
+    ``work_kind`` is film or series. Mutates and returns ``holder``.
     """
     if work_kind not in SCREEN_WORK_KINDS:
         return holder

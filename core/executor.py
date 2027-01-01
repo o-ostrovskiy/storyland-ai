@@ -189,13 +189,10 @@ def _map_phase_exception(
 ) -> WorkflowError:
     """Classify a phase's terminal exception into a client-safe WorkflowError.
 
-    Shared by every ``GuardSpec.map_exception`` in this module (discover,
-    compose, local_atmosphere, expand, recommend_books) so the async-TaskGroup
-    boundary -- a child-task failure arrives here as an ``ExceptionGroup``
-    whose ``str()`` is the opaque "unhandled errors in a TaskGroup (...)" -- is
-    collapsed into the same typed, client-safe error on all five flows, not
-    just discover(). ``message`` is never a raw exception / ExceptionGroup
-    string; the real exception is logged server-side only (MYS-400).
+    Every ``GuardSpec.map_exception`` in this module uses it, so a child-task
+    failure (an ``ExceptionGroup`` with an opaque ``str()``) becomes the same
+    typed error on all five flows. ``message`` is never a raw exception
+    string; the real exception is only logged (MYS-400).
     """
     compose_error = classify_discovery_failure(e, taste_context=taste_context)
     logger.error(
@@ -267,10 +264,9 @@ SOFT_CHIP_CAP = 6
 HARD_EXPANSION_CAP = 20
 BOOK_RECOMMENDATION_HARD_CAP = 5
 
-# Cap on WorkflowExecutor._session_locks (MYS-401 r4, Codex P2): generous
-# relative to realistic concurrent-job volume on a single process -- this
-# only bounds an otherwise-unbounded leak, it is never expected to bind in
-# practice. See _evict_stale_session_locks for the eviction policy.
+# Cap on WorkflowExecutor._session_locks (MYS-401). It only bounds a leak and
+# is far above real concurrent-job volume. Eviction policy:
+# _evict_stale_session_locks.
 _SESSION_LOCK_REGISTRY_CAP = 10_000
 
 BOOK_RECOMMENDATION_AGENT_STEPS: dict[str, str] = {
@@ -331,10 +327,10 @@ NO_REGIONS_MESSAGE = (
 )
 
 # A film or series compose that the screen checks left with no city
-# (ai-private#106, ADR #46). Not NoRegions: discovery did find this region, the
-# title is spelled right, and a retry of the same region would only repeat the
-# result (The Great Gatsby 2013, New York City, 2026-12-09). The site gives
-# this error type its own words (storyland-web); this message is the fallback.
+# (ai-private#106). Not NoRegions: discovery did find this region, the title
+# is spelled right, and a retry of the same region would only repeat the
+# result. The site gives this error type its own words (storyland-web); this
+# message is the fallback.
 SCREEN_JOURNEY_EMPTY = "ScreenJourneyEmpty"
 
 
@@ -385,41 +381,33 @@ class WorkflowExecutor:
             use_database=config.use_database,
         )
         self._model = model or self._create_model()
-        # ai-private#110: the place-search researchers may run on a stronger
-        # model. Unset (or equal to model_name) means the same shared instance,
-        # so prod is byte-for-byte unchanged until DISCOVERY_RESEARCH_MODEL_NAME
-        # is set.
+        # The place-search researchers may run on a stronger model
+        # (ai-private#110). No override means the same shared instance.
         research_override = config.research_model_override
         self._research_model = (
             self._create_model(research_override)
             if research_override
             else self._model
         )
-        # In-process result cache for the Discovery chain. Replays prior
-        # validated discovery results verbatim, so it cannot introduce new
-        # hallucinations. Gated by cache_enabled (default True): when disabled
-        # the fast-path and the store are both skipped, so caching is off
-        # deliberately (and logged at boot), never silently.
+        # The Discovery cache replays validated results verbatim. When
+        # cache_enabled is False, both the lookup and the store are skipped.
         self._cache_enabled = config.cache_enabled
-        # Persistent-or-in-memory Discovery cache, chosen by config.cache_backend
-        # (disk in prod: survives restart/redeploy; memory for tests/library use).
+        # Backend chosen by config.cache_backend: disk in prod (survives a
+        # redeploy), memory for tests and library use.
         self._discovery_cache = build_discovery_cache(config)
-        # Version namespace mixed into every cache key so a model or prompt
-        # change auto-invalidates all prior entries (essential now that the disk
-        # backend persists them across deploys — no stale grounded recs, and no
-        # post-deploy warmup needed).
-        # The research model shapes the discovered places, so a run with an
-        # override must never be served a cached answer built without it (or
-        # the reverse). Unset, the key input is exactly model_name as before.
+        # The version namespace goes into every cache key, so a model or prompt
+        # change invalidates all earlier entries. The research model shapes the
+        # discovered places, so it is part of the key: a run with an override
+        # is never served an answer built without it, or the reverse.
         self._research_thinking_level = config.discovery_research_thinking_level
         research_key = _discovery_model_key(
             config.model_name, research_override, self._research_thinking_level
         )
         self._cache_version = compute_cache_version(research_key)
-        # Compose cache (ADR #40, #54): a journey through any one region of a
-        # discovered book. Same backend/TTL/budget as the
-        # Discovery cache, its own store, its own namespace (the Discovery
-        # inputs + the composer's modules), so a prompt change flips both.
+        # Compose cache (ADR #54): a journey through one region of a discovered
+        # book. Same backend, TTL and budget as the Discovery cache, with its
+        # own store and namespace (the Discovery inputs plus the composer's
+        # modules), so a prompt change flips both.
         self._compose_cache = build_compose_cache(config)
         self._compose_cache_version = compute_compose_cache_version(
             research_key, COMPOSER_MAX_OUTPUT_TOKENS
@@ -437,22 +425,14 @@ class WorkflowExecutor:
         # Discoveries in progress, so requests for one book share one run
         # (ADR #53). In-process for the same reason as the locks below.
         self._shared_runs = SharedRuns()
-        # Per-session locks serializing the check-then-set concurrency guards
-        # in expand()/recommend_books() (MYS-401): without this, two
-        # overlapping requests for the same job_id can both read their
-        # "in progress" flag as False before either's set is durable, so
-        # both proceed -- double-billing Gemini and racing to persist the
-        # merge. In-process asyncio.Lock is sufficient because this service
-        # runs a single uvicorn worker (Dockerfile has no --workers); a
-        # multi-process deployment would need a durable compare-and-set
-        # instead (see MYS-168/MYS-169 for that coupling).
-        #
-        # An OrderedDict, not a plain defaultdict (Codex P2, MYS-401 r4):
-        # every expand()/recommend_books() call -- even for a job_id that
-        # never resolves to a real session -- used to create an entry that
-        # then lived for the lifetime of this process-wide singleton, an
-        # unbounded leak under normal session churn. _get_session_lock now
-        # bounds this registry; see its docstring for the eviction policy.
+        # Per-session locks that serialize the check-then-set guards in
+        # expand() and recommend_books() (MYS-401). Without them, two
+        # overlapping requests for one job_id can both read "in progress" as
+        # False, then both call Gemini and race to persist the merge. An
+        # in-process asyncio.Lock is enough because the service runs a single
+        # uvicorn worker; more than one process would need a durable
+        # compare-and-set. An OrderedDict, so _get_session_lock can bound the
+        # registry (eviction policy in its docstring).
         self._session_locks: "OrderedDict[str, asyncio.Lock]" = OrderedDict()
 
     @property
@@ -487,9 +467,9 @@ class WorkflowExecutor:
             initial_delay=1,
             max_delay=self._config.retry_max_delay,
         )
-        # ADK 2.x removed the api_key field (a leftover api_key= kwarg is
-        # silently DROPPED by pydantic, falling back to env auth) — the key
-        # must go through client_kwargs, which Gemini passes to genai.Client.
+        # The key must go through client_kwargs, which Gemini passes to
+        # genai.Client. ADK 2.x has no api_key field: pydantic silently drops
+        # an api_key= kwarg and auth falls back to the environment.
         return Gemini(
             model=model_name or self._config.model_name,
             client_kwargs={"api_key": self._config.google_api_key},
@@ -502,62 +482,26 @@ class WorkflowExecutor:
     ) -> list:
         """Payload keys that no positive search receipt vouches for.
 
-        The fail-closed input for MYS-816. Measured, not assumed: researchers
-        skip ``google_search`` stochastically (roughly one to two of the four
-        on most observed runs, on realist and fictional books alike) while
-        still emitting places from model memory.
+        The fail-closed input for MYS-816: researchers sometimes skip
+        ``google_search`` and still emit places from model memory.
 
-        Returns a sorted list so the value written to session state — and
-        therefore the cached bundle — is stable across runs and diffable.
+        The test is positive: a payload is verified only when its researcher
+        left a search receipt. A payload that is present proves its researcher
+        ran, so a present payload with no receipt is unverified, whether the
+        researcher skipped the search or the receipt was lost. An agent that
+        never ran has no payload and is not listed.
 
-        🔴 **r4 — this is a positive test, and it used to be a negative one.**
-        It asked ``unsearched_agents`` for the researchers *observed and known
-        not to have searched*. That method deliberately omits an agent it
-        never saw (an agent that never ran must not trip the guard), so a
-        researcher the ledger missed was **omitted from the unverified list
-        and went on vouching for ``literal``/``historical`` claims** — an
-        unobserved receipt counted as verification. Meanwhile ``c2c5474``
-        fixed the identical inference on the METRIC path, where
-        ``searched_agents`` is positive-receipt-only and reports such a
-        researcher as ``unobserved`` rather than grounded. The PR asserted two
-        different answers to "does an unobserved receipt count?" and the
-        permissive one was the one reaching the user.
+        The cost: if the receipt seam breaks (an ADK callback rename, or an
+        agent renamed without ``RESEARCHER_PAYLOAD_KEYS`` following), every
+        present payload becomes unverified and each itinerary's strong claims
+        are demoted to ``vibe``. That is the chosen direction to fail in; the
+        other is claiming ``literal`` for places nobody checked. The
+        ``discovery_search_ledger_empty`` warning reports that state.
 
-        The reconciliation is not to disqualify every *expected* payload —
-        that would re-break the case ``unsearched_agents``' three-valued rule
-        exists for. It is to disqualify every payload that **is present**:
-
-            a payload's EXISTENCE is proof its researcher ran, and it is the
-            only such proof available here, because the ledger being empty is
-            precisely the state under test.
-
-        So an agent that never ran contributes no payload and is untouched,
-        while an agent that ran, produced a payload and left no receipt is
-        unverified — whether it skipped the search or the observation seam
-        broke. Those two are indistinguishable from here and, for the purpose
-        of "may this vouch for a claim about a real place", identical.
-
-        ⚠️ **The cost, stated rather than discovered later.** If the receipt
-        seam breaks wholesale — an ADK callback rename, an agent renamed
-        without ``RESEARCHER_PAYLOAD_KEYS`` following — every present payload
-        becomes unverified and ``all_discovery_unverified`` blanket-demotes
-        each itinerary's strong claims to ``vibe``. That is a broad product
-        effect from an instrumentation fault, and it is the deliberate
-        direction to fail in: the alternative is asserting ``literal`` with a
-        ``grounding_source`` for places nobody checked, which is the MYS-492
-        class this branch exists to end. ``discovery_search_ledger_empty`` is
-        the compensating control and now fires unconditionally on that state;
-        ``test_payload_map_covers_every_researcher`` is what stops the rename
-        half. Pinned by ``test_a_total_seam_break_disqualifies_every_present_payload``.
-
-        ``@staticmethod`` because it touches no instance state and its test
-        drives it directly. It used to be called unbound with ``None`` as
-        ``self`` — which worked only by accident and would have broken the
-        moment anyone added an ``self.`` reference here.
+        Returns a sorted list, so the value in session state and in the cached
+        bundle is stable across runs.
         """
-        # A broken seam is loud whatever it implies for the payloads, and it
-        # is reported BEFORE the return so it cannot be shadowed by the
-        # unverified branch below.
+        # Report a broken seam before any return below.
         if not langfuse_plugin.observed_any(RESEARCHER_PAYLOAD_KEYS):
             logger.warning(
                 "discovery_search_ledger_empty",
@@ -566,7 +510,7 @@ class WorkflowExecutor:
                 present=len(present_keys),
             )
 
-        # POSITIVE RECEIPTS ONLY, over the payloads that actually exist.
+        # Positive receipts only, over the payloads that exist.
         searched = langfuse_plugin.searched_agents(RESEARCHER_PAYLOAD_KEYS)
         unverified = sorted(
             name
@@ -593,26 +537,16 @@ class WorkflowExecutor:
     ) -> None:
         """Log how much of the discovery payload traces to the researchers.
 
-        Observation only — logs and returns, never touching the payloads. See
-        ``audit_discovery_grounding`` for why this stage measures rather than
-        enforces.
+        Observation only: it logs and never touches the payloads (why, in
+        ``audit_discovery_grounding``).
 
-        ``unverified`` makes the numbers provenance-aware. Without it the
-        audit unions all four researchers' text into one haystack, so a
-        researcher that DID search vouches for one that did not — which is
-        exactly how the MYS-816 defect read as "100% grounded" on the runs
-        that first exposed it. Text from an unsearched researcher is dropped
-        from the haystack here, matching what the composer-stage guard will
-        see via ``grounding_research_text``.
+        Text from a researcher listed in ``unverified`` is left out of the
+        evidence, as in ``grounding_research_text``. Otherwise a researcher
+        that searched would vouch for one that did not (MYS-816).
 
-        Fresh runs ONLY. The cached-discovery replay path deliberately does
-        not call this: a cache hit has no researcher text by construction, so
-        auditing there would emit a permanent no-evidence warning on exactly
-        the popular, repeated titles the cache serves most.
+        Fresh runs only. A cache hit has no researcher text, so an audit there
+        would log a no-evidence line for every cached title.
         """
-        # Only researchers that actually searched contribute evidence. Text
-        # from an unsearched one is model memory, and letting it into the
-        # haystack is what made this defect read as fully grounded.
         unverified_keys = set(unverified or ())
         researcher_text = "\n".join(
             capture.text_for(author)
@@ -628,11 +562,8 @@ class WorkflowExecutor:
             researcher_text,
         )
         if counts is None:
-            # Either no researcher text reached us or discovery produced no
-            # entries. Both are worth a line: the first would mean the
-            # researchers never spoke (or the capture seam broke), which is
-            # the same class of silence the search_grounding_absent log
-            # exists to surface.
+            # No researcher text was captured, or discovery produced no
+            # entries. The first may mean that the capture seam broke.
             logger.info(
                 "discovery_grounding_no_capture",
                 job_id=job_id[:8],
@@ -692,24 +623,16 @@ class WorkflowExecutor:
     ) -> AsyncGenerator[DomainEvent, None]:
         """Replay a cached discovery result without invoking Gemini.
 
-        The session already exists (created by ``discover`` before the cache
-        lookup). ``cached`` is the v3 grounding bundle: region_analysis PLUS
-        book_context, the three discovery payloads, and the unverified-payload
-        list. ALL of it is written into session state via ``append_event`` so
-        the downstream discover->compose handoff behaves identically to a
-        fresh run — compose() reads the grounding from state (ADR #24 graph
-        scoping), so a hit that replayed only regions would compose from city
-        names alone on precisely the popular, repeated titles the cache serves
-        most.
-
-        The unverified list rides along for the same reason (MYS-816): it is
-        what stops an unsearched researcher's places from claiming grounding,
-        and a hit that dropped it would silently serve UNPROTECTED results on
-        the most-requested titles — the exact shape of bug the v2 bundle was
-        introduced to fix.
+        The session already exists. ``cached`` is the grounding bundle:
+        region_analysis, book_context, the three discovery payloads and the
+        unverified-payload list. All of it is written into session state with
+        ``append_event``, because compose() reads the grounding from state: a
+        hit that replayed only the regions would compose from city names
+        alone. The unverified list is replayed too, so an unsearched
+        researcher's places cannot claim grounding on a hit (MYS-816).
         """
-        # Checked on every replay too (ai-private#47): a region saved before the
-        # check existed must not stay in circulation until its entry expires.
+        # The region checks run on every replay too (ai-private#47), so a
+        # region saved before a check existed does not stay in circulation.
         region_analysis, dropped = self._book_regions_with_places(
             await self._guard_regions(cached.get("region_analysis") or {}, cached, job_id, _work_kind(work)),
             cached, job_id, _work_kind(work),
@@ -719,12 +642,9 @@ class WorkflowExecutor:
             for ev in error_events(job_id, NO_REGIONS_MESSAGE, "NoRegions", phase=Phase.DISCOVERY):
                 yield ev
             return
-        # A cache HIT must never replay a region with no place_key: hits land
-        # hardest on popular, repeated titles — exactly the book-club case the
-        # combined readaway exists for — so a keyless replay would kill the
-        # feature on precisely the books it was built for. The version namespace
-        # (core/cache_version.py) already makes a pre-MYS-460 entry unreachable;
-        # this is the second lock on the same door, and it costs one call.
+        # A cache hit must never replay a region with no place_key (MYS-460).
+        # The version namespace already makes older entries unreachable; this
+        # is a second, cheap check.
         region_analysis = enrich_region_analysis(region_analysis)
 
         yield MetadataReady(metadata=_metadata_payload(book_title, author, work))
@@ -757,11 +677,7 @@ class WorkflowExecutor:
     def _replayed_discovery(cached: dict, region_analysis: dict) -> dict:
         """The session state of a cached discovery bundle."""
         state_delta = {SessionStateKeys.REGION_ANALYSIS: region_analysis}
-        # Replay the grounding payloads compose() will read from state, plus
-        # the unverified-payload list that governs which of them count as
-        # evidence. A pre-v3 entry has no such key and reads back as empty,
-        # which is the old (fail-open) behaviour rather than a crash — but the
-        # key version was bumped so those entries are unreachable anyway.
+        # The grounding payloads that compose() reads from state.
         for key, value in (
             (SessionStateKeys.BOOK_CONTEXT, cached.get("book_context")),
             (SessionStateKeys.CITY_DISCOVERY, cached.get("city_discovery")),
@@ -770,10 +686,9 @@ class WorkflowExecutor:
         ):
             if value:
                 state_delta[key] = value
-        # Replayed by TYPE, not truthiness (r3). An empty unverified list means
-        # "the pass ran and cleared everyone" -- dropping it here would replay a
-        # verified run as an unverified-pass one and silently re-open the hole
-        # discovery_verification_ran exists to close.
+        # Replayed by type, not truthiness: an empty list means "the pass ran
+        # and cleared everyone" (see discovery_verification_ran), so it must
+        # not be dropped.
         replayed_verdict = cached.get("unverified_discovery")
         if isinstance(replayed_verdict, list):
             state_delta[SessionStateKeys.UNVERIFIED_DISCOVERY] = replayed_verdict
@@ -837,9 +752,9 @@ class WorkflowExecutor:
     def _versioned_key(self, base_key: str) -> str:
         """Namespace a logical cache key with the model/prompt version hash.
 
-        Applied at the cache boundary (not inside ``_discovery_cache_key``) so
-        the logical key contract is unchanged; a model/prompt change flips the
-        namespace and all prior (persisted) entries stop matching.
+        Applied at the cache boundary, not inside ``_discovery_cache_key``, so
+        the logical key stays the same. A model or prompt change flips the
+        namespace, and all earlier entries stop matching.
         """
         return f"dv:{self._cache_version}:{base_key}"
 
@@ -854,10 +769,9 @@ class WorkflowExecutor:
     ) -> str:
         """Build a normalized, versioned cache key for a discovery request.
 
-        Versioned prefix ('v1') lets a logic change invalidate cleanly. A
-        present ``vibe`` is appended so a vibe-annotated request never reuses an
-        unannotated (or differently-vibed) cached region set; an absent vibe
-        leaves the key byte-identical to the pre-vibe format.
+        The versioned prefix lets a logic change invalidate cleanly. A
+        ``vibe`` is appended when present, so a request with a vibe never
+        reuses a region set cached without it or with another one.
         """
         norm_title = title_key(book_title)
         norm_author = author_key(author)
@@ -870,26 +784,19 @@ class WorkflowExecutor:
         pref_sig = hashlib.sha1(
             repr(pref_items).encode("utf-8")
         ).hexdigest()
-        # v2: the cached value is the full grounding bundle (region_analysis +
-        # book_context + the three discovery payloads), not just region_analysis —
-        # a cache HIT must compose with the same grounding as a fresh run.
-        # v3 (MYS-816): the bundle also carries `unverified_discovery`. Bumped
-        # rather than tolerated: a v2 entry reads back as "everything verified",
-        # which is safe but means serving UNPROTECTED results for up to the TTL,
-        # and compute_cache_version() does not hash the modules changed here so
-        # nothing else would invalidate them. One bounded cold-cache period is
-        # the right price for the guard actually applying.
-        # storyland-ai-private#12: `|` and the backslash are escaped in each part, so a
-        # title or author containing `|` can no longer collide with another
-        # pair ("A|B" by "C" vs "A" by "B|C"). A title and author without
-        # either character keep a byte-identical key.
+        # v3 (MYS-816): the cached value is the full grounding bundle
+        # (region_analysis, book_context, the three discovery payloads and
+        # `unverified_discovery`). Bump this version when the bundle's shape
+        # changes: compute_cache_version() does not hash this module.
+        # `|` and the backslash are escaped in each part, so a title or author
+        # containing `|` cannot collide with another pair ("A|B" by "C" vs
+        # "A" by "B|C") (storyland-ai-private#12).
         key = f"discover:v3:{_key_part(norm_title)}|{_key_part(norm_author)}|{pref_sig}"
         norm_vibe = (vibe or "").strip().lower()
         if norm_vibe:
             key += f"|vibe={norm_vibe}"
-        # A present taste_context must not reuse an unannotated (or
-        # differently-tasted) cached region set; a stable fingerprint over the
-        # normalized titles/moods keeps an absent taste_context byte-identical.
+        # The same for a taste_context: a fingerprint of its titles and moods,
+        # and nothing added when it is absent.
         if taste_context:
             taste_sig = hashlib.sha1(
                 repr(
@@ -900,15 +807,14 @@ class WorkflowExecutor:
                 ).encode("utf-8")
             ).hexdigest()[:12]
             key += f"|taste={taste_sig}"
-        # ADR #31: a film and a book with the same title must never share an
-        # entry, but a book's key must not change (that would cold-start the
-        # whole persisted cache). So the kind is hashed in only when it isn't
-        # a book; tests/unit/test_work_kind.py pins a book's key literally.
+        # A film and a book with the same title must never share an entry
+        # (ADR #31). The kind is added only when it is not a book, so a book's
+        # key does not change; tests/unit/test_work_kind.py pins it.
         if kind != DEFAULT_WORK_KIND:
             key += f"|kind={kind}"
-            # ai-private#67 Part 2: films run the screen overlay, which the
-            # global fingerprint does not hash (that would cold-start every
-            # book), so an overlay edit re-keys screen entries here instead.
+            # Films run the screen overlay, which the global fingerprint does
+            # not hash, so an overlay edit re-keys screen entries here
+            # (ai-private#67).
             key += f"|screen={screen_prompt_hash()}"
         return key
 
@@ -1027,10 +933,9 @@ class WorkflowExecutor:
         """The cached bundle this request may be answered with, or None.
         ``found_event`` is the log name of a hit: only a discover counts as one.
 
-        Only non-empty, validated region sets are ever cached, so a hit makes
-        zero Gemini calls and cannot introduce a new fabrication; staleness is
-        bounded by the TTL. An entry that can't be read is a miss: the cache
-        must never fail a discover.
+        Only non-empty, validated region sets are cached, so a hit makes no
+        Gemini call. An entry that can't be read is a miss: the cache must
+        never fail a discover.
         """
         if not self._cache_enabled:
             return None
@@ -1097,9 +1002,8 @@ class WorkflowExecutor:
                 metadata=_metadata_payload(exact_title, exact_author, work)
             )
 
-            # Persist book metadata via append_event: in-place mutation of
-            # session.state does not survive get_session() (MYS-172) -- the
-            # accessor's setters were silent no-ops here.
+            # Persist with append_event: a change made in place to
+            # session.state does not survive get_session() (MYS-172).
             session = await self._session_service.get_session(
                 app_name=APP_NAME, user_id=user_id, session_id=job_id
             )
@@ -1159,9 +1063,8 @@ class WorkflowExecutor:
                 if self._research_store is not None
                 else None
             )
-            # vibe/taste ride the researcher instructions now (ADR #24:
-            # graph-scoped context — branch researchers never see the user
-            # prompt that used to carry them).
+            # vibe and taste go into the researcher instructions: branch
+            # researchers never see the user prompt (ADR #24).
             discovery_workflow = create_book_to_place_discovery_workflow(
                 self._model,
                 research_model=self._research_model,
@@ -1179,9 +1082,8 @@ class WorkflowExecutor:
                 role="user", parts=[types.Part(text=prompt)]
             )
 
-            # Capture the researchers' text purely to audit the formatters
-            # against it below. Same capture seam recommend_books() and the
-            # place→book resolver already use; costs no extra model call.
+            # Capture the researchers' text to audit the formatters against it
+            # below. It costs no extra model call.
             capture = RunCapture()
             async for ev in pump_events(
                 runner,
@@ -1210,18 +1112,14 @@ class WorkflowExecutor:
             )
 
             # Fail closed on researchers that never searched (MYS-816). Written
-            # to session state BEFORE compose() can run: the two are separate
-            # requests, and a typed setter here would be a silent no-op against
-            # persisted state (MYS-172) — append_event is the only real write.
+            # to session state before compose() can run, with append_event: a
+            # typed setter is a no-op against persisted state (MYS-172).
             unverified = self._unverified_discovery_keys(
                 job_id, langfuse_plugin, run_state.present_discovery_keys
             )
-            # r3: written UNCONDITIONALLY, empty list included. The key's
-            # presence is the only positive evidence that this pass ran at
-            # all -- `if unverified:` left "every researcher searched" and
-            # "the pass never happened" as the same absent key, and both then
-            # fail the guard OPEN with nothing able to say which occurred.
-            # See SessionStateAccessor.discovery_verification_ran.
+            # Always written, an empty list included: the key's presence is
+            # the only proof that this pass ran
+            # (SessionStateAccessor.discovery_verification_ran).
             await self._session_service.append_event(
                 session,
                 Event(
@@ -1252,13 +1150,12 @@ class WorkflowExecutor:
 
             self._audit_discovery_grounding(job_id, capture, run_state, unverified)
 
-            # Book-identity guard: the search may have researched a DIFFERENT
+            # Book-identity guard: the search may have researched a different
             # work than the one typed ("dddd" -> a Tokyo manga). Checked before
             # the region guards and the cache write, so such a run is never
             # emitted, cached or composed (core/book_identity.py). Books only:
-            # a film or series carries its director/showrunner as `author`, and
-            # the book researcher naming the source novel's author is not a
-            # wrong work (Persuasion / Carrie Cracknell, ADR #31).
+            # a film carries its director as `author`, and a researcher that
+            # names the source novel's author has not found a wrong work.
             identity = (
                 check_book_identity(run_state.book_context, exact_title, exact_author)
                 if _work_kind(work) == DEFAULT_WORK_KIND
@@ -1315,12 +1212,10 @@ class WorkflowExecutor:
                     yield ev
                 return
 
-            # ai-private#106: a film or series region must touch a place the
-            # research ties to the work itself (a filming or story location).
-            # Dropped here, before the empty guard below, so a work whose only
-            # "regions" were its creator's biography ends as NoRegions. Written
-            # with append_event: compose() must not select a dropped region,
-            # and typed setters are no-ops on persisted state (MYS-172).
+            # A film or series region must touch a place the research ties to
+            # the work itself, a filming or story location (ai-private#106).
+            # Dropped before the empty guard below, so a work whose only
+            # "regions" were its creator's biography ends as NoRegions.
             screen_regions, dropped_regions = keep_evidenced_screen_regions(
                 run_state.region_analysis, _work_kind(work), run_state.book_context
             )
@@ -1346,12 +1241,9 @@ class WorkflowExecutor:
                 )
                 run_state = SessionStateAccessor(session.state)
 
-            # Empty-discovery guard: when discovery yields zero regions
-            # (obscure book, failed/empty google_search, extraction miss),
-            # emit a clean NoRegions error instead of a silent, empty-but-
-            # "successful" RegionsReady that dead-ends the user at the
-            # activation moment and is recorded as a success in the funnel.
-            # Mirrors the existing compose() NoRegions guard.
+            # Empty-discovery guard: zero regions (an obscure book, an empty
+            # search, an extraction miss) is a NoRegions error, not an empty
+            # RegionsReady that would count as a success.
             if not run_state.regions:
                 logger.info("discovery_empty_regions", job_id=job_id[:8])
                 if research is not None:
@@ -1366,12 +1258,11 @@ class WorkflowExecutor:
                     yield ev
                 return
 
-            # Mint the canonical cross-job place_key (MYS-460) before the
-            # payload goes anywhere. Enrich the value we CACHE and the value
-            # we EMIT from the same call, so a cached hit and a fresh run are
-            # byte-identical on the wire. Session state is deliberately left
-            # untouched: its setters are silent no-ops against persisted
-            # state (MYS-172), and compose() keys on region_id, not place_key.
+            # Add the cross-job place_key (MYS-460) before the payload goes
+            # anywhere. The cached value and the emitted value come from this
+            # one call, so a cache hit and a fresh run are identical on the
+            # wire. Session state is not updated: compose() keys on region_id,
+            # not place_key.
             region_analysis = enrich_region_analysis(run_state.region_analysis)
             regions = region_analysis.get("regions", [])
 
@@ -1390,16 +1281,13 @@ class WorkflowExecutor:
                     )
                 )
 
-            # Store on miss: cache only non-empty, schema-validated region
-            # sets so a future hit can safely short-circuit the chain. The
-            # bundle carries the grounding payloads too: on a HIT, compose()
-            # reads them from replayed session state (a hit that composed
-            # from region names alone was the first PR-3 gate failure).
-            # ai-private#150: never a film or series whose landmark search did
-            # not run. Its "set here" stops cannot pass the grounding check, so
-            # the entry would serve an empty journey for the whole TTL.
-            # ai-private#157: nor any work whose place search ended in an error.
-            # It would serve that thin result to every reader for the whole TTL.
+            # Cache only non-empty, validated region sets, with the grounding
+            # payloads that compose() reads on a hit. Not cached:
+            # - a film or series whose landmark search did not run: its stops
+            #   cannot pass the grounding check, so the entry would serve an
+            #   empty journey for the whole TTL (ai-private#150);
+            # - any work whose place search ended in an error: every reader
+            #   would get that thin result (ai-private#157).
             failed = sorted(PLACE_RESEARCHERS & capture.failed_authors)
             if failed:
                 logger.warning("discovery_not_cached", job_id=job_id[:8], reason="researcher_error", agents=",".join(failed))
@@ -1415,9 +1303,8 @@ class WorkflowExecutor:
                     "city_discovery": run_state.city_discovery,
                     "landmark_discovery": run_state.landmark_discovery,
                     "author_sites": run_state.author_sites,
-                    # Which of the above are model memory rather than
-                    # research (MYS-816). Cached WITH the payloads so a
-                    # hit labels stops exactly as the fresh run did.
+                    # Which of the above are model memory, not research
+                    # (MYS-816), so a hit labels stops as the fresh run did.
                     "unverified_discovery": unverified,
                 }
                 await self._discovery_cache.set(
@@ -1478,11 +1365,11 @@ class WorkflowExecutor:
             request_source: Set for an MCP-started call; overrides the source
                 discover stored (None keeps it), services#266
         """
-        # ai-private#149: another writer on this job between the load and the
-        # append below (a dropped compose's on_cancel marking the job failed, or a
-        # second compose) made ADK raise StaleSessionError out of the stream. So
-        # the load, everything read from it and the append run again once, on a
-        # fresh copy; a second conflict ends the stream with the normal error.
+        # Another writer on this job between the load and the append below (a
+        # dropped compose's on_cancel, or a second compose) makes ADK raise
+        # StaleSessionError. So the load, everything read from it and the
+        # append run once more on a fresh copy; a second conflict ends the
+        # stream with the normal error (ai-private#149).
         for attempt in (1, 2):
             try:
                 session = await self._session_service.get_session(
@@ -1511,11 +1398,10 @@ class WorkflowExecutor:
                 return
 
             state = SessionStateAccessor(session.state)
-            # The same regions on both paths (ai-private#131). A replayed discovery
-            # holds enriched regions, where a region without an identity says
-            # ``place_key: null``. A fresh one holds what ADK saved, and ADK leaves
-            # a null out. Without this the composer prompt, and so the compose cache
-            # key, differed between the first reader and the second.
+            # Enriched so a fresh and a replayed discovery give the same regions
+            # (ai-private#131): a replay says ``place_key: null`` where ADK's
+            # saved state leaves the null out. Otherwise the composer prompt,
+            # and so the compose cache key, would differ between the two.
             all_regions = enrich_region_analysis(state.region_analysis).get("regions") or []
 
             rejection = state.book_identity_rejection
@@ -1562,8 +1448,7 @@ class WorkflowExecutor:
                     yield ev
                 return
 
-            # Persist retry-clear state: unmark failure, clear stale itinerary, record selection.
-            # In-place mutation of session.state does NOT survive get_session(); use append_event.
+            # For a retry: unmark the failure, clear the stale itinerary, record the selection.
             clear_delta = {
                 SessionStateKeys.JOB_FAILED: False,
                 SessionStateKeys.FINAL_ITINERARY: None,
@@ -1595,9 +1480,8 @@ class WorkflowExecutor:
         exact_author = state.author
 
         async def body() -> AsyncGenerator[DomainEvent, None]:
-            # Graph-runtime history is scoped per invocation (ADR #24): the
-            # composer sees none of the discovery conversation, so its
-            # grounded inputs are passed explicitly from session state.
+            # The composer sees none of the discovery conversation (ADR #24),
+            # so its grounded inputs are passed from session state.
             landmarks = state.landmark_discovery
             if state.work_kind not in SCREEN_WORK_KINDS:
                 # ai-private#45: the town that a place outside any town is filed under.
@@ -1628,10 +1512,9 @@ class WorkflowExecutor:
             langfuse_plugin = None
             result = None
             if cached_envelope is not None:
-                # ADR #40: replay the stored RAW envelope through the same
-                # extraction + guards a fresh run uses, against THIS session's
-                # grounding. No ProgressEvent: like a discover hit, a hit is
-                # told apart from a fresh run by its absence.
+                # Replay the stored raw envelope through the same extraction
+                # and guards as a fresh run, against this session's grounding
+                # (ADR #40). A hit yields no ProgressEvent.
                 result = await self._replay_cached_envelope(
                     job_id, user_id, cached_envelope
                 )
@@ -1667,12 +1550,11 @@ class WorkflowExecutor:
             left = _city_names(itinerary_data)
             if towns - left:  # a chip for a removed town would add places to another one
                 suggestions = _drop_suggestions_naming_removed_cities(suggestions, towns - left, left)
-            # ai-private#106: on a film or series, the screen checks can drop
-            # every stop (no filming scene, no claim). The composer's
-            # summary may still narrate the dropped city, so an empty
-            # journey ends as an error, not as an itinerary with no days.
-            # Its own error type (2026-12-09): the book "check the spelling"
-            # words were wrong for a film whose title discovery had found.
+            # On a film or series, the screen checks can drop every stop
+            # (ai-private#106). The composer's summary may still narrate the
+            # dropped city, so an empty journey ends as an error, with its own
+            # error type: "check the spelling" is wrong for a title that
+            # discovery found.
             if state.work_kind in SCREEN_WORK_KINDS and not itinerary_data.get("cities"):
                 logger.info("compose_screen_journey_empty", job_id=job_id[:8])
                 await self._mark_session_failed(job_id, user_id)
@@ -1701,10 +1583,8 @@ class WorkflowExecutor:
             itinerary_data = self._with_passing_line(itinerary_data, state, job_id)
             suggestions = self._stamp_suggestion_ids(suggestions)
             book_recommendation_chip = self._build_book_recommendation_chip()
-            # MYS-494 r1: use the RETURNED (clamped) list for the emitted
-            # event too, so what the reader is shown matches what a later
-            # expand() call resolves against -- not the pre-clamp local
-            # variable, which is what this used to emit.
+            # Emit the returned (clamped) list, so what the reader is shown
+            # matches what a later expand() resolves against (MYS-494).
             suggestions = await self._persist_suggestions(
                 job_id, user_id, suggestions, itinerary_data,
                 book_recommendation_chip=book_recommendation_chip,
@@ -1790,12 +1670,10 @@ class WorkflowExecutor:
     async def _clean_journey_text(
         self, itinerary: dict, title: str, author: str, kind: object, job_id: str, near_me: bool = False
     ) -> dict:
-        """QA 186: a fresh journey still opened with "Follow… See…" and said
-        "eerie" and "sinister". The prompt already asks for plain words; this
-        enforces it. If the text breaks a rule of core/journey_rewrite.py, one
-        text-only rewrite runs (same stops; the prompt names the old text's
-        banned phrases and each retry quotes the refusal). A failed rewrite keeps
-        the composed journey: a reader never loses a journey to this check."""
+        """Enforce the plain-words rules of core/journey_rewrite.py (QA 186).
+        If the text breaks a rule, one text-only rewrite runs, with the same
+        stops. A failed rewrite keeps the composed journey: a reader never
+        loses a journey to this check."""
         if not self._config.journey_text_check or not itinerary.get("cities"):
             return itinerary
         from .journey_rewrite import gemini_generate, rewrite_journey_text, text_problem
@@ -1828,14 +1706,13 @@ class WorkflowExecutor:
     ) -> Optional[str]:
         """The compose cache key, or None when this compose is not cached.
 
-        Cached: a journey through any ONE region of a discovered book (ADR #54;
-        before that, only ``regions[0]``). A combination of regions is not: few
-        readers pick the same one. Keyed on the discover key (title, author,
-        vibe, taste, kind), the region's place_key, and a digest of
-        ``keyed_prompt``, the composer prompt with title and author in key form:
-        if the discovery entry was evicted and recomputed with different
-        grounding or regions, the digest changes, so an envelope is only ever
-        replayed for the very input it answered.
+        Cached: a journey through one region of a discovered book (ADR #54).
+        A combination of regions is not: few readers pick the same one. Keyed
+        on the discover key (title, author, vibe, taste, kind), the region's
+        place_key, and a digest of ``keyed_prompt``, the composer prompt with
+        title and author in key form. If the discovery was recomputed with
+        other grounding or regions, the digest changes, so an envelope is
+        replayed only for the input it answered.
         """
         if not self._cache_enabled:
             return None
@@ -1963,11 +1840,11 @@ class WorkflowExecutor:
             role="user", parts=[types.Part(text=prompt)]
         )
 
-        # ai-private#33: a truncated envelope raises at the model boundary
-        # (agents/composer_truncation.py) and gets exactly one retry. A
-        # second truncation re-raises into run_guarded, whose mapper turns
-        # it into the client-safe transient DiscoveryComposeError -- never
-        # a half-recovered itinerary.
+        # A truncated envelope raises at the model boundary
+        # (agents/composer_truncation.py) and is retried up to
+        # COMPOSER_ATTEMPTS. The last truncation re-raises into run_guarded,
+        # which maps it to a client-safe error, never a half-recovered
+        # itinerary (ai-private#33).
         for attempt in range(1, COMPOSER_ATTEMPTS + 1):
             capture = RunCapture()
             try:
@@ -2125,7 +2002,7 @@ class WorkflowExecutor:
             user_id: User identifier for session isolation.
         """
         job_id = str(uuid.uuid4())
-        # ai-private#174: the label is data in the prompts (v19), cleaned like a typed place.
+        # The label is data in the prompts, cleaned like a typed place (ai-private#174).
         # The API has cleaned it already; this covers callers that skip the API.
         location_label = place_for_prompt(location_label)
 
@@ -2192,9 +2069,9 @@ class WorkflowExecutor:
                 detail=f"within ~{radius_km} km of {location_label}",
             )
 
-            # lat and lng reach no prompt, so they are not in the key. From v19 the
-            # label is in the agents' instructions, not in the message, so it is a
-            # key input of its own (ai-private#174).
+            # lat and lng reach no prompt, so they are not in the key. The label
+            # is in the agents' instructions, not in the message, so it is a key
+            # input of its own (ai-private#174).
             cache_key = self._side_flow_key(
                 "local_atmosphere",
                 build_local_atmosphere_prompt(
@@ -2303,10 +2180,8 @@ class WorkflowExecutor:
             itinerary_data, suggestions = result
             suggestions = self._stamp_suggestion_ids(suggestions)
             book_recommendation_chip = self._build_book_recommendation_chip()
-            # MYS-494 r1: use the RETURNED (clamped) list for the emitted
-            # event too, so what the reader is shown matches what a later
-            # expand() call resolves against -- not the pre-clamp local
-            # variable, which is what this used to emit.
+            # Emit the returned (clamped) list, so what the reader is shown
+            # matches what a later expand() resolves against (MYS-494).
             suggestions = await self._persist_suggestions(
                 job_id, user_id, suggestions, itinerary_data,
                 book_recommendation_chip=book_recommendation_chip,
@@ -2347,15 +2222,11 @@ class WorkflowExecutor:
     def _resolve_trusted_action_prompt(last_suggestions: list, action_id: str) -> str:
         """Look up the server-stored action_prompt for a validated chip id.
 
-        MYS-167: the client-echoed `action_prompt` request field must never
-        reach an agent instruction -- only the value the server itself
-        generated and persisted onto the chip (at `_persist_suggestions`
-        time, sourced from the composer/formatter's own SuggestionChip
-        output) may. Callers must validate `action_id` against
-        `last_suggestions` before calling this (expand() already does, via
-        `valid_ids`); an id with no matching chip resolves to "" rather than
-        raising, since the caller already owns the InvalidActionId rejection
-        path and this is never reached for an unresolved id in practice.
+        The client-echoed `action_prompt` request field must never reach an
+        agent instruction; only the value the server stored on the chip in
+        `_persist_suggestions` may (MYS-167). Callers validate `action_id`
+        against `last_suggestions` first. An id with no matching chip
+        resolves to "".
         """
         resolved_chip = next(
             (chip for chip in last_suggestions if chip.get("id") == action_id), None
@@ -2383,29 +2254,21 @@ class WorkflowExecutor:
             "action_prompt": "",
         }
 
-    # MYS-494 item 1: mirrors ExpandRequest.action_prompt's bound
-    # (api/models.py:249-253, min_length=1, max_length=500).
+    # Mirrors the max_length of ExpandRequest.action_prompt in api/models.py
+    # (MYS-494).
     _MAX_ACTION_PROMPT_CHARS = 500
 
     @classmethod
     def _clamp_action_prompt(cls, chip: dict) -> dict:
         """Truncate an overlong composer-generated action_prompt at persist
-        time (MYS-494 item 1).
+        time (MYS-494).
 
-        SuggestionChip.action_prompt (models/itinerary.py:94-96) is a
-        field the LLM must fill under a structured-output response
-        schema (expansion_formatter's output_schema=ExpansionResult,
-        same for the trip composer) -- adding max_length there would
-        turn an overlong composer output into a live compose failure
-        rather than a cosmetic truncation. The bound lives here instead,
-        where it is guaranteed to actually run: ADK writes the raw dict
-        into session state, so a Pydantic field_validator/computed_field
-        on the response schema would never execute on this path (a
-        validator that silently never runs is worse than no validator).
-
-        Clamp, don't reject: an overlong prompt is our own composer's
-        tidiness bug, not the reader's fault -- dropping the whole chip
-        would degrade their UI to fix our output.
+        The bound is here and not on SuggestionChip.action_prompt: a
+        max_length in the structured-output schema would turn an overlong
+        composer output into a compose failure, and a Pydantic validator
+        would never run, because ADK writes the raw dict into session state.
+        Clamp, don't reject: dropping the chip would cost the reader for our
+        composer's fault.
         """
         prompt = chip.get("action_prompt", "")
         if isinstance(prompt, str) and len(prompt) > cls._MAX_ACTION_PROMPT_CHARS:
@@ -2428,16 +2291,11 @@ class WorkflowExecutor:
     ) -> list:
         """Persist suggestion chips (and optionally the resolved itinerary) to session state.
 
-        Returns the clamped suggestions list actually written to session
-        state (MYS-494 r1). Callers MUST emit this returned list, not the
-        one they passed in -- clamping only the copy written here while
-        the caller separately emits its own unclamped local variable is
-        exactly the divergence this fix closes: the reader is shown (and
-        can click) a chip whose action_prompt is longer than what's
-        stored, and whose stored copy is what a later expand() actually
-        resolves against. On the no-op path (session missing, or an
-        exception during the write) the original suggestions are
-        returned unclamped, matching prior no-op behaviour.
+        Returns the clamped list that was written to session state (MYS-494).
+        Callers must emit this returned list, not the one they passed in: a
+        later expand() resolves against the stored copy. When the session is
+        missing or the write fails, the original suggestions are returned
+        unclamped.
         """
         clamped = suggestions
         try:
@@ -2505,9 +2363,8 @@ class WorkflowExecutor:
                 matched_city = city["name"]
                 break
 
-        # Merge new places into final_itinerary in session state. The home
-        # city is the first one whose name matches; with no match the
-        # places go to the first city, as before.
+        # The home city is the first one whose name matches; with no match
+        # the places go to the first city.
         updated_itinerary = dict(itinerary)
         source_cities = list(updated_itinerary.get("cities", []))
         home_index = next(
@@ -2518,23 +2375,20 @@ class WorkflowExecutor:
             ),
             0 if source_cities else None,
         )
-        # ai-private#20 (MYS-660 on the expansion path): a new place whose
-        # address names a DIFFERENT city on this trip is saved under that
-        # city and left out of this event, which carries one parent_city
-        # (the SSE contract stays as it is). Web never reloads a journey
-        # from /status and saves the on-screen itinerary, so the reader
-        # does not see a re-filed place: it is dropped from what they see,
-        # save and share. Sending it under its own city is a separate card.
+        # A new place whose address names a different city on this trip is
+        # saved under that city and left out of this event, which carries
+        # one parent_city (ai-private#20). The web app saves the on-screen
+        # itinerary and never reloads it from /status, so the reader does
+        # not see, save or share a re-filed place.
         refiled: dict = {}
         if home_index is not None:
             matched_city = source_cities[home_index].get("name", parent_city)
             new_places, refiled = refile_expansion_places(
                 source_cities, home_index, new_places
             )
-            # ai-private#103: a place whose address names a city this job's
-            # discovery knows but the trip doesn't (Bogotá under Aracataca)
-            # has no city here to go to, so it is dropped. With every place
-            # dropped, the chip answers like any expansion that found nothing.
+            # A place whose address names a city this job's discovery knows
+            # but the trip doesn't (Bogotá under Aracataca) has no city here
+            # to go to, so it is dropped (ai-private#103).
             new_places, _dropped = drop_off_trip_expansion_places(
                 source_cities,
                 home_index,
@@ -2573,40 +2427,27 @@ class WorkflowExecutor:
         """Expand the itinerary with new places based on a suggestion chip.
 
         Requires a completed job_id (compose or local-atmosphere). Validates the
-        action_id against stored suggestion chips, then resolves the expansion
-        instruction from THAT stored chip -- never from the client-echoed
-        action_prompt argument -- so a caller cannot steer the researcher's
-        system instruction by sending an arbitrary string alongside a valid
-        chip id (MYS-167). Yields ProgressEvent → ExpansionReady →
-        WorkflowComplete.
+        action_id against the stored suggestion chips, then takes the expansion
+        instruction from that stored chip, never from the client-echoed
+        action_prompt argument. So a caller cannot steer the researcher's
+        instruction by sending its own string with a valid chip id (MYS-167).
+        Yields ProgressEvent → ExpansionReady → WorkflowComplete.
 
         Args:
             job_id: Session ID from a completed compose/local-atmosphere call.
             action_id: ID of the suggestion chip the user clicked.
             action_label: Human-readable chip label (for logging only).
-            action_prompt: Client-echoed chip prompt text. NOT trusted and never
-                interpolated into an agent instruction -- display-only, same as
-                action_label. The instruction actually used is looked up from
-                the server-stored chip matching action_id. Kept as a request
-                field for FE wire compatibility.
+            action_prompt: Client-echoed chip prompt text. Not trusted:
+                display-only, like action_label. Kept as a request field for
+                FE wire compatibility.
             user_id: User identifier (must match the original session).
         """
-        # Concurrency guard (MYS-401 r4 -- Codex P1): EVERY admission
-        # decision -- job lookup, failed/not-ready state, HARD_EXPANSION_CAP,
-        # action_id validity, and the in-progress flag itself -- is made
-        # from ONE session snapshot fetched UNDER the per-job_id lock. There
-        # is no separate pre-lock read at all: the lock only needs job_id to
-        # compute its key, so it is acquired first, and the single fetch
-        # taken while holding it is what every check below runs against.
-        #
-        # r3 only adopted the under-lock snapshot as the MERGE base (state/
-        # expansion_count/last_suggestions used inside body()) -- the
-        # admission checks above it still ran against the stale pre-lock
-        # capture, so a delayed second click naming a chip an intervening,
-        # already-completed expansion had consumed was still admitted (and
-        # still billed a second Gemini call): finding #1 of this ticket's
-        # own "Why", still open one hop later. Collapsing to a single
-        # fetch removes the second, stale snapshot the bug needs to exist.
+        # Concurrency guard (MYS-401): every admission decision (job lookup,
+        # failed or not-ready state, HARD_EXPANSION_CAP, action_id validity,
+        # the in-progress flag) is made from one session snapshot fetched
+        # under the per-job_id lock. Do not add a read before the lock: a
+        # stale snapshot would admit a second click on a chip that a finished
+        # expansion has already consumed, and pay for a second Gemini call.
         error_message: Optional[str] = None
         error_kind: Optional[str] = None
         state: Optional[SessionStateAccessor] = None
@@ -2645,14 +2486,10 @@ class WorkflowExecutor:
                             )
                             error_kind = "ExpansionLimitReached"
                         else:
-                            # Always validate action_id against stored
-                            # suggestions. Empty last_suggestions (capped,
-                            # missing, or legacy session) is also a
-                            # rejection -- the caller must present a
-                            # server-issued chip id from THIS fresh
-                            # snapshot, not one an earlier response handed
-                            # out that a concurrent/prior call has since
-                            # consumed.
+                            # The action_id must be a chip id in this
+                            # fresh snapshot. Empty last_suggestions
+                            # (capped, missing, or legacy session) is
+                            # also a rejection.
                             last_suggestions = state.last_suggestions
                             valid_ids = {
                                 chip.get("id")
@@ -2673,16 +2510,10 @@ class WorkflowExecutor:
                                 )
                                 error_kind = "ExpansionInProgress"
                             else:
-                                # MYS-167: resolve the chip's OWN
-                                # server-stored action_prompt rather than
-                                # trusting the client-echoed
-                                # `action_prompt` argument. `action_id` is
-                                # already confirmed to be in `valid_ids`
-                                # above, so the lookup here always
-                                # resolves. From here down `action_prompt`
-                                # (the parameter) is display-only, same as
-                                # `action_label` -- it must never reach an
-                                # agent instruction.
+                                # The chip's server-stored prompt
+                                # (MYS-167). The `action_prompt`
+                                # parameter must never reach an agent
+                                # instruction.
                                 trusted_action_prompt = (
                                     self._resolve_trusted_action_prompt(
                                         last_suggestions, action_id
@@ -2701,12 +2532,9 @@ class WorkflowExecutor:
                                     lock_session, lock_event
                                 )
         except Exception as e:
-            # A transient session-backend error anywhere in the block above
-            # (the fetch or the lock-flag persist) must still emit the same
-            # client-safe SessionError + WorkflowComplete pair the initial
-            # lookup always has, not propagate raw and truncate the stream
-            # (the same client-visible-truncation class MYS-400 closed for
-            # the phase executors).
+            # A session-backend error in the block above (the fetch or the
+            # flag write) ends as a client-safe SessionError and
+            # WorkflowComplete, not as a truncated stream (MYS-400).
             logger.error(
                 "expand_session_lookup_failed",
                 job_id=job_id,
@@ -2739,9 +2567,8 @@ class WorkflowExecutor:
 
             existing_places = "\n".join(existing_names) if existing_names else NO_EXISTING_PLACES
 
-            # Determine target city: scan the TRUSTED action_prompt for a known
-            # city name, fall back to the first city so single-city itineraries
-            # always work. (MYS-167: was the client-echoed action_prompt.)
+            # Target city: the first trip city named in the trusted
+            # action_prompt (MYS-167), else the first city.
             cities = itinerary.get("cities", [])
             parent_city = cities[0].get("name", "") if cities else ""
             trip_city_names = [c.get("name", "") for c in cities if c.get("name")]
@@ -2843,15 +2670,10 @@ class WorkflowExecutor:
             new_places = merge.places
             matched_city = merge.parent_city
 
-            # Re-validate the merged itinerary before persisting (MYS-401):
-            # the merge above mutates raw dicts with no schema check, so a
-            # formatter quirk (a stop missing match_type, a parent_city
-            # mismatch yielding empty cities) could otherwise persist a
-            # structurally-degraded FINAL_ITINERARY that /status re-serves,
-            # bypassing every downstream schema guard. On failure, do NOT
-            # persist the degraded merge -- FINAL_ITINERARY stays whatever
-            # it already was (the pre-merge itinerary), so /status keeps
-            # re-serving a valid result instead of a broken one.
+            # The merge works on raw dicts, so the merged itinerary was
+            # validated again (MYS-401). An invalid merge is not persisted:
+            # FINAL_ITINERARY keeps the itinerary from before the merge, and
+            # /status goes on serving a valid result.
             updated_itinerary = merge.itinerary
             if updated_itinerary is None:
                 logger.error(
@@ -2876,13 +2698,9 @@ class WorkflowExecutor:
                 new_suggestions = []
             else:
                 new_suggestions = self._stamp_suggestion_ids(new_suggestions)
-                # MYS-494 r1: expand() writes LAST_SUGGESTIONS directly via
-                # persist_event below rather than calling
-                # _persist_suggestions, so that helper's clamp never ran on
-                # this path -- every chip an expansion produces shipped
-                # unclamped. Clamp here, at the point these chips are
-                # produced, so the SAME list is both what gets persisted
-                # and what ExpansionReady emits below.
+                # expand() writes LAST_SUGGESTIONS itself, without
+                # _persist_suggestions, so the clamp runs here. The same
+                # list is persisted and emitted below (MYS-494).
                 new_suggestions = [
                     self._clamp_action_prompt(chip) for chip in new_suggestions
                 ]
@@ -3041,17 +2859,9 @@ class WorkflowExecutor:
             action_prompt: Unused for book recs; kept for interface symmetry with expand.
             user_id: User identifier (must match the original session).
         """
-        # Concurrency guard (MYS-401 r4 -- Codex P1): same structural fix as
-        # expand() above -- every admission decision (job lookup, failed/
-        # not-ready state, BOOK_RECOMMENDATION_HARD_CAP, action_id validity,
-        # the in-progress flag) is made from ONE session snapshot fetched
-        # UNDER the per-job_id lock, with no separate pre-lock read to go
-        # stale. r3 only adopted the under-lock snapshot for the merge base
-        # (state/book_recommendation_count used inside body()); the
-        # admission checks above it still ran against the stale pre-lock
-        # capture, so a delayed second click naming a chip an intervening,
-        # already-completed call had consumed was still admitted and still
-        # billed a second Gemini call.
+        # Concurrency guard (MYS-401), as in expand(): every admission
+        # decision is made from one session snapshot fetched under the
+        # per-job_id lock, with no read before the lock.
         error_message: Optional[str] = None
         error_kind: Optional[str] = None
         state: Optional[SessionStateAccessor] = None
@@ -3088,10 +2898,8 @@ class WorkflowExecutor:
                             )
                             error_kind = "BookRecommendationLimitReached"
                         else:
-                            # Validate action_id against stored books chip
-                            # id from THIS fresh snapshot, not one an
-                            # earlier response handed out that a
-                            # concurrent/prior call has since consumed.
+                            # The action_id must be the books chip id in
+                            # this fresh snapshot.
                             stored_chip_id = state.book_recommendation_chip_id
                             if not stored_chip_id or action_id != stored_chip_id:
                                 error_message = (
@@ -3121,10 +2929,8 @@ class WorkflowExecutor:
                                     lock_session, lock_event
                                 )
         except Exception as e:
-            # A transient session-backend error anywhere in the block above
-            # must still emit the same client-safe SessionError +
-            # WorkflowComplete pair the initial lookup always has, not
-            # propagate raw and truncate the stream.
+            # As in expand(): a session-backend error in the block above
+            # ends as a client-safe SessionError, not a truncated stream.
             logger.error(
                 "recommend_books_session_lookup_failed",
                 job_id=job_id,
@@ -3157,11 +2963,10 @@ class WorkflowExecutor:
             themes = ", ".join(themes_list) if themes_list else "literary fiction"
 
             def guarded(answer: SessionStateAccessor, researcher_text: str) -> Optional[dict]:
-                # Output-side grounding guard: drop any formatter title that
-                # is not present in the grounded researcher candidates. Pairs
-                # with the relaxed schema floor (min REC_MIN_RESULTS, not a hard
-                # 5) so a thin researcher result yields fewer honest picks rather
-                # than an invented book. Fail-open (see filter docstring).
+                # Grounding guard: drop any formatter title that is not among
+                # the researcher's candidates. With the schema floor of
+                # REC_MIN_RESULTS, a thin research result gives fewer picks,
+                # not an invented book. Fail-open (see the filter docstring).
                 found = filter_grounded_recommendations(
                     extract_book_recommendations_from_state(answer), researcher_text
                 )
@@ -3323,22 +3128,12 @@ class WorkflowExecutor:
 
     def _get_session_lock(self, job_id: str) -> asyncio.Lock:
         """Per-job_id lock guarding the concurrency check-then-set in
-        expand()/recommend_books() (MYS-401). See the registry's docstring
-        in __init__ for why an in-process lock is sufficient today.
+        expand()/recommend_books() (MYS-401). The comment on the registry in
+        __init__ says why an in-process lock is enough.
 
-        Registry invariant (MYS-401 r6 -- re-owned after r4/r5 each closed
-        one hop of the same hole one call site at a time): a lock this
-        method returns to a caller is NEVER a candidate for eviction on
-        THIS call. That used to be true only because a brand-new entry
-        usually sorts after the entries eviction considers first -- true
-        on realistic traffic, but not structurally: if every pre-existing
-        entry happened to be held or waited-on, eviction would walk past
-        all of them and delete the entry this same call had just created,
-        one line above. Evicting strictly BEFORE creating the new entry
-        (this method, below) removes that failure mode by construction:
-        the entry doesn't exist yet when eviction runs, so it cannot be
-        iterated over, let alone deleted, regardless of how many older
-        entries turn out to be evictable.
+        Invariant: the lock this method returns is never evicted on this
+        call. Eviction therefore runs before the new entry is created; do
+        not reorder the two.
         """
         lock = self._session_locks.get(job_id)
         if lock is not None:
@@ -3350,29 +3145,19 @@ class WorkflowExecutor:
         return lock
 
     def _evict_stale_session_locks(self) -> None:
-        """Make room in the per-job_id lock registry (MYS-401 r4-r6).
+        """Make room in the per-job_id lock registry (MYS-401).
 
-        Called ONLY from _get_session_lock, and only BEFORE it inserts a
-        new entry -- never after. That ordering is what makes the
-        invariant in _get_session_lock's docstring structural rather than
-        a timing accident: this method only ever sees entries that
-        existed before the current call, so it can never evict the lock
-        _get_session_lock is about to hand back.
+        Called only from _get_session_lock, before it inserts a new entry,
+        so it can never evict the lock that method is about to return.
 
-        Evicts least-recently-used entries down to (just under) the cap,
-        but ONLY ones that are neither currently held nor have a pending
-        waiter. ``asyncio.Lock`` has no public API for "is anyone waiting
-        on this", hence the ``_waiters`` check; skipping both conditions
-        matters because evicting a lock a genuinely-overlapping second
-        caller is about to acquire would hand that caller a DIFFERENT
-        ``Lock`` instance from the one an earlier caller (or another
-        waiter) holds a reference to -- silently defeating the per-job_id
-        serialization this whole registry exists for. If every existing
-        entry is held or waited-on, this call evicts nothing and the
-        registry is left at (or, after the pending insert, one above) the
-        cap -- the cap is a generous leak bound, not a hard limit, and
-        reaching this branch needs a genuinely pathological number of
-        concurrently in-flight jobs. Ordinary traffic never reaches it.
+        Evicts least-recently-used entries until the registry is under the
+        cap, but only entries that are neither held nor waited on. Evicting
+        one of those would give the next caller a different ``Lock`` and
+        defeat the per-job_id serialization. ``asyncio.Lock`` has no public
+        way to ask whether anyone waits, hence the ``_waiters`` check. If
+        every entry is held or waited on, nothing is evicted and the
+        registry may pass the cap: the cap bounds a leak, it is not a hard
+        limit.
         """
         if len(self._session_locks) < _SESSION_LOCK_REGISTRY_CAP:
             return

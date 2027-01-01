@@ -156,17 +156,13 @@ async def track_abandonment(
 ) -> AsyncGenerator[dict, None]:
     """Map domain events to SSE dicts; log once if the client leaves early.
 
-    sse_starlette cancels the stream when the client disconnects (a reader
-    closing the page, a superseded search, the MCP server closing discover
-    after `regions`) or the server shuts down. That is expected traffic, not
-    an error, so it is recorded as ONE info line, `sse_stream_abandoned`,
-    carrying where the client left: the last SSE event it was sent, the last
-    progress phase, whether the result had already gone out, and the seconds
-    since the stream began. Read it in Sentry Logs
-    (`message:sse_stream_abandoned`, grouped by `flow` / `last_event` /
-    `result_sent`); the bridge in common.logging also counts it as
-    `log.events{event=sse_stream_abandoned}`. `result_sent=false` is a
-    visitor who gave up during the wait.
+    sse_starlette cancels the stream when the client disconnects (a closed
+    page, a superseded search, the MCP server closing discover after
+    `regions`) or the server shuts down. That is expected traffic, so it is
+    logged as one info line, `sse_stream_abandoned`, that says where the
+    client left: the last SSE event sent, the last progress phase, whether
+    the result had gone out, and the seconds since the stream began.
+    `result_sent=false` is a visitor who gave up during the wait.
     """
     started = time.monotonic()
     last_event = "none"

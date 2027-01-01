@@ -1,42 +1,22 @@
 """Write eval dataset runs as Langfuse **Experiments**, via OTel span attributes.
 
-MYS-951 / PR2 of MYS-909. Langfuse retires ``POST /dataset-run-items`` on
-**2026-11-16**, six days after launch, and it is the only way the four eval
-tools have ever recorded a run. This module is the replacement, and it is one
-implementation rather than four so the write contract has a single home --
-``judge_calibration.py`` reads that contract from the other side.
+Langfuse retires ``POST /dataset-run-items`` on 2026-11-16 (MYS-951), so the
+eval tools record a run by marking each case's root span as an experiment item.
+All of them write through this one module, so the write contract has a single
+home; ``judge_calibration.py`` reads that contract from the other side.
 
--- Why the raw-OTel path and not ``dataset.run_experiment`` ------------------
+Why raw OTel attributes and not ``Langfuse.run_experiment``: at the pinned SDK
+(``langfuse`` 4.15.x) ``run_experiment`` still reaches
+``self.api.dataset_run_items.create`` for every dataset-backed item, through
+``asyncio.to_thread``. Moving onto it would hide the retired write one layer
+down, where a guard over our own source cannot see it.
+``tests/unit/test_experiment_run.py`` asserts this against the installed SDK;
+when that test fails, revisit the choice. ``propagate_attributes()`` has no
+experiment parameter.
 
-The card offered two replacements. Only one of them can satisfy AC-1 ("no
-remaining references to ``dataset_run_items.create``"), and it is not the
-obvious one:
-
-🔴 **The SDK's own experiment runner still calls the deprecated endpoint.** At
-the pin this repo installs (``langfuse`` 4.15.x) ``Langfuse.run_experiment``
-reaches ``self.api.dataset_run_items.create`` for every dataset-backed item
-(``_client/client.py``) -- and it does so as ``asyncio.to_thread(that_method,
-…)``, so the method is invoked while never appearing in call position.
-Migrating onto ``run_experiment`` would have moved the legacy write one layer
-down, out of our repo and out of reach of the guard: AC-1's grep would go green
-over a codebase that still writes through the endpoint being retired.
-➡️ *A guard over our own source is a claim about our source, not about the
-call.* ``tests/unit/test_experiment_run.py`` asserts this against the INSTALLED
-SDK, so the day it stops being true the row reds and the choice gets revisited
-on purpose rather than by drift.
-
-The second path -- ``propagate_attributes()`` -- has no experiment parameter at
-all in its public signature, which leaves the attributes themselves.
-
--- The one assumption this PR cannot verify in-sandbox ----------------------
-
-⚠️ In the SDK the experiment's identity comes FROM the legacy write:
-``experiment_id = dataset_run_id or fallback_experiment_id``, where
-``dataset_run_id`` is what ``dataset_run_items.create`` returned. Dropping that
-call means we mint the id ourselves, and whether the backend joins a
-self-minted experiment to its dataset is a question only a live run answers.
-That is exactly AC-2/AC-3, and they are G4-spend gated. Nothing here claims
-they hold; the code is written so a single run settles it.
+Not verified here: in the SDK the experiment id is what the retired write
+returned. This module mints the id itself, and only a live run shows whether
+the backend joins a self-minted experiment to its dataset.
 """
 
 from __future__ import annotations
@@ -45,12 +25,10 @@ import hashlib
 import json
 from typing import Any, Mapping, Optional
 
-# 🔴 Spelled out here rather than imported from ``langfuse._client.attributes``
-# on purpose. That module is private, so importing it makes an SDK
-# reorganisation a crash at eval time -- on the machine, mid-run, with spend
-# already committed. Owning the strings makes the coupling explicit, and
-# ``TestAttributeKeysMatchTheSdk`` asserts every one of them against the
-# installed SDK, so a rename reds in CI instead of at 3am on the runner.
+# Spelled out here, not imported from the private ``langfuse._client.attributes``:
+# an SDK reorganization would then crash an eval mid-run.
+# ``TestAttributeKeysMatchTheSdk`` checks every string against the installed
+# SDK, so a rename fails in CI instead.
 EXPERIMENT_ID = "langfuse.experiment.id"
 EXPERIMENT_NAME = "langfuse.experiment.name"
 EXPERIMENT_METADATA = "langfuse.experiment.metadata"
@@ -61,12 +39,10 @@ EXPERIMENT_ITEM_ROOT_OBSERVATION_ID = "langfuse.experiment.item.root_observation
 EXPERIMENT_DESCRIPTION = "langfuse.experiment.description"
 ENVIRONMENT = "langfuse.environment"
 
-# The SDK sets this environment on every experiment item, and its propagation
-# layer FORCES it whenever the root-observation attribute is present -- so it is
-# part of the shape, not a flavour we chose.
-# ⚠️ Consequence worth stating: eval traces move from the ambient environment
-# into `sdk-experiment`. Any saved Langfuse view filtered on the old value stops
-# showing eval runs. Flagged in the PR rather than discovered in a dashboard.
+# The SDK sets this environment on every experiment item and forces it whenever
+# the root-observation attribute is present, so it is part of the shape.
+# Consequence: eval traces sit in `sdk-experiment`, and a saved Langfuse view
+# filtered on another environment does not show eval runs.
 EXPERIMENT_ENVIRONMENT = "sdk-experiment"
 
 # Langfuse observation ids are "16 lowercase hexadecimal characters" (SDK
@@ -74,12 +50,10 @@ EXPERIMENT_ENVIRONMENT = "sdk-experiment"
 # so a minted one has to match or the backend has every right to refuse it.
 _ID_HEX_CHARS = 16
 
-# 🔴 The scope separator, and it is not decoration. Hashing concatenated
-# identifiers without one is ambiguous at the boundary: ``("ab", "c")`` and
-# ``("a", "bc")`` produce the same bytes and therefore the same id. ``\x1f``
-# (ASCII unit separator) cannot occur in a Langfuse id, a dataset name or a
-# run name, so the join is injective. ``test_the_scope_join_is_unambiguous``
-# drives exactly that pair.
+# The scope separator. Hashing joined identifiers without one is ambiguous:
+# ``("ab", "c")`` and ``("a", "bc")`` give the same bytes and so the same id.
+# ``\x1f`` (ASCII unit separator) cannot occur in a Langfuse id, a dataset name
+# or a run name, so the join is injective.
 _SCOPE_SEP = "\x1f"
 
 
@@ -89,43 +63,24 @@ def experiment_id_for_run(
     dataset_id: Optional[str],
     dataset_name: Optional[str],
 ) -> str:
-    """A stable 16-hex experiment id for one run OF ONE DATASET.
+    """A stable 16-hex experiment id for one run of one dataset.
 
-    **Derived rather than random**, for one reason: every item of a run must
-    land on the SAME experiment, and the four tools build their items in loops
-    that can be retried. A random id would be minted per process, so a resumed
-    run would silently split into two experiments -- two half-populations,
-    neither wrong on its face, which is the failure this fleet keeps meeting
-    under other names.
+    Derived, not random: every item of a run must land on the same experiment,
+    and a random id is minted per process, so a resumed run would split into
+    two experiments.
 
-    🔴 **Scoped to the dataset, and that is a correction to the first version
-    of this module.** The run name alone is not an identity: the scheduled
-    workflow calls ``run_evaluation_on_dataset`` once per dataset in a loop,
-    and each call builds its own ``eval_run_{YYYYmmdd_HHMMSS}_{version}`` --
-    second resolution, no dataset in the string. Two datasets whose evaluation
-    starts inside the same second therefore share a run name, and a
-    name-derived id would have grouped their items into ONE experiment
-    carrying two dataset ids. The legacy write did not have this problem
-    because it never minted an identity: ``dataset_run_items.create`` passed
-    ``dataset_item_id``, so the backend scoped the run to that item's dataset.
-    Minting the id ourselves is what put the dataset back on us to carry.
-    ➡️ *An id whose uniqueness rests on wall-clock resolution is a claim about
-    timing, not about identity.*
+    Scoped to the dataset, because the run name alone is not an identity. The
+    scheduled workflow builds ``eval_run_{YYYYmmdd_HHMMSS}_{version}`` once per
+    dataset, so two datasets whose evaluation starts in the same second share a
+    run name, and a name-only id would group their items into one experiment.
 
-    ⚠️ **What this deliberately does NOT do: add a per-execution nonce.** Two
-    concurrent invocations with the same run name AND the same dataset still
-    converge on one experiment. That is not an oversight and it is not a
-    regression -- the legacy write behaved identically, both processes landing
-    in one dataset run -- and a nonce cannot fix it here: a retry and a
-    concurrent twin present this function with byte-identical inputs, so no
-    derivation can separate them. Separating them means making the RUN NAME
-    unique, which is a naming change across four tools and a string humans read
-    in Langfuse. Out of scope for this card; see the PR discussion.
+    No per-execution nonce: two concurrent invocations with the same run name
+    and the same dataset still land on one experiment, as they did with the
+    retired write. A retry and a concurrent twin pass identical inputs here, so
+    only a unique run name could separate them.
 
-    Both scope arguments are **required** (though either value may be None).
-    Giving them defaults would let a future call site fall back to the
-    name-only identity silently -- which is the defect this docstring exists to
-    record, re-entering by the door marked convenience.
+    Both scope arguments are required (either value may be None): a default
+    would let a call site fall back to the name-only identity silently.
     """
     scope = _SCOPE_SEP.join((dataset_id or "", dataset_name or "", run_name))
     return hashlib.sha256(scope.encode("utf-8")).hexdigest()[:_ID_HEX_CHARS]
@@ -164,26 +119,18 @@ def experiment_item_attributes(
 ) -> dict:
     """The full attribute set that makes one root span an experiment item.
 
-    🔴 `eval_id` is not optional and is not decoration. `ExperimentItem` exposes
-    no dataset-item id of its own -- its `experiment_item_id` is run-scoped, so
-    the same evalset case gets a different id in every run -- and
-    `judge_calibration.experiment_item_case_id` therefore reads the dataset-item
-    id out of the item metadata under this exact key, raising when it is absent.
-    ⚠️ It is put in the ITEM metadata specifically: the live probe (2026-08-20)
-    found `eval_id` in `experiment_item_metadata` only. Putting it in the span's
-    ordinary `metadata=` -- where the tools put it today -- lands it in TRACE
-    metadata, a different group, and PR1's experiments leg would abort on every
-    item this PR writes.
+    `eval_id` must be in the item metadata. `ExperimentItem` has no
+    dataset-item id of its own (its `experiment_item_id` is run-scoped), so
+    `judge_calibration.experiment_item_case_id` reads the dataset-item id from
+    `experiment_item_metadata` under this exact key and raises when it is
+    absent. A span's ordinary `metadata=` lands in trace metadata, a different
+    group, where that reader does not look.
 
-    ⚠️ `run_description` is OPTIONAL where the dataset scope is REQUIRED, and the
-    asymmetry is deliberate. A missing scope component is *invisibly* wrong -- two
-    datasets silently merge into one experiment -- so the signature has to refuse
-    the call. A missing description is *visibly* absent: the experiment shows up
-    in Langfuse with no label. Making it required would buy nothing the eye does
-    not already catch, at the cost of a signature that a legitimate caller with
-    nothing to say cannot satisfy. What does close the drop-class is the AST row
-    that reads the four writers and requires each to name it -- the same reader
-    that enforces the scope, extended one keyword.
+    `run_description` is optional while the dataset scope is required. A
+    missing scope is invisibly wrong (two datasets merge into one experiment),
+    so the signature refuses the call. A missing description is visible: the
+    experiment shows in Langfuse with no label. An AST test requires each
+    writer to pass it.
     """
     attributes = {
         ENVIRONMENT: EXPERIMENT_ENVIRONMENT,
@@ -221,10 +168,9 @@ def link_experiment_item(
 ) -> dict:
     """Mark `span` as one item of the `run_name` experiment. Returns what it set.
 
-    Replaces the `langfuse.api.dataset_run_items.create(...)` call that used to
-    sit in each tool's `finally:` block, and keeps its position there: a case
-    that raised is still a case that RAN, and dropping it from the run would
-    make a failing evalset look smaller rather than worse.
+    Call it from each tool's `finally:` block: a case that raised still ran,
+    and dropping it from the run would make a failing evalset look smaller
+    rather than worse.
     """
     attributes = experiment_item_attributes(
         run_name=run_name,

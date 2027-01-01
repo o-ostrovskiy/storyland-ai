@@ -21,10 +21,9 @@ title; each then needs a line of its own. A claim without one is left out, never
 of the other, and a title with neither is dropped. Whether the title exists is checked by
 the gateway, against TMDB.
 
-That line is the researcher's own, so it cannot prove itself: in the eval of 2026-12-22 it was
-wrong for 10 of 117 labels. A claim therefore also needs a sentence of the title's Wikipedia
-article that says the same (``article_evidence``, storyland-ai-private#185). When Wikipedia
-cannot be read, the whole film answer is "couldn't check".
+That line is the researcher's own, so it cannot prove itself. A claim therefore also needs a
+sentence of the title's Wikipedia article that says the same (``article_evidence``,
+storyland-ai-private#185). When Wikipedia cannot be read, the whole film answer is "couldn't check".
 """
 
 from __future__ import annotations
@@ -79,8 +78,8 @@ STORIES_TIMEOUT_SECONDS = 90.0
 # How long finished books wait for their films. The two searches start together. A film search
 # that needs longer goes on and is saved for the next request.
 STORIES_WAIT_SECONDS = 8.0
-# Runs of the film workflow before "couldn't check". In the eval of 2026-12-22 the
-# researcher searched in 9 of 27 tries, and a search costs far more than a try without one.
+# Runs of the film workflow before "couldn't check". The researcher searches in about
+# one try of three, and a try without a search costs far less than one with it.
 _SEARCH_TRIES = 4
 # A film search that failed is not paid for again within this time.
 _FAILED_TTL_SECONDS = 10 * 60
@@ -372,8 +371,8 @@ def clean_stories(drafts: List[dict], research: str, place: str) -> List[PlaceSt
 
 # --- the claim in the title's Wikipedia article ----------------------------------------------
 #
-# These rules name what is accepted, and everything else is no evidence. A list of what to refuse was
-# tried first: on 327 articles that it had not been written for it let about 20 false labels through
+# These rules name what is accepted, and everything else is no evidence. Do not turn them into a list of
+# what to refuse: such a list lets false labels through on articles it was not written for
 # (*The Queen's Gambit* "filmed in Moscow", for which Berlin stood in).
 
 _STORY_SECTION = re.compile(r"plot|premise|synopsis|\bstory(?!board)|summary|\bsetting|overview|episodes|series elements", re.IGNORECASE)

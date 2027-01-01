@@ -1,4 +1,4 @@
-"""Eval for the journey text rewrite (``core/journey_rewrite.py``, 2026-12-13).
+"""Eval for the journey text rewrite (``core/journey_rewrite.py``).
 
 The rewrite changes only the words of a saved journey (headline, opening, town
 overviews, each stop's reason, hook and tip, the travel note) and must keep its

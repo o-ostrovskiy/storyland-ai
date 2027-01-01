@@ -25,7 +25,7 @@ STORY_FORMATTER = "place_to_story_formatter"
 PLACE_TO_STORY_OUTPUT_KEY = "last_place_to_story"
 STORY_LINES = "place_to_story_lines"
 # Eight titles take about 1,000 tokens. A model that loops inside its JSON is stopped here,
-# not after minutes (2026-12-22: 4 of 19 eval cases hung in this step).
+# not after minutes.
 FORMATTER_MAX_OUTPUT_TOKENS = 4096
 
 CLAIM_LINE = re.compile(r"^[\W_]*(?:SET|FILMED)[\W_]*:")

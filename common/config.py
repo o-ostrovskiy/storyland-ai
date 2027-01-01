@@ -1,28 +1,23 @@
 """
 Configuration management for StoryLand AI.
 
-All configuration loaded from environment variables - no defaults.
+All configuration is loaded from environment variables. A few are required;
+the rest have defaults in ``load_config``.
 """
 
 import os
 from typing import Optional
 
-# Default model when MODEL_NAME is unset. gemini-3.1-flash-lite (stable,
-# $0.25/$1.50 per 1M tok): the like-for-like modern replacement for the
-# deprecated 2.x-family lite tier, chosen over the pricier 3-flash/3.5-flash
-# tiers (PR 4 decision; eval gate validates). Having a CODE default also
-# fixes the old boot-crash footgun where a deploy missing MODEL_NAME died
-# at startup even though README implied a default existed.
+# Default model when MODEL_NAME is unset, so a deploy without the variable
+# still boots. gemini-3.1-flash-lite is the stable lite tier ($0.25/$1.50 per
+# 1M tokens).
 DEFAULT_MODEL_NAME = "gemini-3.1-flash-lite"
 
 # Output-token ceiling for the trip composer (ai-private#33). 65,536 is
-# gemini-3.1-flash-lite's documented output token limit
-# (ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite), so making it
-# explicit changes neither behaviour nor cost: output is billed per token
-# generated, and a ceiling the model already had is never reached sooner.
-# It exists so the ceiling is a reviewed number rather than an SDK default,
-# and so a length finish against it is detected (agents/composer_truncation.py).
-# Do not raise it past the model's maximum: the API rejects that request.
+# gemini-3.1-flash-lite's documented output token limit, so stating it changes
+# neither behavior nor cost. It is explicit so that a length finish against it
+# is detected (agents/composer_truncation.py). Do not raise it past the
+# model's maximum: the API rejects that request.
 COMPOSER_MAX_OUTPUT_TOKENS = 65_536
 from dataclasses import dataclass
 from dotenv import load_dotenv
@@ -42,13 +37,12 @@ class Config:
     model_name: str
     # Model for the two place-search researchers in Discovery
     # (city_researcher, landmark_researcher; ai-private#110). Equal to
-    # model_name unless DISCOVERY_RESEARCH_MODEL_NAME is set, so an unset var
-    # changes nothing. Every other agent keeps model_name.
+    # model_name unless DISCOVERY_RESEARCH_MODEL_NAME is set. Every other
+    # agent keeps model_name.
     discovery_research_model_name: str
-    # Thinking level for those same two researchers ("minimal", "low",
-    # "medium", "high"; ai-private#110). None (DISCOVERY_RESEARCH_THINKING_LEVEL
-    # unset) sends no thinking config, so the model's own default applies, as
-    # today. Validated at boot: a typo fails loudly rather than being ignored.
+    # Thinking level for those two researchers ("minimal", "low", "medium",
+    # "high"). None sends no thinking config, so the model's own default
+    # applies. Validated at boot.
     discovery_research_thinking_level: Optional[str]
     workflow_timeout: int
     agent_timeout: int
@@ -59,42 +53,28 @@ class Config:
     langfuse_host: Optional[str]
     environment: str
     # Shared service-to-service secret. The backend gateway sends it as the
-    # X-Internal-Secret header, reading the SAME env var (backend
-    # app/proxy/client.py), so the two services are only ever both-set or
-    # both-empty. Empty means the gateway check accepts every caller — see
-    # require_gateway_secret.
+    # X-Internal-Secret header and reads the same env var. Empty means the
+    # gateway check accepts every caller: see require_gateway_secret.
     internal_api_secret: str
-    # Fail-closed switch for the gateway secret. When true, an EMPTY
-    # internal_api_secret is a fatal misconfiguration and the service refuses to
-    # start, rather than accepting unauthenticated callers (who may then forge
-    # X-User-ID and read/mutate any user's sessions).
-    #
-    # Default TRUE since 2026-07-19 (July 2026 architecture review): a fresh
-    # deploy that never set the secret used to come up open — every caller
-    # accepted, X-User-ID a forgeable identity — with only the
-    # gateway_auth_disabled boot warning to say so. Running open is now an
-    # explicit operator act: set REQUIRE_GATEWAY_SECRET=false (standalone/local
-    # dev; .env.example ships that opt-out). Deploys that set
-    # INTERNAL_API_SECRET (prod does, in .env.prod) are unaffected — the switch
-    # only bites when the secret is empty.
+    # When true (the default), an empty internal_api_secret stops the boot,
+    # because unauthenticated callers could forge X-User-ID and read or change
+    # any user's sessions. Running open needs REQUIRE_GATEWAY_SECRET=false
+    # (standalone or local dev; .env.example ships it). The switch has no
+    # effect when the secret is set.
     require_gateway_secret: bool
-    # Local-dev only escape hatch. When ALLOW_DEV_USER=true and no trusted
-    # X-User-ID header is present, identity falls back to the shared
-    # 'dev_user'. Default false so non-local deploys fail closed (403)
-    # instead of silently collapsing callers into one session namespace.
+    # Local dev only. When ALLOW_DEV_USER=true and no trusted X-User-ID header
+    # is present, identity falls back to the shared 'dev_user'. Default false,
+    # so other deploys answer 403 instead of putting all callers into one
+    # session namespace.
     allow_dev_user: bool
-    # Result cache for the Discovery chain. cache_enabled is the master
-    # switch: default TRUE so a missing/dropped CACHE_ENABLED env var degrades
-    # to *on with a sane default*, never silently off (the silent-config-drop
-    # correctness bug). Set CACHE_ENABLED=false to deliberately disable.
+    # Master switch of the Discovery result cache. Default true, so a missing
+    # CACHE_ENABLED leaves the cache on; set it to false to disable.
     cache_enabled: bool
     cache_ttl_seconds: int
     cache_max_entries: int
-    # Cache backend for the Discovery result cache. "disk" (default) persists to
-    # a SQLite store under cache_dir (mounted on a docker volume) so entries
-    # survive restart/redeploy; "memory" is the legacy in-process cache. A
-    # missing var defaults to "disk" — the persistent behaviour — and the
-    # effective backend is logged at boot.
+    # "disk" (default) keeps entries in a SQLite store under cache_dir, on a
+    # docker volume, so they survive a restart or redeploy; "memory" is the
+    # in-process cache. The effective backend is logged at boot.
     cache_backend: str
     cache_dir: str
     # Films and series beside the books of a place (storyland-team-os#78). Default
@@ -112,16 +92,13 @@ class Config:
     # 5th book. Tunable via REC_MIN_RESULTS.
     rec_min_results: int
     # Load-shedding guards for the expensive discovery chain (api/ratelimit.py).
-    # Both DISABLED by default (value <= 0) so prod behaviour is unchanged until
-    # an operator opts in; additive and reversible.
+    # Both are disabled by default (value <= 0).
     rate_limit_requests: int
     rate_limit_window_seconds: int
     max_inflight_requests: int
-    # Bounded session retention sweep (services/session_retention.py).
-    # Periodically evicts discover->compose job sessions older than the TTL and
-    # caps the in-memory store size, so RAM (in-memory) / the SQLite sessions
-    # table stop growing unbounded on the single box. SESSION_TTL_SECONDS=0
-    # disables the sweep (config kill-switch). All additive / reversible.
+    # Session retention sweep (services/session_retention.py): evicts
+    # discover->compose job sessions older than the TTL and caps the in-memory
+    # store size. SESSION_TTL_SECONDS=0 disables the sweep.
     session_ttl_seconds: int
     session_max_entries: int
     session_sweep_interval_seconds: int
@@ -198,62 +175,40 @@ def load_config() -> Config:
     """
     Load configuration from environment variables.
 
-    All variables are required - set them in .env file.
-
-    Required environment variables:
+    Required environment variables (set them in the .env file):
         - GOOGLE_API_KEY: Google API key
         - USE_DATABASE: "true" or "false"
         - SESSION_MAX_EVENTS: Max events in session
         - MAX_CONTEXT_TOKENS: Max tokens for context
-        - MODEL_NAME: Model to use
         - WORKFLOW_TIMEOUT: Max seconds for workflow
         - AGENT_TIMEOUT: Max seconds per agent
         - LOG_LEVEL: Logging level
         - ENABLE_ADK_DEBUG: Enable DEBUG for ADK loggers
 
-    Optional:
-        - DISCOVERY_RESEARCH_MODEL_NAME: model for the city and landmark
-          researchers in Discovery only (ai-private#110). (default: MODEL_NAME)
-        - DISCOVERY_RESEARCH_THINKING_LEVEL: thinking level for those two
-          researchers only: minimal, low, medium or high. Unset sends no
-          thinking config (the model's default). (default: unset)
-        - DATABASE_URL: Database connection string
-        - LANGFUSE_SECRET_KEY: Langfuse secret key
-        - LANGFUSE_PUBLIC_KEY: Langfuse public key
-        - LANGFUSE_HOST: Langfuse host URL
-        - ENVIRONMENT: deployment environment tag (default: "local")
-        - INTERNAL_API_SECRET: shared gateway secret; when empty the gateway
-          check accepts every caller (loudly warned at boot). (default: "")
-        - REQUIRE_GATEWAY_SECRET: when "true", refuse to start if
-          INTERNAL_API_SECRET is empty (fail closed). Default TRUE — secure by
-          default; running without service-to-service auth requires an explicit
-          "false" (standalone/dev, see .env.example) — see the field comment on
-          Config.require_gateway_secret. (default: true)
-        - ALLOW_DEV_USER: local-dev only; when "true", a request with no
+    MODEL_NAME is optional and falls back to DEFAULT_MODEL_NAME.
+
+    Optional variables documented in the README.md configuration table:
+    DISCOVERY_RESEARCH_MODEL_NAME, DISCOVERY_RESEARCH_THINKING_LEVEL,
+    DATABASE_URL, LANGFUSE_SECRET_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_HOST,
+    ENVIRONMENT, INTERNAL_API_SECRET, REQUIRE_GATEWAY_SECRET,
+    RESEARCH_STORE_ENABLED, REGION_NAME_CHECK, SOURCE_LINK_MAX_AGE_DAYS.
+
+    Optional variables not in that table:
+        - ALLOW_DEV_USER: local dev only; when "true", a request with no
           trusted X-User-ID header resolves to the shared "dev_user".
-          Default false (production fails closed with 403). (default: false)
-        - CACHE_ENABLED: master switch for the Discovery result cache;
-          a missing var falls back to true (on), never silently off.
-          Set "false" to deliberately disable caching. (default: true)
+          (default: false, so production answers 403)
+        - CACHE_ENABLED: master switch for the Discovery result cache.
+          (default: true)
         - CACHE_TTL_SECONDS: how long a journey (discover + compose), an
-          expansion, a local outing or a book recommendation stays cached; a prompt change still empties it through the version hash
-          in the key. (default: 2592000 = 30 days, Olga 2026-12-10)
+          expansion, a local outing or a book recommendation stays cached. A
+          prompt change still empties it through the version hash in the key.
+          (default: 2592000 = 30 days)
         - CACHE_MAX_ENTRIES: entry cap per cache store, oldest evicted
           first. (default: 5000)
-        - CACHE_BACKEND: "disk" (persistent SQLite on a docker volume, survives
-          restart/redeploy) or "memory" (legacy in-process). (default: disk)
-        - CACHE_DIR: directory for the disk backend's store, mounted on a
-          docker volume in prod. (default: /app/.cache/discovery)
-        - RESEARCH_STORE_ENABLED: save researchers' findings and places under
-          CACHE_DIR/research and reuse them when only a writing prompt changed;
-          "false" searches live every time. CACHE_ENABLED=false also turns it
-          off. (default: true)
-        - REGION_NAME_CHECK: replace a region name that puts a town in a state,
-          or on a First Nations country, that it is not in with the names of
-          the region's own towns; "false" keeps the model's name. (default: true)
-        - SOURCE_LINK_MAX_AGE_DAYS: a stop that claims a place in the book links
-          the web page behind it when the search is at most this many days old;
-          0 adds no links. (default: 30)
+        - CACHE_BACKEND: "disk" (SQLite on a docker volume, survives a
+          restart) or "memory" (in-process). (default: disk)
+        - CACHE_DIR: directory for the disk backend's store.
+          (default: /app/.cache/discovery)
         - RATE_LIMIT_REQUESTS: max requests per window per user/IP on the
           expensive endpoints; 0 disables (default: 0)
         - RATE_LIMIT_WINDOW_SECONDS: rate-limit window length (default: 60)

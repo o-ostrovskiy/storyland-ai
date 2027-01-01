@@ -83,16 +83,9 @@ class LangfuseEvalPipeline:
         dataset_name: Optional[str] = None,
         description: Optional[str] = None,
     ) -> str:
-        """
-        Create a Langfuse dataset from an ADK evalset file.
+        """Create a Langfuse dataset from an ADK evalset file and return its name.
 
-        Args:
-            evalset_path: Path to .evalset.json file
-            dataset_name: Name for the Langfuse dataset (defaults to eval_set_id)
-            description: Description of the dataset
-
-        Returns:
-            Dataset name in Langfuse
+        `dataset_name` defaults to the evalset's eval_set_id.
         """
         with open(evalset_path, 'r') as f:
             evalset = json.load(f)
@@ -203,8 +196,8 @@ class LangfuseEvalPipeline:
         - journey rewrite: ``{itinerary, travel_note, title, creator, kind}``
           — the saved journey ``run_journey_rewrite_eval.py`` sends to the rewrite.
         - itinerary (book→place) AND expansion: ``{book_title, author}``.
-          Expansion deliberately shares the itinerary input shape — the
-          disambiguator is the dataset-level ``flow`` field, never the input.
+          Expansion shares the itinerary input shape — the disambiguator is
+          the dataset-level ``flow`` field, never the input.
         """
         if case.get('place'):
             return {'place': case['place']}
@@ -247,16 +240,12 @@ class LangfuseEvalPipeline:
         }
 
     def create_scoring_functions(self) -> List[str]:
-        """
-        The names of StoryLand AI's itinerary scoring functions.
+        """The names of StoryLand AI's itinerary scoring functions, in the judge file's order.
 
         The rubric texts live in one place, the versioned judge file
         ``evaluation/judges/itinerary_quality_v1.json`` (read through
-        ``llm_scorer.SCORING_CRITERIA``). ai-private#148: this method used to
-        hold its own stale copy of the six texts, which it never sent anywhere.
-
-        Returns:
-            List of scoring function names, in the judge file's order
+        ``llm_scorer.SCORING_CRITERIA``). Do not keep a copy of them here
+        (ai-private#148).
         """
         names = list(SCORING_CRITERIA)
         logger.info("creating_scoring_functions", count=len(names))
@@ -267,13 +256,7 @@ class LangfuseEvalPipeline:
         output_path: str,
         dataset_name: Optional[str] = None,
     ) -> None:
-        """
-        Export evaluation results to JSON file.
-
-        Args:
-            output_path: Path to save results JSON
-            dataset_name: Filter by dataset name (optional)
-        """
+        """Export evaluation results to a JSON file at `output_path`, optionally for one dataset."""
         logger.info("exporting_evaluation_results", output_path=output_path)
 
         results = {
@@ -291,15 +274,7 @@ class LangfuseEvalPipeline:
         logger.info("evaluation_results_exported", path=output_path)
 
     def get_dataset_stats(self, dataset_name: str) -> Dict[str, Any]:
-        """
-        Get statistics about a dataset.
-
-        Args:
-            dataset_name: Name of the dataset
-
-        Returns:
-            Dictionary with dataset statistics
-        """
+        """Return a small statistics dict for the dataset."""
         return {
             'dataset_name': dataset_name,
             'message': f'View dataset at {self.host}',
@@ -311,13 +286,9 @@ def create_dataset_from_evalsets(
     evalset_file: Optional[str] = None,
     output_summary: str = "evaluation/langfuse_datasets.json",
 ) -> None:
-    """
-    Create Langfuse datasets from all evalset files or a single one.
+    """Create Langfuse datasets from every evalset file in `evalset_dir`, or from `evalset_file` alone.
 
-    Args:
-        evalset_dir: Directory containing .evalset.json files (used when evalset_file is None)
-        evalset_file: Path to a single .evalset.json file to register (overrides evalset_dir)
-        output_summary: Path to save summary of created datasets
+    A summary of the created datasets is saved to `output_summary`.
     """
     pipeline = LangfuseEvalPipeline()
 

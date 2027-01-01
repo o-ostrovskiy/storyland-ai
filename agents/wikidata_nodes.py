@@ -39,17 +39,16 @@ WIKIDATA_LOOKUP_NODE = "wikidata_lookup"
 WIKIDATA_EVIDENCE_NODE = "wikidata_evidence"
 RESEARCH_NODE = "place_to_book_research"
 
-# How many Wikidata records reach the formatter. Dublin alone has dozens of
-# works with a P840 statement; the formatter keeps every literal it is given,
-# so an uncapped list would turn the answer into a catalogue. Wikidata's order
-# (first seen) is kept.
+# How many Wikidata records reach the formatter. The formatter keeps every
+# literal it is given, and a city such as Dublin has dozens of works with a
+# P840 statement. Wikidata's order (first seen) is kept.
 MAX_RECORDS_FOR_FORMATTER = 20
 
-# Fixed text around the records: ``messages.wikidata_records_note`` of the
-# prompt version. The place is the caller's own string, cleaned by
-# ``place_for_prompt`` (from v17 the text does not quote it at all); the records are JSON
-# (titles and authors only), so nothing inside them can read as an instruction
-# to the formatter.
+# The fixed text around the records is ``messages.wikidata_records_note`` of
+# the prompt version. The place is the caller's string, cleaned by
+# ``place_for_prompt`` (from v17 the text does not quote it at all). The
+# records are JSON with titles and authors only, so nothing inside them can
+# read as an instruction to the formatter.
 
 
 def lookup_from(value: Any) -> Optional["WikidataLookup"]:
@@ -84,7 +83,7 @@ def records_grounding_text(lookup: Optional["WikidataLookup"]) -> str:
     """The records' titles and authors only, one record per line, for the
     grounding filter. ``records_block`` wraps the same records in the records note,
     and the note's own words ("written", "record", "work") would otherwise
-    count as evidence for a title no record names (ai#327 review)."""
+    count as evidence for a title no record names (ai#327)."""
     if lookup is None or lookup.status != "found" or not lookup.works:
         return ""
     return "\n".join(

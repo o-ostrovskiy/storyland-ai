@@ -1,8 +1,7 @@
 """Which pages may prove that a place is linked to a film or a series (storyland-ai-private#140).
 
-Olga, 2026-12-26: "each needs a reliable source". A list of bad sites was not enough: on 2026-12-27
-the only page behind the FRIENDS Experience was a personal blog that no such list knows. So the rule is
-the other way round. A page counts when its site is
+Each linked place needs a reliable source. A list of bad sites cannot give that: it never knows every
+personal blog. So the rule is the other way round. A page counts when its site is
 
 * one of the publishers below, printed under its own name;
 * a government, a university or a museum (.gov, .edu, .ac.uk, .museum), whose endings are not for sale;
@@ -41,7 +40,7 @@ PUBLISHERS = {
     # Studios
     "warnerbros.com": "Warner Bros.", "wbstudiotour.com": "Warner Bros. Studio Tour", "wbstudiotour.co.uk": "Warner Bros. Studio Tour",
     "universalstudioshollywood.com": "Universal Studios Hollywood", "ghibli.jp": "Studio Ghibli", "ghibli-museum.jp": "Ghibli Museum",
-    # Tourist boards, by address: "tourism" or "visit" in a name proves nothing, anyone can register it (Codex on ai#412)
+    # Tourist boards, by address: "tourism" or "visit" in a name proves nothing, anyone can register it (ai#412)
     "visitbritain.com": "VisitBritain", "visitengland.com": "VisitEngland", "visitscotland.com": "VisitScotland", "visitwales.com": "Visit Wales",
     "visitlondon.com": "Visit London", "visitdublin.com": "Visit Dublin", "visitcalifornia.com": "Visit California",
     "visittheusa.com": "Visit The USA", "visitsavannah.com": "Visit Savannah", "discoverlosangeles.com": "Discover Los Angeles",

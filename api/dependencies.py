@@ -62,10 +62,8 @@ async def initialize() -> AppState:
         inflight_limiter=inflight_limiter,
     )
 
-    # Boot-time visibility of the EFFECTIVE cache config so a dropped/
-    # misconfigured setting is immediately obvious in prod logs (rather than
-    # silently serving with caching off). Warn loudly if a cache expected-on
-    # resolved to disabled.
+    # Log the effective cache config at boot, and warn if the cache is off,
+    # so a dropped or wrong setting shows in prod logs.
     logger.info(
         "cache_config_effective",
         enabled=config.cache_enabled,
@@ -85,13 +83,9 @@ async def initialize() -> AppState:
             ),
         )
 
-    # Boot-time visibility of the EFFECTIVE gateway auth config. An empty
-    # INTERNAL_API_SECRET disables service-to-service auth entirely (every
-    # caller is accepted, and X-User-ID is then a forgeable identity), and until
-    # now that state was completely SILENT — nothing at boot or per-request said
-    # so, unlike the cache, which has warned loudly since day one. A
-    # misconfiguration you cannot see in the logs is a misconfiguration you
-    # cannot fix. This is that missing signal.
+    # Log the effective gateway auth config at boot. An empty
+    # INTERNAL_API_SECRET disables service-to-service auth: every caller is
+    # accepted, and X-User-ID is then a forgeable identity.
     gateway_auth_enforced = bool(config.internal_api_secret)
     logger.info(
         "gateway_auth_effective",
@@ -162,18 +156,16 @@ def get_app_state() -> AppState:
 def get_place_to_book_resolver() -> PlaceToBookResolver:
     """Return the process-wide place→book resolver (lazy singleton).
 
-    Reuses the executor's already-constructed model so we don't spin up a second
-    Gemini client. Its cache follows ``CACHE_BACKEND`` (a store of its own under
-    ``cache_dir`` when that's disk), so answers survive a restart. The resolver keeps its own (in-memory) session service, isolated
-    from the discovery/compose session lifecycle.
-
-    Threads the app's Langfuse credentials through so this endpoint gets the
-    same real tracing as discover/compose/local-atmosphere (WorkflowExecutor's
-    ``_create_langfuse_plugin``), instead of the credential-less observer this
-    resolver used to build.
+    Reuses the executor's model, so there is no second Gemini client. Its
+    cache follows ``CACHE_BACKEND`` (a store of its own under ``cache_dir``
+    when that is disk), so answers survive a restart. The resolver keeps its
+    own in-memory session service, separate from the discovery/compose
+    sessions, and gets the app's Langfuse credentials so this endpoint is
+    traced like discover and compose.
 
     With PLACE_FILMS_ENABLED it is the books' resolver plus films and series
-    (``core/place_stories.py``). Without it, the default, films are never searched or read.
+    (``core/place_stories.py``). Without it, the default, films are never
+    searched or read.
     """
     global _place_to_book_resolver
     if _place_to_book_resolver is None:
@@ -197,31 +189,24 @@ def get_place_to_book_resolver() -> PlaceToBookResolver:
 def verify_gateway_secret(request: Request) -> None:
     """Require a matching X-Internal-Secret header when the gateway secret is set.
 
-    Behaviour is deliberately explicit about the empty-secret case, which used to
-    be an accident of ``if secret and ...``:
+    * secret configured -> the header must match, else HTTP 403.
+    * secret empty      -> every caller is accepted. This is a
+      misconfiguration: boot logs ``gateway_auth_disabled``, and with
+      ``REQUIRE_GATEWAY_SECRET=true`` (the default) the service refuses to
+      start (see ``initialize``), so this state needs an explicit
+      ``REQUIRE_GATEWAY_SECRET=false``. The check stays permissive here so
+      that a misconfigured deploy produces a loud log, not an outage of the
+      discovery chain.
 
-    * secret configured -> the header MUST match, else HTTP 403 (fail closed).
-    * secret empty       -> every caller is accepted. This is a misconfiguration,
-      not a feature. It is no longer silent: boot logs ``gateway_auth_disabled``
-      (WARNING), and with ``REQUIRE_GATEWAY_SECRET=true`` — the default — the
-      service refuses to start at all (see ``initialize``), so this permissive
-      state is only reachable behind an explicit ``REQUIRE_GATEWAY_SECRET=false``
-      opt-out. The check is left permissive HERE rather
-      than 403-ing at request time so that the failure mode of a misconfigured
-      deploy is a loud log, not a silent total outage of the discovery chain.
+    The comparison is constant-time, because ``==`` on a secret leaks its
+    prefix length through timing.
 
-    The comparison is constant-time: ``==`` on a secret leaks its prefix length
-    through timing, and this header is attacker-supplied.
-
-    It compares BYTES, not ``str``. ``hmac.compare_digest`` accepts ``str`` only
-    when BOTH operands are ASCII-only, but Starlette decodes header values as
-    latin-1 -- so one attacker-supplied byte in 0x80-0xFF arrives as a non-ASCII
-    ``str`` and makes ``compare_digest`` raise ``TypeError``, turning a clean 403
-    into an unhandled 500 on the one input an attacker fully controls. Encoding
-    the presented value back to latin-1 recovers the exact bytes that came off
-    the wire (``errors="replace"`` cannot itself raise, even on a hand-built
-    Request carrying codepoints > 255), and the configured secret is encoded as
-    UTF-8 -- which is what the backend gateway puts on the wire.
+    It compares bytes, not ``str``: ``hmac.compare_digest`` raises
+    ``TypeError`` on a non-ASCII ``str``, and Starlette decodes header values
+    as latin-1, so one byte in 0x80-0xFF from a caller would turn a 403 into
+    a 500. Encoding the presented value back to latin-1 recovers the bytes
+    from the wire (``errors="replace"`` cannot raise). The configured secret
+    is encoded as UTF-8, which is what the backend gateway sends.
     """
     secret = get_app_state().config.internal_api_secret
     if not secret:
@@ -239,21 +224,17 @@ def get_gateway_user_id(
     """
     Resolve the authenticated user_id from the trusted X-User-ID header.
 
-    The backend gateway sets X-User-ID only AFTER it has validated the caller's
-    JWT, so this service trusts X-User-ID and nothing else. It deliberately does
-    NOT inspect or trust the raw Authorization JWT: this service cannot verify
-    the token's signature, and trusting an unverified claim would let a forged
-    token impersonate any user (sessions/itineraries are scoped by user_id).
+    The backend gateway sets X-User-ID only after it has validated the
+    caller's JWT, so this service trusts X-User-ID and nothing else. It does
+    not read the raw Authorization JWT: it cannot verify the signature, and a
+    forged token could then impersonate any user (sessions and itineraries
+    are scoped by user_id).
 
     Resolution:
     1. X-User-ID present                          -> that user_id.
     2. Absent + ALLOW_DEV_USER=true (local dev)   -> shared 'dev_user'.
-    3. Absent otherwise                           -> fail closed, HTTP 403.
-
-    Failing closed removes the previous foot-gun: whenever INTERNAL_API_SECRET
-    was unset, identity silently fell back to an unverified JWT claim (or a
-    shared 'dev_user'), so a single misconfigured deploy could open cross-tenant
-    access. Identity now requires the trusted header regardless of that secret.
+    3. Absent otherwise                           -> HTTP 403, whether or not
+       INTERNAL_API_SECRET is set.
     """
     if x_user_id:
         return x_user_id
@@ -271,11 +252,10 @@ def get_request_source(
 ) -> RequestSource | None:
     """The run's source for Langfuse tags (storyland-services#266), or None.
 
-    Only the gateway's MCP server sends these headers; a website call sends
-    none and gets None, so its trace is unchanged. Trusted exactly as far as
-    X-User-ID (the router-level gateway-secret check), and only as labels:
-    nothing here grants or scopes access. Any other X-Request-Source value is
-    ignored, so an unknown header never changes behaviour.
+    Only the gateway's MCP server sends these headers; a website call gets
+    None. The headers are trusted as far as X-User-ID (the gateway-secret
+    check) and only as labels: nothing here grants or scopes access. Any
+    other X-Request-Source value is ignored.
     """
     if (x_request_source or "").strip().lower() != MCP_SOURCE:
         return None
@@ -313,10 +293,9 @@ def enforce_rate_limit(
 async def limit_inflight():
     """Bounded concurrency guard for one expensive request.
 
-    No-op unless MAX_INFLIGHT_REQUESTS is configured (> 0). Acquires a slot for
-    the duration of the request (held across SSE streaming via the yield) and
-    releases it when the response completes. Sheds load with HTTP 503 when the
-    box is already at capacity rather than queueing work onto the single loop.
+    No-op unless MAX_INFLIGHT_REQUESTS is configured (> 0). Holds a slot for
+    the whole request, SSE streaming included, and returns HTTP 503 when the
+    box is at capacity instead of queueing work onto the single loop.
     """
     limiter = get_app_state().inflight_limiter
     if not limiter.try_acquire():

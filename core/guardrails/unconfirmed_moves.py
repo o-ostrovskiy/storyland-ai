@@ -1,11 +1,10 @@
 """Flag a stop text that moves somebody from or to a town only one researcher knows (ai-private#170).
 
-A journey through Unaccustomed Earth said "Usha lives in this neighborhood after moving
-from Berlin". Nobody in the book does. The sentence was no invention of the composer: the
-landmark researcher had written it about that very place. So "is it in the research?"
-cannot catch it. What gives it away is that no other step of the research knows Berlin:
-it is not among the book's locations, the researched cities, the author's places or the
-towns where the researched places stand.
+A stop can say "Usha lives in this neighborhood after moving from Berlin" when nobody in
+the book does, because the landmark researcher wrote that about the place. So "is it in
+the research?" cannot catch it. What gives it away is that no other step of the research
+knows Berlin: it is not among the book's locations, the researched cities, the author's
+places or the towns where the researched places stand.
 
 ``unconfirmed_moves`` returns such sentences. It changes nothing: a true detail can be
 missing from the other steps too, so the log line ``moves_unconfirmed`` is for a person

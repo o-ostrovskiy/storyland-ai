@@ -1,30 +1,27 @@
 """Score the screen path (film & series journeys) against ``screen_v1`` (ai-private#68).
 
-The scorers (``screen_scorers.py``) are deterministic; this runner feeds them.
-Until ai-private#67 lands there is no screen discovery to call, so the runner
-scores a file of discovery outputs, one per evalset case::
+The scorers (``screen_scorers.py``) are deterministic; this runner feeds them a
+file of discovery outputs, one per evalset case::
 
     {"screen_game_of_thrones": {"itinerary": {...}, "screen_context": {...}}, ...}
 
-ai-private#67 produces that file from a live run (G4 spend: Olga's call) and
-quotes this runner's numbers in its PR. With ``--log-langfuse`` each case is
-written as one item of a Langfuse experiment on the ``screen_v1`` dataset,
-through the experiment attributes (``experiment_run.py``), never the retired
-``POST /dataset-run-items`` (cut-off 2026-11-16).
+``--live`` produces that file itself through the production path
+(``WorkflowExecutor.discover`` with a film or series ``WorkRef``, then one
+compose per region, up to ``--max-regions``), with the discovery cache off.
+The source book stays ``null``: the backend pairs it (Story 6), so live runs
+measure the AI's claims, and a pairing test needs the backend's output. Spends
+Gemini (about $0.02 per title).
+
+With ``--log-langfuse`` each case is written as one item of a Langfuse
+experiment on the ``screen_v1`` dataset, through the experiment attributes
+(``experiment_run.py``), never the retired ``POST /dataset-run-items``.
 
 Release gate: claim precision ≥ 0.9 over the set, book-pairing honesty = 1.0
 (any invented book blocks), every ``filmed_here`` stop names its scene and no
 stop stands in a creator-biography place (ai-private#106), no stop or region
 stands in a place from another film of the series (ai-private#141), every case
 scored. A case also fails when the journey reaches fewer than 75% of its
-``must_visit`` places (ai-private#141: a journey that is too thin).
-
-Live mode (2026-12-10): ``--live`` produces that file itself through the
-production path (``WorkflowExecutor.discover`` with a film or series
-``WorkRef``, then one compose per region, up to ``--max-regions``), with the
-discovery cache off. The source book stays ``null``: the backend pairs it
-(Story 6), so live runs measure the AI's claims, and a pairing test needs the
-backend's output. Spends Gemini (about $0.02 per title).
+``must_visit`` places (a journey that is too thin).
 
 Usage:
     python evaluation/tools/run_screen_eval.py --outputs path/to/outputs.json [--log-langfuse]
