@@ -81,7 +81,6 @@ PRICE_PER_M = {"input": 0.25, "output": 1.50}
 #: Text fields of a town and of a stop; everything else must not change.
 _CITY_TEXT = {"overview", "overview_highlights", "stops"}
 _STOP_TEXT = {"reason", "book_hook", "notes", "highlights"}
-_HIGHLIGHT_FIELDS = (("summary_highlights", "summary_text"),)
 _MARKDOWN = re.compile(r"\*|__")
 
 Generate = Callable[[str], Awaitable[str]]

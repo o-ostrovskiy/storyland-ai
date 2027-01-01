@@ -319,8 +319,3 @@ def load_config() -> Config:
             "SESSION_SWEEP_INTERVAL_SECONDS", 300
         ),
     )
-
-
-def get_config() -> Config:
-    """Get the application configuration."""
-    return load_config()

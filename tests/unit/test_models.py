@@ -10,8 +10,8 @@ from pydantic import ValidationError
 from models.book import BookMetadata, BookContext, BookInfo, BookRecommendation, BookRecommendationsResult
 from models.discovery import (
     CityDiscovery, CityInfo,
-    LandmarkDiscovery, LandmarkInfo,
-    AuthorSites, AuthorSiteInfo,
+    LandmarkInfo,
+    AuthorSiteInfo,
     RegionCity, RegionOption, RegionAnalysis,
 )
 from models.itinerary import (
