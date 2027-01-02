@@ -1,7 +1,7 @@
 # StoryLand AI - Makefile
 # Common commands for development and demo
 
-.PHONY: help install install-dev lock audit test test-ci test-cov test-agents test-models test-services test-api test-integration test-integration-live test-integration-vcr-record test-all eval-setup eval-setup-one eval-run eval-place-to-book eval-local-atmosphere eval-expansion eval-screen eval-place-recall eval-book-recommendation eval-journey-rewrite eval-summary eval-report eval-export prompts-sync prompts-sync-dry run-api db-reset db-show db-users clean check-env
+.PHONY: help install install-dev lock audit lint test test-ci test-cov test-agents test-models test-services test-api test-integration test-integration-live test-integration-vcr-record test-all eval-setup eval-setup-one eval-run eval-place-to-book eval-local-atmosphere eval-expansion eval-screen eval-place-recall eval-book-recommendation eval-journey-rewrite eval-summary eval-report eval-export prompts-sync prompts-sync-dry run-api db-reset db-show db-users clean check-env
 
 # Default target
 help:
@@ -13,6 +13,7 @@ help:
 	@echo "  make install-dev   Install with dev dependencies"
 	@echo ""
 	@echo "Testing:"
+	@echo "  make lint          Check for unused imports and undefined names (ruff)"
 	@echo "  make test          Run all unit tests"
 	@echo "  make test-cov      Run tests with coverage"
 	@echo "  make test-agents   Run agent tests only"
@@ -81,6 +82,13 @@ audit:
 		--ignore-vuln PYSEC-2026-2447 \
 		--ignore-vuln CVE-2026-114603 \
 		--ignore-vuln CVE-2026-126360
+
+# Unused imports and variables, undefined names (rules in pyproject.toml).
+# CI installs this exact version; keep it equal to the pre-commit hook's rev.
+RUFF_VERSION = 0.17.8
+lint:
+	@ruff --version | grep -q "$(RUFF_VERSION)" || pip install -q ruff==$(RUFF_VERSION)
+	ruff check .
 
 # =============================================================================
 # Testing

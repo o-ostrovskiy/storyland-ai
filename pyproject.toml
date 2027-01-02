@@ -7,7 +7,7 @@ name = "storyland-ai"
 version = "0.1.0"
 description = "Literary travel itinerary generator using Google ADK"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = {text = "MIT"}
 
 dependencies = [
@@ -51,6 +51,15 @@ dev = [
     "httpx>=0.27.0",
     "socksio>=1.0.0",  # SOCKS transport for httpx so the VCR integration suite replays under a SOCKS proxy (CI/sandbox); offline cassette replay otherwise
 ]
+
+# Pyflakes rules only: unused imports and variables, undefined names. Run by
+# pre-commit and by CI (`make lint`); the pinned version lives in both places.
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["tests/integration/cassettes"]
+
+[tool.ruff.lint]
+select = ["F"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
