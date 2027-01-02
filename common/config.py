@@ -32,8 +32,6 @@ class Config:
     google_api_key: str
     database_url: Optional[str]
     use_database: bool
-    session_max_events: int
-    max_context_tokens: int
     model_name: str
     # Model for the two place-search researchers in Discovery
     # (city_researcher, landmark_researcher; ai-private#110). Equal to
@@ -45,7 +43,6 @@ class Config:
     # applies. Validated at boot.
     discovery_research_thinking_level: Optional[str]
     workflow_timeout: int
-    agent_timeout: int
     log_level: str
     enable_adk_debug: bool
     langfuse_secret_key: Optional[str]
@@ -178,48 +175,14 @@ def load_config() -> Config:
     Required environment variables (set them in the .env file):
         - GOOGLE_API_KEY: Google API key
         - USE_DATABASE: "true" or "false"
-        - SESSION_MAX_EVENTS: Max events in session
-        - MAX_CONTEXT_TOKENS: Max tokens for context
         - WORKFLOW_TIMEOUT: Max seconds for workflow
-        - AGENT_TIMEOUT: Max seconds per agent
         - LOG_LEVEL: Logging level
         - ENABLE_ADK_DEBUG: Enable DEBUG for ADK loggers
 
     MODEL_NAME is optional and falls back to DEFAULT_MODEL_NAME.
 
-    Optional variables documented in the README.md configuration table:
-    DISCOVERY_RESEARCH_MODEL_NAME, DISCOVERY_RESEARCH_THINKING_LEVEL,
-    DATABASE_URL, LANGFUSE_SECRET_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_HOST,
-    ENVIRONMENT, INTERNAL_API_SECRET, REQUIRE_GATEWAY_SECRET,
-    RESEARCH_STORE_ENABLED, REGION_NAME_CHECK, SOURCE_LINK_MAX_AGE_DAYS.
-
-    Optional variables not in that table:
-        - ALLOW_DEV_USER: local dev only; when "true", a request with no
-          trusted X-User-ID header resolves to the shared "dev_user".
-          (default: false, so production answers 403)
-        - CACHE_ENABLED: master switch for the Discovery result cache.
-          (default: true)
-        - CACHE_TTL_SECONDS: how long a journey (discover + compose), an
-          expansion, a local outing or a book recommendation stays cached. A
-          prompt change still empties it through the version hash in the key.
-          (default: 2592000 = 30 days)
-        - CACHE_MAX_ENTRIES: entry cap per cache store, oldest evicted
-          first. (default: 5000)
-        - CACHE_BACKEND: "disk" (SQLite on a docker volume, survives a
-          restart) or "memory" (in-process). (default: disk)
-        - CACHE_DIR: directory for the disk backend's store.
-          (default: /app/.cache/discovery)
-        - RATE_LIMIT_REQUESTS: max requests per window per user/IP on the
-          expensive endpoints; 0 disables (default: 0)
-        - RATE_LIMIT_WINDOW_SECONDS: rate-limit window length (default: 60)
-        - MAX_INFLIGHT_REQUESTS: max concurrent in-flight heavy requests;
-          0 disables (default: 0)
-        - SESSION_TTL_SECONDS: evict sessions older than this many seconds;
-          0 disables the retention sweep (default: 86400 = 24h)
-        - SESSION_MAX_ENTRIES: in-memory session count cap, oldest evicted
-          first once exceeded (default: 10000)
-        - SESSION_SWEEP_INTERVAL_SECONDS: how often the sweep runs
-          (default: 300)
+    Every other variable is optional and has a default below; the README.md
+    configuration table describes each one.
 
     Returns:
         Config object
@@ -232,8 +195,6 @@ def load_config() -> Config:
         google_api_key=_require_env("GOOGLE_API_KEY"),
         database_url=os.getenv("DATABASE_URL"),
         use_database=_require_env_bool("USE_DATABASE"),
-        session_max_events=_require_env_int("SESSION_MAX_EVENTS"),
-        max_context_tokens=_require_env_int("MAX_CONTEXT_TOKENS"),
         model_name=model_name,
         discovery_research_model_name=(
             os.environ.get("DISCOVERY_RESEARCH_MODEL_NAME") or model_name
@@ -242,7 +203,6 @@ def load_config() -> Config:
             os.environ.get("DISCOVERY_RESEARCH_THINKING_LEVEL")
         ),
         workflow_timeout=_require_env_int("WORKFLOW_TIMEOUT"),
-        agent_timeout=_require_env_int("AGENT_TIMEOUT"),
         log_level=_require_env("LOG_LEVEL").upper(),
         enable_adk_debug=_require_env_bool("ENABLE_ADK_DEBUG"),
         langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY"),

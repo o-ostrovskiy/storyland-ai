@@ -93,7 +93,7 @@ class TestLangfusePluginIntegration:
     async def test_workflow_execution_with_plugin(self, simple_agent, session_service):
         """Test that workflows run successfully with Langfuse plugin (enabled or disabled)."""
         # Read Langfuse credentials directly from environment
-        # (avoids requiring all config variables like SESSION_MAX_EVENTS)
+        # (avoids requiring all config variables like WORKFLOW_TIMEOUT)
         plugin = LangfusePlugin(
             secret_key=os.getenv("LANGFUSE_SECRET_KEY"),
             public_key=os.getenv("LANGFUSE_PUBLIC_KEY"),
