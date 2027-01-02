@@ -1,8 +1,8 @@
 """Eval for the "Find books like this" book-recommendation agent (``book_recommendation_v1``).
 
 The agent (``agents/book_recommendation_agent.py``) recommends 3-5 real books for a reader who loved a book and
-is travelling to the itinerary's cities. Until this runner it had no eval. Each case seeds a session with exactly
-the state the agent reads after compose (book, author, the itinerary's city names, the book's themes) and calls
+is travelling to the itinerary's cities. Each case seeds a session with exactly the state the agent reads after
+compose (book, author, the itinerary's city names, the book's themes) and calls
 ``WorkflowExecutor.recommend_books``, the production path: the grounding filter, the tone guardrail and the image
 scrub all run, so the eval scores what a reader would see.
 

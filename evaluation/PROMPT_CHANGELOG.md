@@ -498,6 +498,12 @@ No run wrote markdown stars (raw composer output counted before the strip), so t
 
 ---
 
+## v11 — 2026-12-09 (storyland-ai-private#103)
+
+v10 + expansions stay in the parent city. expansion_researcher and expansion_formatter ask only for places in the parent city or within about 30 km, and leave out a place in another city even when it fits the request (prod 2026-12-03: Bogotá and Ciénaga places filed under Aracataca). Only those two agents changed; films and series use them too (screen_v1.json does not replace them). core/extraction.py's drop_off_trip_expansion_places is the code backstop. The bump moves the place2book key to place2book:v1:v11:…, a flush this change does not need.
+
+---
+
 ## v10 — 2026-12-08
 
 **Numbering:** written as v8 in storyland-ai PR #343, renumbered v10 when it was merged after #337 (v8, scene places) and #340 (v9, the composer keeps the book's places). v10 = v9 + the changes below; the v9 rule that every `in_book` and `model` place stays (adding days, up to 7) is kept, now at about 3-4 stops a day instead of the reader's pace.
@@ -696,6 +702,12 @@ Code guard alongside: `drop_repeated_titles()` in the resolver, keyed on title +
 v3 failed Macondo (3 García Márquez "literal" books mapped to Aracataca) and Wakanda (4 Black Panther books). v4 returns both empty. The first v4 cut was narrower (every found place stopped at 3 literal books, almost no vibe). The breadth wording brings back 2 vibe books everywhere and 5 literal books in 6 of 11 places, but 5 places (Portugal, Scottish Highlands, Rome, St Petersburg, Paris) still stop at 3. **Open:** literal mean 4.09 is still below v3's 4.73 (whose count included Macondo/Wakanda-style over-claiming).
 
 The firmer count (`p2b_eval_20261111_181533`, at 0fe6bf7) still holds 14/14 with Macondo/Wakanda empty and lifts the mean to 4.36, but does not reach 4.73. Of the five places that stopped at 3, Paris rose to 6, St Petersburg to 5 and the Highlands to 4; Portugal and Rome stayed at 3. Dublin, Tokyo and the vibe check fell from 5 to 3. Each place lands on 3 or on 5–6 and which places do moves between runs, so the gap looks like run-to-run variance in how many searches the researcher runs, not a wording the prompt is missing. **Open:** still below v3's 4.73; no further run (Olga's B approved one).
+
+---
+
+## v3 (MYS-460)
+
+region_analyzer additionally emits country_code + primary_locality, the grounded fields the canonical place_key is minted from. Bumped here rather than edited into v2.json in place: a published version is immutable. (The discovery cache fingerprint hashes both this constant's source text and the active JSON's content — see prompt_content_hash() and MYS-462 — so either a bump or an in-place edit invalidates stale entries.)
 
 ---
 

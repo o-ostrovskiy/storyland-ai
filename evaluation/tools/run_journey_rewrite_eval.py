@@ -1,4 +1,4 @@
-"""Eval for the journey text rewrite (``core/journey_rewrite.py``, 2026-12-13).
+"""Eval for the journey text rewrite (``core/journey_rewrite.py``).
 
 The rewrite changes only the words of a saved journey (headline, opening, town
 overviews, each stop's reason, hook and tip, the travel note) and must keep its
@@ -81,7 +81,6 @@ PRICE_PER_M = {"input": 0.25, "output": 1.50}
 #: Text fields of a town and of a stop; everything else must not change.
 _CITY_TEXT = {"overview", "overview_highlights", "stops"}
 _STOP_TEXT = {"reason", "book_hook", "notes", "highlights"}
-_HIGHLIGHT_FIELDS = (("summary_highlights", "summary_text"),)
 _MARKDOWN = re.compile(r"\*|__")
 
 Generate = Callable[[str], Awaitable[str]]

@@ -28,11 +28,9 @@ from models.work import DEFAULT_WORK_KIND
 
 logger = get_logger(__name__)
 
-#: storyland-ai-private#34: stands in for an agent whose name could not be read
-#: in the search-grounding ledger. It is not a valid ADK agent name (those are
-#: Python identifiers), so it can never match a real researcher passed to
-#: ``unsearched_agents`` / ``searched_agents`` / ``observed_any``, unlike the
-#: old ``"unknown"``, which a real agent may be named.
+#: Stands in, in the search-grounding ledger, for an agent whose name could not
+#: be read. It is not a valid ADK agent name (those are Python identifiers), so
+#: it can never match a real researcher (storyland-ai-private#34).
 UNKNOWN_AGENT = "<unknown agent>"
 
 try:
@@ -45,8 +43,8 @@ except ImportError:
 # Gemini standard (non-batch) text-input pricing per 1M tokens.
 # Source: https://ai.google.dev/gemini-api/docs/pricing (3.1 and 2.5 rows
 # re-read 2026-10-22). The page lists stable ids only, so a `-preview` id
-# (prod serves gemini-3.1-flash-lite-preview) takes its stable row's rate
-# through the substring match below. The 2.x/1.5 rows price historical traces.
+# takes its stable row's rate through the substring match below. The 2.x/1.5
+# rows price historical traces.
 _GEMINI_PRICING: dict[str, tuple[float, float]] = {
     # (input_per_1m, output_per_1m)
     "gemini-3.1-flash-lite": (0.25, 1.50),
@@ -68,19 +66,14 @@ def _pricing_for(model_name: str) -> Optional[tuple[float, float]]:
     """Return (input_per_1m, output_per_1m) for the given model name.
 
     None when no row matches: an unpriced model's cost is unknown, never
-    another model's rate (ai-private#37: the old 2.5-flash fallback priced
-    prod at the wrong rate and rendered exactly like a real number).
+    another model's rate (ai-private#37).
     """
     if not model_name:
         return None
     lower = model_name.lower()
-    # MYS-398 follow-up: match longest key first. `_GEMINI_PRICING` is
-    # keyed by substring ("key in lower"), and "gemini-2.5-flash" is
-    # itself a substring of "gemini-2.5-flash-lite" -- checking keys in
-    # plain insertion order let the shorter, wrong entry match first, so
-    # every flash-lite call was silently priced at the plain-flash rate
-    # (pre-existing, caught by the MYS-398 concurrency test asserting two
-    # different flash variants' costs side by side for the first time).
+    # Match the longest key first: keys match by substring, and
+    # "gemini-2.5-flash" is a substring of "gemini-2.5-flash-lite", so the
+    # shorter key would price flash-lite at the plain-flash rate (MYS-398).
     for key in sorted(_GEMINI_PRICING, key=len, reverse=True):
         if key in lower:
             return _GEMINI_PRICING[key]
@@ -150,12 +143,11 @@ class LangfusePlugin(BasePlugin):
             public_key: Langfuse public key (from env LANGFUSE_PUBLIC_KEY)
             host: Langfuse host URL (from env LANGFUSE_HOST)
             enabled: Enable/disable plugin (auto-disabled if credentials missing)
-            root_name: Trace-name identity for the run's root workflow. Under
-                Runner(node=...) ADK 2.5 builds InvocationContext with
-                agent=None (and node_path=None at user-message time), so the
-                plugin cannot recover the root identity from the context —
-                the caller that builds the Runner KNOWS the workflow and
-                injects its name here (see WorkflowExecutor._build_runner).
+            root_name: Trace name for the run's root workflow. Under
+                Runner(node=...) ADK builds InvocationContext with agent=None,
+                so the plugin cannot read the name from the context; the
+                caller that builds the Runner passes it here (see
+                WorkflowExecutor._build_runner).
             prompt_version: The prompt set this run actually uses, written on
                 every trace. An eval run with --prompt-version passes its own;
                 production uses the default.
@@ -181,39 +173,28 @@ class LangfusePlugin(BasePlugin):
         # above is a lower bound rather than the run's cost.
         self._cost_unknown = False
         self._current_trace = None
-        # MYS-398: discovery's parallel_discovery ParallelAgent runs three
-        # sub-agent branches (city/landmark/author pipelines) concurrently
-        # against this ONE plugin instance (core/executor.py creates one
-        # LangfusePlugin per workflow *run*, not per sub-agent). The fields
-        # below used to be shared scalars/a single LIFO list, so an
-        # interleaved before_model/after_model pair from one branch could
-        # overwrite or pop state that belonged to a different, still-open
-        # branch -- see _branch_key() for how they're now scoped per branch.
+        # One plugin instance serves a whole run, and discovery's
+        # ParallelAgent runs its branches concurrently against it. The fields
+        # below are keyed per branch so one branch cannot overwrite or pop
+        # another's open state (MYS-398; see _branch_key()).
         self._generations: dict[str, Any] = {}  # branch key -> open generation observation
         self._models: dict[str, str] = {}  # branch key -> model name of the open generation
         self._agent_stacks: dict[str, list] = {}  # branch key -> that branch's own LIFO agent stack
         self._spans: dict[str, Any] = {}  # branch key -> open tool span
         self._propagation_cm = None
-        # Per-run search-receipt ledger (MYS-816). Keyed by AGENT name, not
-        # branch: the question it answers ("did the city researcher search?")
-        # is about the agent, and one agent may make several model calls.
-        # ANY call carrying receipts means that agent searched -- a follow-up
-        # turn that merely formats an earlier search result reports no
-        # receipts of its own and must not retract the first one.
+        # Per-run search-receipt ledger (MYS-816), keyed by agent name, not
+        # branch: one agent may make several model calls, and any call that
+        # carries receipts means the agent searched.
         #
-        # Deliberately NOT gated on self.enabled: these sets feed the
-        # fail-closed guard in WorkflowExecutor.discover(), so a deploy
-        # without Langfuse credentials must still get the protection. See
-        # _log_search_grounding, which populates them before the enabled gate.
+        # Not gated on self.enabled: these sets feed the fail-closed guard in
+        # WorkflowExecutor.discover(), which must also work on a deploy
+        # without Langfuse credentials.
         self._agents_seen: set[str] = set()
         self._agents_searched: set[str] = set()
-        # Last final-response event text, used as the trace's output. A plain
-        # scalar is correct here even under ParallelAgent: unlike the
-        # before_model/after_model pairs above, events are consumed one at a
-        # time off the Runner's single event stream, so there is no
-        # interleaving to scope per branch. "Last event whose
-        # is_final_response() is true" is the same rule core/run_harness.py
-        # already uses to pick a run's answer.
+        # Text of the last final-response event, used as the trace's output
+        # (the same rule core/run_harness.py uses to pick a run's answer). A
+        # plain scalar is enough: events arrive one at a time on the Runner's
+        # single event stream.
         self._final_response_text: Optional[str] = None
 
         if not LANGFUSE_AVAILABLE:
@@ -237,14 +218,12 @@ class LangfusePlugin(BasePlugin):
             self.enabled = False
 
     def _resolve_root_name(self, invocation_context: InvocationContext) -> str:
-        """Trace-name identity for this invocation, explicit-first.
+        """Trace name for this invocation.
 
-        NOT the getattr(x, 'attr', default) idiom: when
-        ``invocation_context.agent`` is None (every Runner(node=...) root on
-        ADK 2.5), that idiom silently returns the default — the third
-        silent-wrong-answer of its kind in this migration (after the
-        usage_metadata declared-field trap). Explicit chain instead: real
-        agent name → injected root_name → loud WARNING + 'unknown_agent'.
+        ``invocation_context.agent`` is None for every Runner(node=...) root,
+        so ``getattr(agent, 'name', default)`` would return the default without
+        a sign. The chain is explicit instead: the real agent name, else the
+        injected root_name, else a WARNING and 'unknown_agent'.
         """
         agent = invocation_context.agent
         if agent is not None:
@@ -281,27 +260,18 @@ class LangfusePlugin(BasePlugin):
 
     @staticmethod
     def _branch_key(callback_context: CallbackContext) -> str:
-        """Per-concurrent-call key so parallel sub-agent branches never
-        share the same generation/agent-stack/span slot (MYS-398).
+        """Key that keeps parallel sub-agent branches out of each other's
+        generation, agent-stack and span slots (MYS-398).
 
-        ADK's own ParallelAgent already solves this problem for itself:
-        every sub-agent gets a private InvocationContext copy carrying a
-        unique, stable `branch` string for the sub-agent's entire run (see
-        google.adk.agents.parallel_agent._create_branch_ctx_for_sub_agent,
-        e.g. "parallel_discovery.city_pipeline"). Nested SequentialAgent
-        steps within a branch (research -> format) do not fork a new
-        branch, so they safely share one key -- only ParallelAgent forks,
-        and this plugin only needs to isolate exactly that boundary.
+        ADK's ParallelAgent gives every sub-agent a unique, stable `branch`
+        string for its whole run (e.g. "parallel_discovery.city_pipeline").
+        Sequential steps inside a branch share that key, which is safe: only
+        ParallelAgent forks.
 
-        ADK 2.x exposes `branch` as a PUBLIC property on Context (and thus
-        CallbackContext/ToolContext), which removed the private
-        `_invocation_context` coupling this plugin carried on the 1.x line
-        (the coupling that motivated the old `<2` pin). The private
-        attribute is kept as a fallback only for defense in depth. Falls
-        back to a constant key when `branch` is unset (sequential-only
-        paths) -- a single shared key is exactly what non-parallel
-        invocations already had, and correct for them since there's never
-        more than one in-flight generation there.
+        `branch` is a public property on ADK 2.x contexts; the private
+        attribute is only a fallback. When `branch` is unset (sequential-only
+        paths) the key is a constant, which is correct because only one
+        generation is open at a time there.
         """
         branch = getattr(callback_context, "branch", None)
         if branch is None:
@@ -326,12 +296,10 @@ class LangfusePlugin(BasePlugin):
             user_id = invocation_context.user_id
             session_id = invocation_context.session.id if invocation_context.session else None
 
-            # Prompt identity on every production trace, so traces can be
-            # filtered/compared by prompt in Langfuse. The hash distinguishes an
-            # in-place vN.json edit from the published vN (MYS-462); prompts
-            # stay in git, this only labels which set produced the trace.
-            # work_kind (ai-private#67) splits film/series traces from books;
-            # a screen trace also names the overlay that shaped its prompts.
+            # Prompt identity on every trace, so Langfuse can filter and
+            # compare by prompt. The hash tells an in-place vN.json edit from
+            # the published vN (MYS-462). A screen trace also names the overlay
+            # that shaped its prompts.
             metadata = {
                 "prompt_version": self._prompt_version,
                 "prompt_hash": self._prompt_hash,
@@ -340,8 +308,7 @@ class LangfusePlugin(BasePlugin):
             if self._screen_prompt_hash is not None:
                 metadata["screen_prompt_hash"] = self._screen_prompt_hash
             # An MCP-started job (storyland-services#266) is also tagged by
-            # source, tool and client so Langfuse can filter and cost it per
-            # tool; a website job has no source and adds nothing here.
+            # source, tool and client; a website job has no source.
             source = self._request_source(invocation_context)
             if source:
                 metadata.update(source.langfuse_metadata())
@@ -467,11 +434,10 @@ class LangfusePlugin(BasePlugin):
         key = self._branch_key(callback_context)
         generation = self._generations.get(key)
 
-        # Search receipts are logged BEFORE the Langfuse gate below, and
-        # deliberately so: "did this researcher actually search?" is a
-        # correctness question about the product, not a tracing nicety, and
-        # it must stay answerable on a deploy with no Langfuse credentials
-        # (the plugin disables itself there but ADK still calls this hook).
+        # Search receipts are logged before the Langfuse gate below: whether
+        # a researcher searched is a product correctness question, and it
+        # must stay answerable on a deploy with no Langfuse credentials (ADK
+        # still calls this hook there).
         search = self._log_search_grounding(callback_context, llm_response)
 
         if not self.enabled or not self.client or not generation:
@@ -499,11 +465,9 @@ class LangfusePlugin(BasePlugin):
             usage = self._extract_token_usage(llm_response)
             model_name = self._models.get(key, "")
 
-            # Search receipts ride on the generation's metadata in BOTH
-            # branches below. They are independent of token usage, and a
-            # response missing usage_metadata is exactly when we most want to
-            # know whether it was a grounded call — so this must not live
-            # inside the usage branch.
+            # Search receipts go on the generation's metadata in both branches
+            # below: they do not depend on token usage, and a response without
+            # usage_metadata still needs them.
             search_metadata = (
                 {
                     "search": {
@@ -524,11 +488,8 @@ class LangfusePlugin(BasePlugin):
             # all-zero TokenUsage, and a dataclass instance is always truthy,
             # so `if usage:` would mask a missing-usage response.
             if usage is not None:
-                # Update running totals. Plain += on dataclass fields/floats
-                # is safe to share across branches: asyncio is single-
-                # threaded and these statements contain no `await`, so each
-                # increment runs to completion without interleaving with
-                # another branch's increment.
+                # Plain += is safe across branches: asyncio is single-threaded
+                # and these statements contain no `await`.
                 self._token_usage.input_tokens += usage.input_tokens
                 self._token_usage.output_tokens += usage.output_tokens
                 self._token_usage.total_tokens += usage.total_tokens
@@ -570,18 +531,15 @@ class LangfusePlugin(BasePlugin):
                     branch=key,
                 )
             else:
-                # A None here means the response carried no recognizable
-                # usage_metadata — after an SDK/ADK upgrade that's the first
-                # (and previously ONLY silent) sign that cost tracking has
-                # zeroed out. Loud by design; never raises.
+                # The response carried no recognizable usage_metadata. After
+                # an SDK/ADK upgrade this warning is the first sign that cost
+                # tracking has zeroed out. Never raises.
                 logger.warning(
                     "langfuse_token_usage_missing",
                     model=model_name,
                     branch=key,
                     response_type=type(llm_response).__name__,
                 )
-                # Still record the search receipts: a usage-less response is
-                # the case where the trace is otherwise emptiest.
                 generation.update(metadata=search_metadata)
 
             generation.end()
@@ -602,25 +560,21 @@ class LangfusePlugin(BasePlugin):
             carries query/source counts and the distinct source hosts.
           * ``search_grounding_absent`` — no grounding metadata came back.
 
-        The absent case is the point of this method. Researcher prompts
-        instruct the model to search ("You MUST call google_search at least
-        once"), but an instruction is not a guarantee, and a researcher that
-        answers from memory is otherwise indistinguishable from one that
-        searched. It is logged at INFO, not WARNING: every formatter agent is
-        tool-less by design (ADK forbids tools + output_schema on one agent),
-        so absence is expected for roughly half of all calls and a warning
-        would be noise. Filter by agent name to read it.
+        The absent case is the point of this method: a researcher prompt tells
+        the model to search, but a researcher that answers from memory looks
+        the same as one that searched. It is logged at INFO, not WARNING,
+        because every formatter agent has no tools (ADK forbids tools plus
+        output_schema on one agent), so absence is expected for about half of
+        all calls. Filter by agent name to read it.
 
-        Counts and hosts only — never the query strings. Queries embed the
+        Logs counts and hosts only, never the query strings: queries embed the
         user-supplied book title, and ``common/logging.py`` forwards INFO logs
-        to Sentry against an allowlist that deliberately excludes user content.
+        to Sentry against an allowlist that excludes user content.
         """
         agent_name = getattr(callback_context, "agent_name", None)
         if not agent_name:
-            # storyland-ai-private#34: this name is a key in the ledger that
-            # WorkflowExecutor.discover() reads to decide which payloads may
-            # support a grounded claim. A missing name is logged and recorded
-            # as UNKNOWN_AGENT, which no real agent can be called.
+            # The name is a ledger key, so a missing one is logged and
+            # recorded as UNKNOWN_AGENT (storyland-ai-private#34).
             logger.warning("search_ledger_agent_name_missing")
             agent_name = UNKNOWN_AGENT
         search = extract_search_metadata(llm_response)
@@ -648,16 +602,13 @@ class LangfusePlugin(BasePlugin):
     def unsearched_agents(self, candidates: "Iterable[str]") -> frozenset:
         """Which of ``candidates`` ran on this plugin but never searched.
 
-        Deliberately three-valued rather than a bare "did it search" boolean:
-        an agent that never ran at all is NOT reported as unsearched. Absence
-        of evidence is not evidence of absence — a workflow that never reached
-        an agent (an early error, a flow that has no such agent) must leave
-        downstream behaviour exactly as it was, not trigger the fail-closed
-        path. Only an agent we actually observed producing responses, none of
-        which carried search receipts, is reported here.
+        An agent that never ran is not reported: a workflow that never reached
+        an agent (an early error, a flow without that agent) must not trigger
+        the fail-closed path. Only an agent that produced responses, none with
+        search receipts, is reported.
 
-        Works with the plugin disabled: the ledger is populated before the
-        Langfuse gate, so the guard survives a deploy with no credentials.
+        Works with the plugin disabled, because the ledger is filled before
+        the Langfuse gate.
         """
         return frozenset(
             name
@@ -666,34 +617,24 @@ class LangfusePlugin(BasePlugin):
         )
 
     def searched_agents(self, candidates: "Iterable[str]") -> frozenset:
-        """Which of ``candidates`` were POSITIVELY observed calling google_search.
+        """Which of ``candidates`` were observed calling google_search.
 
-        The affirmative statement of grounding, and the only honest basis for a
-        "N of 4 researchers were grounded" number. Deriving that count as
-        ``total - len(unsearched_agents(...))`` is wrong for the same reason
-        ``observed_any`` exists: ``unsearched_agents`` deliberately omits an
-        agent that never ran, so an EMPTY ledger — the broken-observation-seam
-        state — subtracts nothing and reports every researcher as grounded. A
-        partial ledger inflates the number the same way, just less visibly.
+        Use this for a "N of 4 researchers were grounded" number. Do not
+        derive that count as ``total - len(unsearched_agents(...))``:
+        ``unsearched_agents`` omits an agent that never ran, so an empty or
+        partial ledger would report unobserved researchers as grounded.
 
-        ``_agents_searched`` is only ever written after ``_agents_seen`` in
-        ``_log_search_grounding``, so this set is a subset of the observed
-        ones: membership here means a receipt was actually seen, never
-        inferred from an absence.
-
+        Membership means a receipt was seen, never inferred from an absence.
         Works with the plugin disabled, like the rest of the ledger.
         """
         return frozenset(name for name in candidates if name in self._agents_searched)
 
     def observed_any(self, candidates: "Iterable[str]") -> bool:
-        """Did the ledger see ANY of ``candidates`` produce a model response?
+        """Did the ledger see any of ``candidates`` produce a model response?
 
-        The positive half of ``unsearched_agents``. That method is correctly
-        silent when it saw nothing, but on a path where the agents run by
-        construction, "saw nothing" means the observation broke rather than
-        that everything was fine — and the caller needs to be able to say so
-        out loud. Reads the same ledger, so it is true exactly when at least
-        one candidate was observed.
+        ``unsearched_agents`` is silent when it saw nothing. On a path where
+        the agents always run, "saw nothing" means the observation broke, and
+        this lets the caller tell the two apart.
         """
         return any(name in self._agents_seen for name in candidates)
 
@@ -710,20 +651,14 @@ class LangfusePlugin(BasePlugin):
             response: Gemini API response object
 
         Returns:
-            TokenUsage object, or None if usage is absent OR carries no
-            counts. LlmResponse is pydantic, so ``usage_metadata`` is a
-            declared field and ``hasattr`` is ALWAYS true — when the value is
-            None, ``getattr(None, ..., 0)`` used to fabricate a truthy
-            TokenUsage(0, 0, 0) that sailed through the ``if usage`` success
-            branch and recorded a zero-cost generation without ever firing
-            the missing-usage warning. A real generation can never be 0/0/0
-            (the prompt alone costs tokens), so all-zero is normalized to
-            None here and the caller's warning path owns it.
+            TokenUsage, or None if usage is absent or all counts are zero.
+            LlmResponse is pydantic, so ``usage_metadata`` is a declared field
+            and ``hasattr`` is always true even when the value is None. A real
+            generation is never 0/0/0 (the prompt alone costs tokens), so
+            all-zero becomes None and the caller warns about missing usage.
         """
         try:
             usage = None
-            # Try the usage_metadata attribute (guarding the None value the
-            # declared-field hasattr check can't catch).
             metadata = getattr(response, 'usage_metadata', None)
             if metadata is not None:
                 usage = TokenUsage(
@@ -834,10 +769,9 @@ class LangfusePlugin(BasePlugin):
             return
 
         try:
-            # The root observation carries the run's overall I/O: Langfuse v4 is
-            # observations-first and trace-level I/O is gone. Falls back to the
-            # status blob only when the run produced no final-response text, so
-            # the root never renders blank.
+            # The root observation carries the run's I/O (Langfuse v4 has no
+            # trace-level I/O). The status blob is the fallback when the run
+            # produced no final-response text, so the root never renders blank.
             self._current_trace.update(
                 output=self._final_response_text
                 if self._final_response_text is not None
@@ -892,12 +826,10 @@ class LangfusePlugin(BasePlugin):
         """Finalize the trace when the run raises.
 
         ADK runs after_run_callback only when the run succeeded; on an
-        unhandled error it calls this hook instead (runners._notify_run_error).
-        Without it the failed invocation's root span was never ended and its
-        propagate_attributes context never exited, and the composer truncation
-        retry (core/executor.py compose()) reuses this plugin, so the retry's
-        on_user_message_callback overwrote both. Records the error TYPE only:
-        exception messages can carry user text.
+        unhandled error it calls this hook instead. The hook must end the root
+        span and exit the propagate_attributes context, because the composer
+        truncation retry (core/executor.py compose()) reuses this plugin.
+        Records the error type only: exception messages can carry user text.
         """
         if not self.enabled or not self.client or not self._current_trace:
             return

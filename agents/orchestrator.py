@@ -2,28 +2,23 @@
 Workflow orchestrator.
 
 Builds the ADK 2 graph workflows (``google.adk.workflow.Workflow``) that
-coordinate all agents. Agents themselves are plain ``LlmAgent`` pairs built by
-the ``create_*_agents`` factories; this module owns ALL composition (chains,
-fan-out, fan-in) as explicit graph edges — no Sequential/ParallelAgent
-templates (removed in the ADK 2 graph rewrite, ADR #24).
+coordinate all agents. Agents are plain ``LlmAgent`` pairs built by the
+``create_*_agents`` factories; this module owns all composition (chains,
+fan-out, fan-in) as explicit graph edges, with no Sequential/ParallelAgent
+templates (ADR #24).
 
-NAMING: the primary capability — a book in, real places out — is
-``book_to_place``, the symmetric counterpart of the ``place_to_book`` reverse
-flow. It runs as two phase workflows because of the human-in-the-loop region
-selection between them (ADR #1):
+The primary capability, a book in and real places out, is ``book_to_place``;
+``place_to_book`` is the reverse flow. ``book_to_place`` runs as two workflows
+with the reader's region choice between them (ADR #1):
 
-1. ``book_to_place_discovery``  — finds locations, groups into travel regions
-2. ``book_to_place_composition`` — creates the itinerary for selected region(s)
+1. ``book_to_place_discovery`` finds locations and groups them into travel
+   regions.
+2. ``book_to_place_composition`` creates the itinerary for the selected
+   region(s).
 
-WHY TWO PHASES WITH HITL?
-- Problem: Books like "Gone with the Wind" span Georgia (USA) and have author
-  sites in Atlanta. Auto-generating itineraries for ALL regions would create
-  impractical multi-continent trips.
-- Solution: After discovery, show user region options (e.g., "England",
-  "Scotland") and let them choose which region(s) to explore. This prevents
-  wasting tokens on unwanted regions and gives users control over trip scope.
-- Trade-off: Requires human input (not fully autonomous) but produces much
-  more practical and personalized itineraries.
+The reader chooses because a book's places can span continents: an itinerary
+for all regions would be an impractical trip and would spend tokens on regions
+nobody wants.
 """
 
 from google.adk.tools import google_search
@@ -116,12 +111,10 @@ def create_book_to_place_discovery_workflow(
     Formatters write state["book_context"] / ["city_discovery"] /
     ["landmark_discovery"] / ["author_sites"]; region_analyzer writes
     state["region_analysis"]. The JoinNode is required: a plain node fires on
-    ANY predecessor, and region_analyzer must wait for ALL three branches
-    (pinned by tests/unit/test_graph_workflows.py).
+    any predecessor, and region_analyzer must wait for all three branches.
 
-    WHY the fan-out: the three discovery branches make independent
-    google_search queries with no cross-dependencies — running them as
-    parallel graph branches is a 3x latency win at identical token cost
+    The three discovery branches make independent google_search queries, so
+    running them in parallel cuts latency about 3x at the same token cost
     (ADR #3).
 
     Args:
@@ -181,8 +174,8 @@ def create_book_to_place_discovery_workflow(
     )
     if research_model is not None:
         # Set here, not through the researcher factories: agents.discovery_agents
-        # is hashed into the Discovery cache version, so editing it would flush
-        # every cached answer even with the override unset.
+        # is hashed into the Discovery cache version, so an edit there would
+        # empty the cache.
         city_researcher.model = research_model
         landmark_researcher.model = research_model
     if research_thinking_level is not None:
@@ -441,11 +434,10 @@ def create_place_to_book_workflow(
     """
     Create the place→book reverse-routing workflow (AI candidate layer).
 
-    The reverse of the primary book→place flow: a destination is the input
-    and grounded, literal/vibe-labelled book candidates are the output.
-    Exposed as ``POST /place-to-book`` (gateway secret enforced); the
-    storyland-services gateway runs the authoritative Google Books existence
-    check downstream.
+    The reverse of the book→place flow: a destination goes in, and grounded
+    book candidates labelled literal or vibe come out. Exposed as
+    ``POST /place-to-book``; the storyland-services gateway then checks each
+    book against Google Books.
 
     Graph, by ``variant`` (ai-private#81; production runs ``search``):
 

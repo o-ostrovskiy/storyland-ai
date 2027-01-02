@@ -5,7 +5,7 @@ Decouples WorkflowExecutor from common.config so the backend can pass
 its own configuration without reading from environment variables.
 """
 
-from dataclasses import MISSING, dataclass, field, fields
+from dataclasses import MISSING, dataclass, fields
 from typing import Any, Optional
 
 from common.logging import get_logger

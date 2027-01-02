@@ -5,8 +5,7 @@ Tests session service factory and context manager functionality.
 """
 
 import os
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from services.session_service import (
     create_session_service,

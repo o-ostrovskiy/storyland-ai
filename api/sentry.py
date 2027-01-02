@@ -1,82 +1,49 @@
 """
-Env-gated Sentry initialization for the API service.
+Sentry initialization for the API service, switched on by SENTRY_DSN.
 
-Error tracking only by default: unhandled exceptions become Sentry events via
-the FastAPI integration, and handled workflow failures reach Sentry through
-the structlog processor in common.logging (structlog prints straight to
-stdout here, so the SDK's stdlib logging integration alone would never see
-them; stdlib loggers — ADK, google libs — still feed breadcrumbs/events the
-normal way). Request bodies are never attached (max_request_body_size:
-send_default_pii=False does not cover them, and ours carry book titles,
-taste context, and lat/lng). Performance tracing is OFF by default —
-agent runs are already traced in Langfuse, so Sentry transactions would
-duplicate that spend; opt in per-environment via SENTRY_TRACES_SAMPLE_RATE.
+What reaches Sentry:
+- Unhandled exceptions, through the FastAPI integration.
+- Our structlog events, through the bridge in common.logging (structlog
+  prints straight to stdout, so the SDK's stdlib logging integration never
+  sees them): error/critical become events, info/warning become Sentry Logs,
+  debug stays local because LLM prompts can appear there.
+- Stdlib loggers (google-adk, urllib3, ...), through the SDK's logging
+  integration.
 
-The DSN is deliberately NOT in this (public) repo or in config defaults:
-set SENTRY_DSN in the environment (.env.prod on the box, plus the service's
-`environment:` block in the deploy compose file — a var absent from that
-block never reaches the container). No DSN means Sentry stays fully off,
-so local dev and CI never report.
+Request bodies are never attached: send_default_pii=False does not cover
+them, and ours carry book titles, taste context and lat/lng. Performance
+tracing is off by default because agent runs are already traced in Langfuse.
 
-Environment variables:
-    SENTRY_DSN                  enable switch; empty/absent = disabled
-    SENTRY_ENABLE_LOGS          "true"/"false", default true — ship INFO+
-                                logs to Sentry Logs (searchable, alertable)
-    SENTRY_ENABLE_METRICS       "true"/"false", default true — emit metrics;
-                                every structlog event is auto-counted as
-                                `log.events` {event, level}, so timeouts,
-                                cache hits, and workflow failures are
-                                chartable without per-site instrumentation
+The DSN is not in this public repo or in config defaults. Set SENTRY_DSN in
+the environment (.env.prod on the box, plus the service's `environment:`
+block in the deploy compose file; a variable absent from that block never
+reaches the container). No DSN means Sentry stays off, so local dev and CI
+never report.
+
+Environment variables (defaults and details in README.md):
+    SENTRY_DSN                  enable switch; empty or absent = disabled
+    SENTRY_ENABLE_LOGS          default true; ship INFO+ logs to Sentry Logs
+    SENTRY_ENABLE_METRICS       default true; every structlog event is counted
+                                as `log.events` {event, level}
     SENTRY_TRACES_SAMPLE_RATE   0.0-1.0, default 0.0 (errors only)
     SENTRY_PROFILE_SESSION_SAMPLE_RATE
-                                0.0-1.0, default 0.0 (off) — share of
-                                processes that run Sentry's continuous
-                                profiler. Profiling runs only while a trace
-                                is active (profile_lifecycle="trace"), so it
-                                needs SENTRY_TRACES_SAMPLE_RATE > 0 and bills
-                                profile hours only while requests run.
-                                Profiles hold stack frames (function and file
-                                names), never local variables or bodies.
+                                0.0-1.0, default 0.0 (off): share of processes
+                                that run the continuous profiler. Profiling
+                                runs only while a trace is active, so it needs
+                                SENTRY_TRACES_SAMPLE_RATE > 0. Profiles hold
+                                stack frames, never local variables or bodies.
     ENVIRONMENT                 reused as the Sentry environment tag
-    SENTRY_RELEASE              release tag (read by the SDK itself); the
-                                deploy tooling sets it to the deployed git
-                                SHA so Sentry can pin "first seen in
-                                release X" and auto-resolve on new deploys
+    SENTRY_RELEASE              release tag, read by the SDK; the deploy
+                                tooling sets it to the deployed git SHA
 
-Logging examples (what reaches Sentry, and how):
-
-    from common.logging import get_logger
-    logger = get_logger(__name__)
-
-    # -> Sentry Logs entry (level info), with job_id/phase as attributes
-    logger.info("discovery_started", job_id=job_id, phase="discovery")
-
-    # -> Sentry Logs entry (level warn)
-    logger.warning("book_search_thin", results=1, floor=3)
-
-    # -> Sentry EVENT (alerting): inside an except block the live
-    #    exception + traceback is captured, structlog kvs attached
-    logger.error("workflow_failed", job_id=job_id, phase=phase)
-
-    # debug stays local-only by design (LLM prompts can appear there)
-
-Metrics examples (for NEW call sites; existing log events are counted
-automatically as `log.events` by the structlog bridge):
+Metrics examples for new call sites (existing log events are already counted
+as `log.events`):
 
     from sentry_sdk import metrics
 
-    # counter — how often something happens
     metrics.count("discovery.cache.hit", 1, attributes={"backend": "disk"})
-
-    # distribution — spread of a measured value (p50/p95 in Sentry)
     metrics.distribution("workflow.discover.duration", elapsed_s, unit="second")
-
-    # gauge — current level of something
     metrics.gauge("sessions.active", n)
-
-Stdlib loggers (google-adk, urllib3, ...) flow via the SDK's logging
-integration automatically; the structlog bridge in common.logging covers
-our own loggers, which bypass stdlib entirely (PrintLoggerFactory).
 """
 
 import os
@@ -91,20 +58,18 @@ logger = get_logger(__name__)
 # in access lines and any other URL-bearing stdlib log reaching Sentry Logs.
 _URL_QUERY_RE = re.compile(r"\?[^\s\"]*")
 
-# Span/trace attribute keys whose VALUE is a bare query string with no
-# leading '?' (MYS-551, ai twin of the gateway defect): sentry-sdk's HTTPX
-# integration stores span.data['http.query'] = 'q=<user search>'. The
-# '?'-heuristic below can never fire on those values, so the KEY is dropped
-# outright. Matches http.query / url.query / query_string style names.
+# Span/trace attribute keys whose value is a bare query string with no
+# leading '?' (MYS-551): sentry-sdk's HTTPX integration stores
+# span.data['http.query'] = 'q=<user search>'. The '?' rule cannot match
+# those values, so the key is dropped. Matches http.query / url.query /
+# query_string style names.
 _QUERY_KEY_RE = re.compile(r"(^|[._])query($|[._])", re.IGNORECASE)
 
 
 # Header names that never reach Sentry (ai-private#77). send_default_pii=False
 # drops only the SDK's fixed list (authorization, cookie, x-forwarded-for,
-# x-real-ip) and the SDK's EventScrubber matches WHOLE key names, so the
-# gateway's x-internal-secret (INTERNAL_API_SECRET) and x-user-id rode every
-# backend-forwarded transaction in clear. Any name containing one of these
-# words is dropped, plus x-user-id by name (it holds no such word).
+# x-real-ip), which misses the gateway's x-internal-secret and x-user-id. Any
+# name containing one of these words is dropped, plus x-user-id by name.
 _SENSITIVE_HEADER_RE = re.compile(r"secret|token|key|auth|session|cookie", re.IGNORECASE)
 _DROPPED_HEADER_NAMES = frozenset({"x-user-id"})
 # OTel-style span/trace attributes that carry one header each.
@@ -136,9 +101,8 @@ def _scrub_headers(headers):
 def _scrub_data_record(data):
     """
     Scrub one span/trace attribute dict in place (MYS-551): query-named keys
-    are DELETED (their whole value is the query — nothing to strip back to),
-    every other string value loses any '?' tail. Same two rules as the
-    gateway (storyland-services#127) and the frontend (storyland-web#310).
+    and sensitive header attributes are deleted, and every other string value
+    loses any '?' tail. The gateway and the frontend apply the same rules.
     """
     for key, value in list(data.items()):
         header = _HEADER_ATTR_RE.match(key) if isinstance(key, str) else None
@@ -159,15 +123,15 @@ def _scrub_texts(node):
 
 def _drop_health_probe_logs(log, hint):
     """
-    before_send_log filter, two jobs (parity with the backend gateway —
-    Codex on storyland-services#92):
+    before_send_log filter with two jobs (same as the backend gateway,
+    storyland-services#92):
 
-    1. DROP the docker healthcheck's uvicorn access-log lines
-       ('GET /api/v1/health ... 200') — every 30s, pure noise; the
-       healthcheck's FAILURE signal is the container going unhealthy.
-    2. SCRUB URL query strings from bodies and string attributes: stdlib
+    1. Drop the docker healthcheck's uvicorn access-log lines
+       ('GET /api/v1/health ... 200'), which arrive every 30s. A failing
+       healthcheck shows as an unhealthy container instead.
+    2. Strip URL query strings from bodies and string attributes: stdlib
        records (uvicorn.access etc.) bypass the structlog allowlist and can
-       carry request paths WITH query. Fail-safe: any '?' tail is stripped.
+       carry request paths with a query.
     """
     body = log.get("body") or ""
     if "/api/v1/health" in body:
@@ -183,11 +147,10 @@ def _drop_health_probe_logs(log, hint):
 
 def _scrub_event(event, hint):
     """
-    before_send: strip URL query strings from error EVENTS (request.url,
-    stdlib logentry message/params) — these bypass the log-path scrub.
-    Parity with the backend gateway (storyland-services#92). Also drops
-    sensitive request header names (ai-private#77) from errors and, as
-    before_send_transaction, from transactions.
+    before_send and before_send_transaction: strip URL query strings from
+    error events and transactions (request.url, stdlib logentry, spans,
+    contexts, exception messages), which bypass the log-path scrub. Also drops
+    sensitive request headers (ai-private#77).
     """
     request = event.get("request")
     if request:
@@ -233,9 +196,8 @@ def _scrub_event(event, hint):
             data = span.get("data")
             if isinstance(data, dict):
                 _scrub_data_record(data)
-    # The ROOT span's attributes are serialized separately, as
-    # contexts.trace.data — same record shape, same rules (parity with the
-    # gateway's MYS-551 fix and storyland-web#310 round 2).
+    # The root span's attributes are serialized separately, as
+    # contexts.trace.data: same record shape, same rules (MYS-551).
     contexts = event.get("contexts")
     if isinstance(contexts, dict):
         trace = contexts.get("trace")
@@ -256,9 +218,9 @@ def _scrub_event(event, hint):
 
 def _scrub_breadcrumb(crumb, hint):
     """
-    before_breadcrumb: scrub stdlib-record crumbs (message + string data);
-    DROP health-probe lines entirely — at one every 30s they can fill the
-    100-crumb buffer in a quiet container and evict real pre-error context.
+    before_breadcrumb: scrub stdlib-record crumbs (message and string data)
+    and drop health-probe lines. At one every 30s they can fill the 100-crumb
+    buffer in a quiet container and push out the context before an error.
     """
     message = crumb.get("message")
     if isinstance(message, str):
@@ -267,9 +229,8 @@ def _scrub_breadcrumb(crumb, hint):
         if "?" in message:
             crumb["message"] = _URL_QUERY_RE.sub("", message)
     # Same record rules as span data (ai-private#74): the HTTPX integration's
-    # breadcrumbs carry data['http.query'] as a bare query the '?'-rule alone
-    # never fires on, and every later error event ships those crumbs. Found by
-    # the scrub backstop test (tests/unit/test_sentry_scrub_backstop.py).
+    # breadcrumbs carry data['http.query'] as a bare query, and every later
+    # error event ships those crumbs.
     data = crumb.get("data")
     if isinstance(data, dict):
         _scrub_data_record(data)
@@ -284,8 +245,8 @@ def init_sentry() -> bool:
         True if Sentry was initialized, False if disabled (no DSN).
 
     Raises:
-        ValueError: on a malformed SENTRY_TRACES_SAMPLE_RATE — fail loudly
-            at boot like the rest of config loading, never silently sample.
+        ValueError: on a malformed sample rate, so a bad value fails at boot
+            like the rest of config loading.
     """
     dsn = (os.getenv("SENTRY_DSN") or "").strip()
     if not dsn:
@@ -303,13 +264,12 @@ def init_sentry() -> bool:
         else {}
     )
     environment = os.getenv("ENVIRONMENT", "local")
-    # Default ON when Sentry itself is on: log volume at current traffic is
-    # tiny and searchable prod logs are the point. Kill switches, not opt-ins.
+    # Both default to on when Sentry is on: these are kill switches.
     enable_logs = (os.getenv("SENTRY_ENABLE_LOGS") or "true").lower() == "true"
     enable_metrics = (os.getenv("SENTRY_ENABLE_METRICS") or "true").lower() == "true"
 
-    # Imported lazily so the module can be imported (and the disabled path
-    # unit-tested) even if the SDK were ever absent from a local env.
+    # Imported lazily so the module imports, and the disabled path can be
+    # tested, without the SDK installed.
     import sentry_sdk
 
     sentry_sdk.init(
@@ -320,30 +280,26 @@ def init_sentry() -> bool:
         # every error/log scrubber. before_send_transaction covers opt-in.
         traces_sample_rate=traces_sample_rate if traces_sample_rate > 0 else None,
         before_send_transaction=_scrub_event,
-        # No IPs/cookies and only the SDK's fixed sensitive-header list: events
-        # built from a request DO carry request.headers, so _scrub_event drops
-        # the rest (x-internal-secret, x-user-id, any *secret/token/key/auth/
-        # session/cookie* name; ai-private#77). User prompts already live in
-        # Langfuse traces under access control; Sentry only needs the error.
+        # Drops IPs, cookies and the SDK's fixed sensitive-header list. Events
+        # built from a request still carry request.headers, so _scrub_event
+        # drops the other sensitive names (ai-private#77).
         send_default_pii=False,
-        # send_default_pii=False does NOT cover request bodies — the SDK
+        # send_default_pii=False does not cover request bodies: the SDK
         # default ("medium") uploads small failing-request bodies, which here
-        # carry book titles, taste context, and local-atmosphere lat/lng.
+        # carry book titles, taste context and lat/lng.
         max_request_body_size="never",
-        # Nor does it cover failing-frame LOCALS (SDK default True) — which
-        # here hold user prompts, taste context, and request models. Same
-        # hardening as the backend gateway (Codex on storyland-services#92).
+        # Nor does it cover the locals of failing frames (SDK default True),
+        # which here hold user prompts, taste context and request models.
         include_local_variables=False,
-        # Sentry Logs: stdlib INFO+ records ship automatically; our structlog
-        # events ship via the bridge in common.logging (structlog bypasses
-        # stdlib, so without the bridge nothing of ours would appear).
+        # Stdlib INFO+ records ship automatically; our structlog events ship
+        # through the bridge in common.logging.
         enable_logs=enable_logs,
         before_send_log=_drop_health_probe_logs,
         before_send=_scrub_event,
         before_breadcrumb=_scrub_breadcrumb,
-        # Metrics: every structlog event is auto-counted (`log.events`) by the
-        # bridge in common.logging; new call sites can use sentry_sdk.metrics
-        # directly (examples in the module docstring).
+        # Every structlog event is counted (`log.events`) by the bridge in
+        # common.logging; examples for new call sites are in the module
+        # docstring.
         enable_metrics=enable_metrics,
         **profiling,
     )

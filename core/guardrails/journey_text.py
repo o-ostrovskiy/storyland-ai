@@ -1,19 +1,17 @@
-"""Journey text and stops after the guards change the journey (QA 2026-12-10).
+"""Journey text and stops after the guards change the journey.
 
-Two fixes that keep a composed journey consistent with itself:
+Fixes that keep a composed journey consistent with itself:
 
-* ``drop_removed_city_mentions`` (item 97). The screen guards can drop a whole
-  town (Goulburn, a town-only stop), but the composer's headline and summary
-  still named it: "Follow the filming locations of the 2013 adaptation across
-  Sydney and Goulburn." The town is taken out of "X and Y" / "X, Y" lists; a
+* ``drop_removed_city_mentions``. The screen guards can drop a whole town, but
+  the composer's headline and summary may still name it ("... across Sydney
+  and Goulburn"). The town is taken out of "X and Y" / "X, Y" lists; a
   sentence that still names it after that is dropped, unless it is the only
   sentence (the text is never emptied).
-* ``merge_same_address_stops`` (item 99). The Master and Margarita listed The
-  Bad Apartment (10 Bolshaya Sadovaya Street, Apt. 50) and the Mikhail
-  Bulgakov Museum (10 Bolshaya Sadovaya Street) as two stops in one city: one
-  building. Stops in one city whose street address is the same once a flat or
-  unit part is removed become one stop. Only an address that starts with a
-  house number counts: two stops on "Red Square, Moscow" are two places.
+* ``merge_same_address_stops``. Stops in one city whose street address is the
+  same once a flat or unit part is removed become one stop: "10 Bolshaya
+  Sadovaya Street, Apt. 50" and "10 Bolshaya Sadovaya Street" are one
+  building. Only an address that starts with a house number counts: two stops
+  on "Red Square, Moscow" are two places.
 """
 
 import re
@@ -118,9 +116,8 @@ def merge_same_address_stops(itinerary: Optional[dict]) -> Optional[dict]:
 def drop_town_only_book_stops(itinerary: Optional[dict], landmark_discovery: object = None) -> Optional[dict]:
     """Drop a book stop that is only its own town's name, unless the book names it.
 
-    The Library regeneration (services#378, 2026-12-10) gave 17 such stops:
-    "Bakewell" in Bakewell, "Matlock" in Matlock. A stop is a place to visit; a
-    town is the city heading above it. But some books' own places are whole
+    A stop is a place to visit; a town ("Bakewell" in Bakewell) is the city
+    heading above it (services#378). But some books' own places are whole
     towns (Aracataca, Ithaca, Njal's farm at Hlidarendi), so a stop whose name
     matches a place the landmark research labels ``in_book`` or ``model`` stays.
     A city this empties goes with it. Films and series have their own rule
@@ -163,8 +160,8 @@ def drop_town_only_book_stops(itinerary: Optional[dict], landmark_discovery: obj
 
 
 # Words that turn a town's name into no particular spot: "Goulburn filming
-# area", "Blue Mountains filming locations" (QA 2026-12-10 on the Library
-# regeneration), "Bakewell town centre", "the Matlock area".
+# area", "Blue Mountains filming locations", "Bakewell town centre", "the
+# Matlock area".
 _AREA_SUFFIX = re.compile(
     r"(?:\s+(?:filming|shooting|film|location|locations|area|areas|region|district|surroundings|"
     r"environs|outskirts|countryside|town|city|village|centre|center|downtown|old town))+$"
@@ -186,11 +183,10 @@ _town_key = town_key
 
 
 # A working hospital, psychiatric unit, clinic or care home is not a place to
-# send visitors (QA 2026-12-10: the regenerated Great Gatsby film listed the
-# "Rivendell Child, Adolescent and Family Unit", a working children's
-# psychiatric unit used as a filming location). A former one, or one that is
-# now a museum or ruin, is a place to visit and stays. "Hospital" alone is not
-# matched: many are historic places a book names (Hospital de la Santa Creu).
+# send visitors, even when it was a filming location. A former one, or one
+# that is now a museum or ruin, is a place to visit and stays. "Hospital"
+# alone is not matched: many are historic places a book names (Hospital de la
+# Santa Creu).
 _CARE = re.compile(
     r"\b(?:psychiatric|mental health|adolescent (?:and family )?unit|family unit|clinic|"
     r"care home|nursing home|aged care|hospice|rehabilitation|rehab centre|medical cent(?:re|er))\b",

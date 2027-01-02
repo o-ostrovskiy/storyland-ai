@@ -1,30 +1,28 @@
 """
-Prompt loading by kind of work (ADR #31, Movies epic stories 1 and 4).
+Prompt loading by kind of work (ADR #31).
 
 ``for_kind("book")`` returns ``load_prompts(version)`` unchanged: the book
 path never reads the screen overlay, so its instructions are byte-identical
 (pinned in ``tests/unit/test_work_kind.py``).
 
 ``for_kind("film")`` / ``for_kind("series")`` return the book set with the
-screen overlay ``agents/prompts/screen_v7.json`` applied (ai-private#67 Part 2;
-screen_v7 since 2026-12-27, see ``evaluation/PROMPT_CHANGELOG.md``):
-``replace`` swaps an agent's whole instruction (the context researcher and
-formatter, the city, landmark and creator researchers, and since prompt v8 the
-landmark formatter), ``append`` adds a section to the book
-text (the trip composer's Step 6 filmed_here / set_here rules, and the region
-analyzer's film rule). Until screen_v2 the trip composer was replaced too,
-pinned to v8's text; that kept v10's "no reader preferences" and v12's plain
-words and no-markdown rules away from films (QA 2026-12-09: "For the moderate
-budget traveller" on Notting Hill). Since screen_v3 films get the current book
-composer: Step 6 says how to read the book terms and the labels that a film's
-landmark formatter writes ("filmed", "set", "filmed_and_set" since screen_v6,
-"inspired" and "fan_place" since screen_v7).
-The screen path adds no agents, only different instructions.
+screen overlay ``agents/prompts/screen_v7.json`` applied (ai-private#67; the
+overlay's history is in ``evaluation/PROMPT_CHANGELOG.md``). The screen path
+adds no agents, only different instructions:
 
-Why the overlay is not in ``_PROMPT_MODULES`` (``core/cache_version.py``): that
-fingerprint is global, so hashing the overlay there would cold-start every
-cached BOOK for a change that only touches films. Instead a screen journey's
-discovery cache key carries ``screen_prompt_hash()`` next to its kind
+* ``replace`` swaps an agent's whole instruction: the context researcher and
+  formatter, the city, landmark and creator researchers, and the landmark
+  formatter.
+* ``append`` adds a section to the book text: the trip composer's Step 6
+  filmed_here / set_here rules and the region analyzer's film rule. Films use
+  the current book composer; Step 6 says how to read the book terms and the
+  labels that a film's landmark formatter writes ("filmed", "set",
+  "filmed_and_set", "inspired", "fan_place").
+
+The overlay is not in ``_PROMPT_MODULES`` (``core/cache_version.py``) because
+that fingerprint is global: hashing the overlay there would empty every cached
+book for a change that only touches films. A screen journey's discovery cache
+key carries ``screen_prompt_hash()`` next to its kind instead
 (``core/executor.py``), so an overlay edit re-keys films only.
 """
 

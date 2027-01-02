@@ -1,8 +1,7 @@
-"""Release verdict for the paid eval runners (2026-11-19 audit).
+"""Release verdict for the paid eval runners.
 
-The runners used to print a report and exit 0 even at 0/14 PASS, so a run could not stop a release. Every runner
-now ends with ``exit_with_verdict(summary, ...)``: it prints one ``RELEASE: ALLOWED`` / ``RELEASE: BLOCKED`` line,
-records the verdict in the results JSON, and exits non-zero when blocked.
+Every runner ends with ``exit_with_verdict(summary, ...)``: it prints one ``RELEASE: ALLOWED`` / ``RELEASE: BLOCKED``
+line, records the verdict in the results JSON, and exits non-zero when blocked, so a failed run can stop a release.
 
 Blocked when:
   * no case was evaluated (nothing measured is not a pass);

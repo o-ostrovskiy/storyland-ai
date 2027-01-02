@@ -1,9 +1,8 @@
 """A book with no places of its own gets no journey (storyland-ai-private#119).
 
 A fantasy novel, or a collection of essays, may name no place that a reader can visit.
-The research then finds only the author's life, and the journey was built from it: one
-stop called "Birthplace" for a fantasy, the offices of an essay collection's editor, a
-shop that sells the memoir. Olga's rule of 2026-12-26: say plainly that the book has no
+The research then finds only the author's life, and a journey must not be built from it
+(one stop called "Birthplace" for a fantasy). The site says plainly that the book has no
 such places. A journey is still built for a place that a source calls the book's model or
 inspiration (the research labels it ``model``) and for the author's house museum. The
 author's workplaces, shops that sell the book and places of author talks are never stops.
@@ -115,7 +114,7 @@ def has_no_places_of_its_own(payloads: Iterable[object], unverified: Iterable[ob
 
 def _looked_for_places(payloads: Iterable[object]) -> bool:
     """Did the researcher of the book's places search? No answer from it is not the answer
-    "there are none" (Codex on ai#404)."""
+    "there are none" (ai#404)."""
     return any(isinstance(data, dict) and isinstance(data.get("landmarks"), list) for data in map(as_data, payloads))
 
 

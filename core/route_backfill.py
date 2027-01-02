@@ -1,29 +1,23 @@
 """Put back the book's own places the composer left out (storyland-ai-private#108).
 
-Prompt v9 tells the composer to keep every ``in_book`` and ``model`` landmark
-of a city it composes and to add days instead of dropping places. Measured on
-2026-12-08, flash-lite ignores that: it stops at 4-9 stops per city, and 25 of
-26 in-book places lost on the way to the route were dropped by the composer
-from cities it was composing (Hatchards in Mrs Dalloway's London, Jinbocho in
-Norwegian Wood's Tokyo, Santa Maria del Mar in The Shadow of the Wind's
-Barcelona).
+The prompt tells the composer to keep every ``in_book`` and ``model`` landmark
+of a city it composes, but the model still drops some (Hatchards in Mrs
+Dalloway's London).
 
-``backfill_book_places`` is the deterministic guarantee. After compose, every
-discovery landmark labeled ``in_book`` or ``model`` whose city is one of the
-route's cities and that no stop on the route already names is appended to
-that city as a stop built only from the discovery record (name, address,
-connection line). Then that city's ``days_suggested`` grows to fit the
-reader's pace, capped at 7 like ``CityPlan``. Nothing is removed or reordered:
-mood stops stay where the composer put them.
+``backfill_book_places`` is the guarantee in code. After compose, every
+discovery landmark labeled ``in_book`` or ``model`` whose city is on the route,
+and that no stop on the route already names, is appended to that city as a
+stop built only from the discovery record (name, address, connection line).
+Then that city's ``days_suggested`` grows to fit the reader's pace, capped at 7
+like ``CityPlan``. Nothing is removed or reordered.
 
-Matching is deliberately tolerant, so a place the composer kept under a
-slightly different name is not added twice ("Els 4 Gats" for "Els Quatre
-Gats", "Basilica of Santa Maria del Mar"). It compares names and their aliases
-only, never addresses (#110 hit a false match on "Tibidabo" inside an
-address), and it ignores generic words such as "Santa", "Street" or "House"
-and the author's name, so "Santa Maria del Mar" never matches "Carrer de Santa
-Anna". When it is unsure it errs toward "already there": a missed backfill is
-the status quo, while a duplicate stop is a visible defect.
+Matching is tolerant, so a place the composer kept under a slightly different
+name is not added twice ("Els 4 Gats" for "Els Quatre Gats"). It compares
+names and their aliases only, never addresses, and it ignores generic words
+such as "Santa", "Street" or "House" and the author's name, so "Santa Maria
+del Mar" never matches "Carrer de Santa Anna". When it is unsure it errs
+toward "already there": a missed backfill changes nothing, while a duplicate
+stop is a visible defect.
 
 **A place outside any town** (a trailhead, a stop on a route) has a ``region`` and
 no ``city``. One fixed rule places it (ai-private#45), so the same input always
@@ -37,8 +31,8 @@ gives the same journey:
    of that region;
 3. its address stays its own. It never says that the place is in that town.
 
-``with_gateway_towns`` gives the composer the same placement before it writes
-(prompt v20), so the backfill is left with the places that it dropped.
+``with_gateway_towns`` gives the composer the same placement before it writes,
+so the backfill is left with the places that it dropped.
 """
 
 from __future__ import annotations
@@ -334,7 +328,7 @@ def backfill_book_places(
     Mutates and returns ``itinerary_dict``. A no-op (count 0) when there is no
     itinerary or no labeled landmark. ``regions`` (all the discovery offered) and
     ``selected_regions`` place a landmark that has no city; without them it is
-    left out, as before. Only the cities that got a stop have
+    left out. Only the cities that got a stop have
     their ``days_suggested`` re-balanced.
     """
     if not isinstance(itinerary_dict, dict):

@@ -1,9 +1,8 @@
 """A city where the research found no place is named, not filled (storyland-ai-private#163).
 
-*The Glass Room* passes through Paris, Geneva and Zurich, and nobody found a place of the book
-there. The composer still filled them with Café de Flore and the Jet d'Eau: 9 of the 15 stops of
-that route. Olga's rule of 2026-12-26: such a city leaves the route and one line names it, "The
-story also passes through Paris, but we found no exact places there."
+When a story passes through a city and the research found no place of the book there, the
+composer must not fill the city with famous sights. Such a city leaves the route and one line
+names it: "The story also passes through Paris, but we found no exact places there."
 
 - ``keep_regions_with_researched_places``: a region option of such cities alone is not offered.
 - ``drop_cities_without_places``: the same for a city of the finished journey.
@@ -11,7 +10,8 @@ story also passes through Paris, but we found no exact places there."
 
 Books only. A city stays when anything ties it to the research: a place of the book, of the
 author or of a film, a stop with the name of one, or a stop whose claim passed the grounding
-check, or when its role is not known. When the researcher of the places did not search, nothing is dropped and nothing is said.
+check, or when its role is not known. When the researcher of the places did not search,
+nothing is dropped and nothing is said.
 """
 
 from typing import Iterable, List, Optional, Tuple

@@ -11,7 +11,6 @@ These tests verify that:
 
 import os
 import pytest
-from unittest.mock import patch
 from google.adk.apps import App
 from google.adk.runners import Runner
 from google.adk.agents import LlmAgent, SequentialAgent

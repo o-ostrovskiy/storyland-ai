@@ -1,8 +1,8 @@
 """Places linked to a film or a series (storyland-ai-private#140).
 
-A film journey has two kinds of stop: a scene was shot here, or the story happens here.
-Olga added a third on 2026-12-26, with one label on the page ("Linked to the film"): a
-place that inspired the work or its look, or a museum or an exhibition about it. Her rules:
+A film journey has three kinds of stop: a scene was shot here, the story happens here, or
+the place is linked to the work. A linked place inspired the work or its look, or is a
+museum or an exhibition about it; the page shows one label ("Linked to the film"). The rules:
 
 * at most two in a journey, both kinds together;
 * each one has a source, and the page links it;
@@ -64,8 +64,8 @@ def _about_the_creators_life(creator: str, *texts: object) -> bool:
 
 
 def without_marks(name: object) -> str:
-    """"The FRIENDS™ Experience" without the sign: folded, "™" becomes the letters "tm", and the
-    live run of 2026-12-27 lost the exhibition over it."""
+    """"The FRIENDS™ Experience" without the sign: folded, "™" becomes the letters "tm", and
+    the name would no longer match."""
     return re.sub(r"[™®©℠]", "", str(name or ""))
 
 

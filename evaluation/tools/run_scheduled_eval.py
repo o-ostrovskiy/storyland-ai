@@ -17,7 +17,7 @@ from typing import Dict, Any, List, Optional
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from common.logging import get_logger, configure_logging
+from common.logging import get_logger
 from common.config import load_config
 from common.control_chars import count_control_chars
 from core.extraction import downgrade_ungrounded_match_types, validate_composer_envelope
@@ -129,16 +129,13 @@ def build_discovery_workflow(config: Any, model: Any, title: str, author: str, p
 def count_itinerary_cities(itinerary_data: Optional[Dict[str, Any]]) -> int:
     """Cities in a composer payload, whichever shape it arrives in.
 
-    The composer emits a ComposerEnvelope — ``{"itinerary": {"cities": [...]},
-    "suggestions": [...]}`` — so the top-level ``["cities"]`` read this replaced
-    returned 0 for every successful run, including the 11-city itineraries sat
-    right beside it in the same result file. The count is reported to Langfuse
-    and to the summary, so "0 cities" read as a broken composition when nothing
-    was wrong.
+    The composer emits a ComposerEnvelope (``{"itinerary": {"cities": [...]},
+    "suggestions": [...]}``), so a top-level ``["cities"]`` read returns 0 for
+    every successful run. The count is reported to Langfuse and to the summary.
 
     Prefers ``validate_composer_envelope`` (the same validator the executor
-    uses) and falls back to a plain nested read so a payload that fails schema
-    validation still counts rather than silently reporting zero.
+    uses) and falls back to a plain nested read, so a payload that fails schema
+    validation still counts.
     """
     if not itinerary_data:
         return 0
@@ -154,23 +151,16 @@ def count_itinerary_cities(itinerary_data: Optional[Dict[str, Any]]) -> int:
 def unverified_payload_keys(langfuse_plugin, present_keys) -> List[str]:
     """Discovery payload keys that no positive search receipt vouches for.
 
-    The same derivation ``WorkflowExecutor._unverified_discovery_keys`` makes in
-    production, so the eval's session state carries the same fact production's
-    does. Without it the eval scores an itinerary production would have
-    demoted, and the artifact stops describing the deployed system precisely in
-    the unsearched-researcher scenario this metric exists to measure.
+    Must be the same derivation as
+    ``WorkflowExecutor._unverified_discovery_keys`` in production (positive
+    receipts over present payloads), so the eval's session state carries the
+    same fact production's does. Otherwise the eval scores an itinerary that
+    production would have demoted. When production's derivation changes,
+    change this one with it.
 
-    🔴 r4 — and "the same derivation" is a claim that has to be re-earned every
-    time production's changes. This function asked ``unsearched_agents``, which
-    omits an agent the ledger never observed; when the production path moved to
-    positive receipts over PRESENT payloads, this one silently became the more
-    permissive of the two and the docstring above went from true to false
-    without a line of it changing. Fixing a class means sweeping every site
-    that makes the inference, not the one review pointed at.
-
-    ``present_keys`` is the caller's ``SessionStateAccessor.present_discovery_keys``
-    — required rather than defaulted, because a default here is exactly how the
-    two derivations drift apart again.
+    ``present_keys`` is the caller's
+    ``SessionStateAccessor.present_discovery_keys``. It is required, not
+    defaulted, so the two derivations cannot drift apart silently.
     """
     searched = langfuse_plugin.searched_agents(RESEARCHER_PAYLOAD_KEYS)
     return sorted(
@@ -183,22 +173,17 @@ def unverified_payload_keys(langfuse_plugin, present_keys) -> List[str]:
 def apply_production_grounding_downgrade(itinerary_data, grounding_state):
     """Apply production's match-type downgrade to a composed eval itinerary.
 
-    The eval extracts JSON straight out of the composer's text and therefore
-    bypasses ``extract_itinerary_from_response``, which is where production
-    demotes literal/historical stops that no searched researcher supports. The
-    judge then scored claims the product would never have shipped.
+    The eval extracts JSON straight out of the composer's text, so it bypasses
+    ``extract_itinerary_from_response``, where production demotes
+    literal/historical stops that no searched researcher supports. Without
+    this step the judge scores claims the product would never ship.
 
     Mutates and returns ``itinerary_data`` (envelope or bare itinerary, both
     shapes occur -- see ``count_itinerary_cities``).
 
-    r3: both ways this can quietly do nothing now say so. A dict that is
-    neither an envelope nor a bare itinerary used to fall through to a
-    zero-city loop and return untouched, so the results file could not
-    distinguish "gated, nothing to change" from "shape unrecognised, nothing
-    gated" -- which is exactly the eval-stopped-representing-production
-    failure this function was added to fix, surviving as a property of the
-    fix. And a session whose fail-closed pass never ran fails the guard open;
-    that is the right default for an eval, but it must not be silent.
+    Two cases log a warning instead of passing silently: a dict that is
+    neither shape is returned untouched, and a session whose fail-closed pass
+    never ran fails the guard open (the right default for an eval).
     """
     if not isinstance(itinerary_data, dict):
         return itinerary_data
@@ -245,26 +230,20 @@ def apply_production_reading_highlights(itinerary_data, title, author, grounding
 def summarize_search_grounding(langfuse_plugin) -> Dict[str, Any]:
     """Which discovery researchers actually called google_search (MYS-817).
 
-    A DETERMINISTIC fact, reported beside the judge's scores rather than
-    folded into them. The judge grades itinerary quality and has no way to
-    tell a searched answer from a remembered one — which is precisely how
-    MYS-816 went unnoticed: a researcher that skips the search still returns a
-    plausible itinerary that scores fine.
+    A deterministic fact, reported beside the judge's scores and not folded
+    into them: the judge grades itinerary quality and cannot tell a searched
+    answer from a remembered one.
 
-    Report-only for now, deliberately. Skips are currently near-universal
-    (~1-2 of 4 researchers on most runs), so a hard gate would be red on every
-    run from day one and would simply get switched off. Turn `grounded` vs
-    `total` into a pass rule once MYS-816's fix has driven it green.
+    Report-only for now. Skips are currently near-universal (~1-2 of 4
+    researchers on most runs), so a hard gate would be red on every run. Turn
+    `grounded` vs `total` into a pass rule once MYS-816's fix has driven it
+    green.
 
-    THREE-WAY, not two-way. `researchers_grounded` counts only researchers
-    POSITIVELY observed calling google_search; a researcher the ledger never
-    saw at all is reported as `unobserved`, never silently folded into either
-    side. Deriving it as `total - len(unsearched)` was the bug this docstring
-    used to describe as a feature: `unsearched_agents` omits a never-observed
-    agent by design, so an empty ledger — a broken observation seam — reported
-    a clean 4/4, and a partial ledger inflated the number the same way. That is
-    the MYS-492 class the enforcement path already had to fix: "everything was
-    verified" must be a measurement, never an inference from an absence.
+    Three-way, not two-way. `researchers_grounded` counts only researchers
+    positively observed calling google_search; a researcher the ledger never
+    saw is reported as `unobserved`. Do not derive grounded as
+    `total - len(unsearched)`: `unsearched_agents` omits a never-observed
+    agent, so an empty ledger would report a clean 4/4.
 
     Invariant: grounded + unsearched + unobserved == total.
     """
@@ -289,19 +268,15 @@ def aggregate_search_grounding(
     run that failed before discovery), so the summary can omit the block
     rather than print a misleading all-zero one.
 
-    `cases_fully_grounded` is `grounded == total`, NOT "nothing in `unsearched`".
-    The second form counts a case whose ledger observed nobody at all as fully
-    grounded — the same absence-as-evidence inversion `summarize_search_grounding`
-    fixes one level down.
+    `cases_fully_grounded` is `grounded == total`, not "nothing in
+    `unsearched`": the second form counts a case whose ledger observed nobody
+    at all as fully grounded.
 
-    ⚠️ Forward-only, and the previous version of this docstring overclaimed
-    (r3). It does not crash on a results file written before `unobserved`
-    existed, but those files carry a `researchers_grounded` produced by the
-    old `total - len(unsearched)` subtraction -- so a broken-ledger case was
-    serialised as a clean 4/4, and `grounded == total` still counts it fully
-    grounded. Old numbers cannot be repaired from here; only runs recorded
-    after `summarize_search_grounding` became positive-receipt-only are
-    trustworthy.
+    Forward-only. A results file written before `unobserved` existed carries a
+    `researchers_grounded` from the old `total - len(unsearched)` subtraction,
+    so a broken-ledger case reads as a clean 4/4 there and still counts as
+    fully grounded. Only runs recorded after `summarize_search_grounding`
+    became positive-receipt-only are trustworthy.
     """
     present = [c["search_grounding"] for c in case_results if c.get("search_grounding")]
     if not present:
@@ -443,9 +418,9 @@ def invented_reason_report_lines(invented: Optional[Dict[str, Any]]) -> List[str
 def case_defect(exc: BaseException) -> Optional[str]:
     """The named production defect a failed case hit, or None (ai-private#33).
 
-    A truncated composer envelope used to read as score variance ("eval noise")
-    for weeks. It is a production failure mode, so a case that hits it records
-    the defect by name and the report counts it on its own line.
+    A truncated composer envelope is a production failure mode, not score
+    variance, so a case that hits it records the defect by name and the report
+    counts it on its own line.
     """
     if find_composer_truncation(exc) is not None:
         return TRUNCATION_EVENT
@@ -481,15 +456,12 @@ def count_scored_cases(result: Dict[str, Any]) -> int:
 def dataset_failure_reason(result: Dict[str, Any]) -> Optional[str]:
     """Why this dataset result should fail CI, or None if it passes.
 
-    "The judge scored nothing" is a failure in its own right (MYS-825). On
-    2026-08-09 the judge model began answering 404; because each case caught
-    its own scoring error, all 18 cases recorded ``scores: None`` and the run
-    still exited 0 under "✅ All evaluations completed successfully". A quality
-    gate that measured nothing must not report success — "no result" is the one
-    outcome that looks identical to a passing one, so it has to be called out
-    explicitly rather than inferred from the numbers nobody reads.
+    "The judge scored nothing" is a failure in its own right (MYS-825). Each
+    case catches its own scoring error, so a dead judge leaves every case at
+    ``scores: None`` and nothing else stops the run from exiting 0. A quality
+    gate that measured nothing must not report success.
 
-    An empty dataset (no cases at all) is NOT a failure; the caller reports
+    An empty dataset (no cases at all) is not a failure; the caller reports
     that separately as a configuration state.
     """
     if "error" in result:
@@ -523,13 +495,12 @@ def select_itinerary_datasets(
 ) -> tuple[List[str], List[Dict[str, str]]]:
     """Split registry entries into itinerary datasets vs. routed-away ones.
 
-    The scheduled runner only knows how to drive the itinerary (book→place)
-    workflow; datasets registered with any other ``flow`` (place_to_book,
+    The scheduled runner only drives the itinerary (book→place) workflow.
+    Datasets registered with any other ``flow`` (place_to_book,
     local_atmosphere, expansion) have dedicated runners and must not be fed
-    through this script — their cases would either all skip (failing CI) or,
-    worse, run through the wrong flow and produce plausible-but-bogus judge
-    scores. A missing ``flow`` means "itinerary" (registries written before
-    the field existed contain only itinerary datasets).
+    through this script: their cases would either all skip (failing CI) or run
+    through the wrong flow and produce plausible but bogus judge scores. A
+    missing ``flow`` means "itinerary".
 
     Returns:
         (selected_dataset_names, routed_entries) where each routed entry is
@@ -561,9 +532,9 @@ def _summarize_by_shape(case_results: List[Dict[str, Any]]) -> Dict[str, Any]:
         ]
         scored = [c for c in in_shape if c.get("scores")]
         # Evaluated-but-unscored cases (e.g. the judge omitted a demanded
-        # dimension and scoring failed) must stay VISIBLE in the cell — a
+        # dimension and scoring failed) must stay visible in the cell: a
         # shrinking n with no marker would be a silent case-count
-        # inconsistency replacing the silent dimension-count one (#229 review).
+        # inconsistency.
         n_unscored = len(in_shape) - len(scored)
         if not scored:
             shapes[shape_name] = {"n": 0, "n_unscored": n_unscored}
@@ -595,11 +566,6 @@ def select_spot_check_cases(
     day's evaluation flags the same cases. Only cases that completed with
     judge scores are eligible — a case the judge couldn't score needs a
     failure investigation, not a calibration label.
-
-    Args:
-        dataset_results: Per-dataset result dicts (each with case_results)
-        k: Maximum number of cases to flag
-        seed: Seed for deterministic selection
 
     Returns:
         List of flagged-case descriptors (dataset, item_id, run_name,
@@ -669,16 +635,11 @@ def enqueue_for_human_review(
 
 def select_first_region(region_analysis: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
-    Automated region selection for evaluation mode - Issue #97.
+    Automated region selection for evaluation mode (#97): the first region only.
 
-    Selects the first region from the analysis for deterministic evaluation.
-    This replaces the human-in-the-loop region selection needed for automation.
-
-    Args:
-        region_analysis: Region analysis dict from discovery workflow
-
-    Returns:
-        List containing the first region, or empty list if no regions
+    It replaces the human-in-the-loop region selection, so the evaluation is
+    deterministic. Returns a list with the first region, or an empty list if
+    there are no regions.
     """
     regions = region_analysis.get("regions", [])
 
@@ -702,16 +663,10 @@ def select_first_region(region_analysis: Dict[str, Any]) -> List[Dict[str, Any]]
 
 def select_all_regions(region_analysis: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
-    Automated region selection for evaluation mode — selects all regions.
+    Automated region selection for evaluation mode: all regions.
 
-    Returns all discovered regions so the composer builds a complete
-    multi-region itinerary.
-
-    Args:
-        region_analysis: Region analysis dict from discovery workflow
-
-    Returns:
-        List of all regions, or empty list if none found
+    The composer then builds a complete multi-region itinerary. Returns an
+    empty list if no region was found.
     """
     regions = region_analysis.get("regions", [])
 
@@ -740,16 +695,11 @@ async def run_evaluation_on_dataset(
     defer_judge: bool = False,
 ) -> Dict[str, Any]:
     """
-    Run evaluation on a Langfuse dataset.
+    Run evaluation on a Langfuse dataset and return the results summary.
 
     Args:
-        dataset_name: Name of the Langfuse dataset
-        config: Application configuration
         max_cases: Maximum number of test cases to evaluate
         item_ids: If provided, only evaluate items with these IDs
-
-    Returns:
-        Evaluation results summary
     """
     logger.info("starting_evaluation", dataset_name=dataset_name, max_cases=max_cases)
 
@@ -891,12 +841,10 @@ async def run_evaluation_on_dataset(
                             note="Workflow execution not implemented (see issue #95)",
                         )
                 finally:
-                    # MYS-951: the run is recorded as an EXPERIMENT (OTel
-                    # attributes) instead of through the deprecated
-                    # POST /dataset-run-items, retired 2026-11-16. Still in
-                    # `finally:` for the reason the old call was: a case that
-                    # raised is a case that RAN, and dropping it would make a
-                    # failing evalset look smaller rather than worse.
+                    # The run is recorded as an experiment (MYS-951). In
+                    # `finally:` because a case that raised still ran, and
+                    # dropping it would make a failing evalset look smaller
+                    # rather than worse.
                     link_experiment_item(
                         root_span,
                         run_name=run_name,
@@ -975,11 +923,11 @@ async def run_evaluation_on_dataset(
         # 100% of prod traffic takes (MYS-392). Gates read the shapes
         # separately — never a silent blend.
         "by_shape": _summarize_by_shape(case_results),
-        # Deterministic grounding roll-up (MYS-817). Kept OUT of the judge
-        # scores on purpose: it is a measured fact about whether the
-        # researchers searched, not an opinion about the output. None when no
-        # case reached discovery, so an all-zero block never reads as "nothing
-        # was grounded". No pass rule yet — see summarize_search_grounding.
+        # Deterministic grounding roll-up (MYS-817), kept out of the judge
+        # scores: it is a measured fact about whether the researchers
+        # searched, not an opinion about the output. None when no case reached
+        # discovery, so an all-zero block never reads as "nothing was
+        # grounded". No pass rule yet — see summarize_search_grounding.
         "search_grounding": aggregate_search_grounding(case_results),
         "grounding_guard": aggregate_grounding_guard(case_results),
         # Deterministic reading-highlight roll-up (prompt v7): are the
@@ -1023,14 +971,11 @@ async def _run_evaluation_case(
     Executes the full StoryLand workflow:
     1. Metadata extraction - identify book and author
     2. Discovery - find locations and group into travel regions
-    3. Automated region selection - Issue #97 (select first/all regions)
+    3. Automated region selection (first/all regions)
     4. Composition - create itinerary for selected region(s)
 
     Args:
-        input_data: Input from dataset item
-        expected_output: Expected output (if available)
         item_metadata: Metadata from dataset item (contains session_input with preferences)
-        config: Application configuration
         root_span: Langfuse root span (from item.run() context manager)
         prompt_version: Version `prompts` was loaded from, written on the traces
         defer_judge: Leave the case unscored; the batch judge scores it later
@@ -1158,12 +1103,9 @@ Find cities, landmarks, and author-related sites, then group them into practical
             )
             region_analysis = session.state.get("region_analysis", {})
 
-            # Deterministic grounding check (MYS-817). The judge scores output
-            # QUALITY and cannot tell a searched answer from a remembered one,
-            # which is how MYS-816 stayed invisible: a researcher that skips
-            # google_search still produces a plausible, well-scoring itinerary.
-            # Read off the plugin's ledger, which is populated regardless of
-            # whether Langfuse itself is enabled.
+            # Deterministic grounding check (MYS-817); the reason is in
+            # summarize_search_grounding. Read off the plugin's ledger, which
+            # is populated whether or not Langfuse itself is enabled.
             search_grounding = summarize_search_grounding(langfuse_plugin)
 
             logger.info(
@@ -1367,10 +1309,9 @@ Find cities, landmarks, and author-related sites, then group them into practical
                 # them, so the judge must not grade adherence to them either.
                 preferences = None
 
-                # quality_criteria deliberately NOT passed to the quality
-                # judge (MYS-586 ablation: the injection made books_v1 grade
-                # compliance-with-specifics, not quality — divergence −0.95
-                # with it, +0.07 without). Compliance is its own score below.
+                # quality_criteria is not passed to the quality judge: with
+                # it the judge grades compliance with specifics, not quality
+                # (MYS-586). Compliance is its own score below.
                 scores = await score_itinerary(
                     api_key=config.google_api_key,
                     book_title=exact_title,
@@ -1683,11 +1624,9 @@ async def run_all_evaluations(
     Run evaluations on specified or all available datasets.
 
     Args:
-        output_dir: Directory to save evaluation results
-        max_cases_per_dataset: Maximum cases to evaluate per dataset
-        dataset_names: List of dataset names to evaluate. If None, evaluates
-                      datasets found in evaluation/langfuse_datasets.json or
-                      defaults to ["storyland_eval", "books_v1"]
+        dataset_names: Datasets to evaluate. If None, the datasets found in
+                      evaluation/langfuse_datasets.json, or by default
+                      ["storyland_eval", "books_v1"]
         batch_judge: Score every case in one batch job after all of them ran
 
     Returns:
@@ -2036,7 +1975,6 @@ def main(argv: Optional[List[str]] = None):
         evaluated = result.get('evaluated_cases', 0)
         placeholders = result.get('placeholder_cases', 0)
         total_cases = result.get('total_cases', 0)
-        failed_cases = result.get('failed_cases', 0)
         skipped_cases = result.get('skipped_cases', 0)
 
         if evaluated > 0:
@@ -2046,7 +1984,7 @@ def main(argv: Optional[List[str]] = None):
         if skipped_cases > 0:
             print(f"SKIPPED: {skipped_cases} case(s) could not be parsed")
         if evaluated == 0 and placeholders == 0 and total_cases > 0:
-            print(f"Evaluated: 0 cases")
+            print("Evaluated: 0 cases")
 
         total_evaluated += evaluated
         total_placeholders += placeholders

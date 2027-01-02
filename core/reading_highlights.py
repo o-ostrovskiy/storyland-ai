@@ -1,9 +1,8 @@
-"""Reading highlights for the itinerary page, picked in code (prompt v7).
+"""Reading highlights for the itinerary page, picked in code.
 
 The page bolds up to two phrases per paragraph (storyland-web
-`HighlightedText`). Three live runs on 2026-11-25 showed that asking the
-composer to pick them while it writes gives generic picks ("central hub",
-"visual splendor") about half the time. So the choice is split:
+`HighlightedText`). A composer that picks them while it writes often picks
+generic phrases ("central hub", "visual splendor"). So the choice is split:
 
 * **Known names, by code.** The book's title, its author and its main
   characters (discovery's ``book_context.main_characters``) are bolded wherever
@@ -13,8 +12,8 @@ composer to pick them while it writes gives generic picks ("central hub",
   It is kept only if it appears verbatim and holds a name or number, the same
   rule the page applies.
 
-Main places are deliberately NOT bolded: a city name sits in the heading right
-above its own overview, so bolding it again guides the eye to nothing.
+Main places are not bolded: a city name sits in the heading right above its
+own overview, so bolding it again guides the eye to nothing.
 """
 
 from __future__ import annotations
@@ -117,7 +116,7 @@ _MD_BOLD_UNDERSCORE = re.compile(r"__(\S(?:.*?\S)?)__")
 _MD_STARS = re.compile(r"\*+")
 _SPACES = re.compile(r"[ \t]{2,}")
 
-# Text fields of a TripItinerary dict the page shows (Olga, 2026-12-09).
+# Text fields of a TripItinerary dict the page shows.
 _ITINERARY_TEXT_FIELDS = ("headline", "summary_text")
 _CITY_TEXT_FIELDS = ("overview",)
 _STOP_TEXT_FIELDS = ("reason", "book_hook", "notes", "filming_scene")
@@ -127,9 +126,9 @@ def strip_markdown_emphasis(text: Any) -> Any:
     """Drop markdown emphasis the model wrote anyway: ``**bold**``, ``*it*``, ``__b__``.
 
     The page bolds on its own (``*_highlights``), so every star in model text
-    is printed literally ("the narrative of **Jay Gatsby*", 2026-12-09).
-    Prompt v12 forbids markdown; this is the server-side net for when the model
-    ignores that. Non-strings are returned unchanged.
+    is printed literally ("the narrative of **Jay Gatsby*"). The prompt forbids
+    markdown; this catches a model that ignores that. Non-strings are returned
+    unchanged.
     """
     if not isinstance(text, str) or ("*" not in text and "__" not in text):
         return text
@@ -159,12 +158,10 @@ def strip_itinerary_markdown(itinerary: Any) -> Any:
 
 
 # A possessive the model wrote without its apostrophe: "William Thackers home",
-# "Tonys restaurant" (QA, Notting Hill, 2026-12-09; the trip_composer output
-# itself, Langfuse trace 93613ee6). Repaired only when all three hold, so a
-# real name ending in s ("Dickens house", "Tennessee Williams house") is never
-# touched:
+# "Tonys restaurant". Repaired only when all three hold, so a real name ending
+# in s ("Dickens house", "Tennessee Williams house") is never touched:
 # 1. the bare name is known: a book name, or a capitalized word that appears
-#    elsewhere in this journey WITHOUT the s ("Tony"); after a first name the
+#    elsewhere in this journey without the s ("Tony"); after a first name the
 #    whole name must be known that way ("William Thacker"), so "Tennessee
 #    Williams house" stays even when a "William" appears elsewhere;
 # 2. the next word is one of these nouns (a home, a place or a relation);
@@ -283,8 +280,8 @@ def names_from_state(state_accessor: Any) -> List[str]:
     )
 
 
-# A place name the model wrote all in lowercase ("long island", QA 2026-12-10,
-# The Great Gatsby 2013, Day 5). Only names of two or more words are restored:
+# A place name the model wrote all in lowercase ("long island"). Only names of
+# two or more words are restored:
 # a one-word place can be an ordinary word too ("Nice", "Reading", "Bath").
 def _place_names(itinerary: Any, book_context: Any) -> List[str]:
     found: List[str] = []

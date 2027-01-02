@@ -1,9 +1,9 @@
 """A place where only a screen adaptation was shot is never shown as a place of the book (storyland-ai-private#85).
 
-The journey for The Master and Margarita had St. Petersburg in it: the 2005 series was
-filmed there, and the novel never goes there. Such stops stay (Olga, 2026-11-17, the
-design of storyland-web#726: keep and label). The label that the site reads is the
-stop's ``type``, ``filming_location``.
+A book's journey can hold a city where only an adaptation was filmed (St. Petersburg for
+The Master and Margarita: the 2005 series was shot there, and the novel never goes there).
+Such stops stay and get a label. The label that the site reads is the stop's ``type``,
+``filming_location``.
 
 ``label_filming_only_stops`` makes a stop filming-only when one of these is sure:
 
@@ -12,8 +12,7 @@ stop's ``type``, ``filming_location``.
   the book or the author;
 * its own text says that it was used for filming and says nothing else
   (``_says_only_filmed``), and no research ties the place to the book or the author.
-  Liberty Park in The Stand (ai-private#170): the research knew the filming city and not
-  the park, so no label could help.
+  This covers a place that the research knows only by its filming city (ai-private#170).
 
 Such a stop is never ``literal`` or ``historical`` and has no ``book_hook`` (the page
 shows that line as "In the book").
@@ -172,7 +171,7 @@ def _parts(*texts: object) -> List[str]:
 
 def _is_there(stop: dict, town: object, place: dict) -> bool:
     """Does the researched ``place`` stand where the stop stands? London and Manchester
-    both have a Victoria Station (Codex on ai#401).
+    both have a Victoria Station (ai#401).
 
     The town above the stop is one that the place names, or the stop's address names the
     place's own town. A place outside any town is known by its region and its address. The

@@ -1,8 +1,7 @@
 """An "the author wrote it here" claim needs research that says so (storyland-ai-private#170).
 
-A journey through A Tale of Two Cities said of Dickens's Swiss chalet that he "wrote
-segments of the novel while working inside this structure". The chalet was a gift
-of 1864; the novel came out in 1859. Nothing compared the two.
+A stop can say that the author wrote the work there when the dates rule it out: Dickens's
+Swiss chalet was a gift of 1864, and A Tale of Two Cities came out in 1859.
 
 ``weaken_unsupported_writing_claims`` finds a sentence that says the author wrote this
 work at the stop, and looks for support in this discovery's research on that very
@@ -31,9 +30,9 @@ without its place ("Charles Dickens wrote segments of the novel"), and the stop 
 leaving a fragment stays and is logged (``writing_claims_left_uncut``). Nothing is added
 and no stop is removed.
 
-``WRITTEN_HERE_CHECK``: ``research`` (default; Olga, 2026-12-25: "softer first") is the
-rule above; ``dates`` also asks for a year where the research says that the work was
-written there; ``off`` checks nothing. Any other value counts as the default.
+``WRITTEN_HERE_CHECK``: ``research`` (default) is the rule above; ``dates`` also asks for
+a year where the research says that the work was written there; ``off`` checks nothing.
+Any other value counts as the default.
 """
 
 from __future__ import annotations

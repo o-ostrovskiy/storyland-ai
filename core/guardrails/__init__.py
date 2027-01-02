@@ -1,9 +1,9 @@
 """Output-tone / safety guardrails for reader-facing explanation text.
 
-Currently exposes the rec-explanation *tone* guardrail: the system-instruction
-clause that keeps every "why it fits" explanation focused on the book<->place
-fit, plus the deterministic, zero-spend output checker that strips any
-reader-directed judgement that slips through.
+Exposes the tone guardrail for recommendation explanations: the
+system-instruction clause that keeps every "why it fits" explanation on the
+fit between book and place, and the deterministic output checker (no model
+call) that strips any judgement of the reader that slips through.
 """
 
 from .tone_guardrail import (

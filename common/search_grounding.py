@@ -1,46 +1,36 @@
 """Search-grounding receipts from a grounded model response.
 
-Nothing read the model's search receipts before this module existed, which left
-one question unanswerable: the researcher prompts *instruct* the model to
-search, but nothing verified it ever did. A response answered from memory is
-otherwise indistinguishable from a searched one.
+The researcher prompts tell the model to search, but a response answered from
+memory looks the same as a searched one. ``extract_search_metadata`` returns
+None when a response involved no search, and the caller logs that.
 
-An absent receipt is therefore the load-bearing signal, not an edge case:
-``extract_search_metadata`` returns None precisely when a response involved no
-search, and the caller logs that.
+Gemini reports a search on one of two channels, depending on the request
+config, so both must be read:
 
-**Gemini reports the same fact on two mutually exclusive channels**, and which
-one you get depends on the request config — so reading only one makes a
-searching agent look like it skipped:
-
-* **Default** (built-in ``google_search``, no function declarations) ->
+* Default (built-in ``google_search``, no function declarations) ->
   ``grounding_metadata``: the queries run (``web_search_queries``) and the
   pages drawn on (``grounding_chunks[].web``).
-* **With** ``tool_config.include_server_side_tool_invocations`` -> explicit
+* With ``tool_config.include_server_side_tool_invocations`` -> explicit
   ``tool_call`` / ``tool_response`` parts on the response content, and
-  ``grounding_metadata`` comes back **None**.
+  ``grounding_metadata`` is None.
 
-That flag is not optional anywhere it appears: the Gemini API rejects a
-built-in tool alongside any function declaration without it (400
-INVALID_ARGUMENT), and ADK injects a ``set_model_response`` declaration into
-every agent that carries both ``tools`` and ``output_schema``. So any agent
-built that way reports exclusively on the second channel.
+The Gemini API requires that flag for a built-in tool beside any function
+declaration (400 INVALID_ARGUMENT without it), and ADK injects a
+``set_model_response`` declaration into every agent that has both ``tools``
+and ``output_schema``. Any such agent reports only on the second channel.
 
 The tool-call channel yields queries but no sources: ``tool_response`` carries
-only Google's ``search_suggestions`` chip markup, not the underlying pages, so
-there is nothing citable to attribute. A queries-only ``SearchMetadata`` is
-therefore a normal, fully-grounded result — not a degraded one.
+only Google's ``search_suggestions`` chip markup, not the pages. A
+queries-only ``SearchMetadata`` is therefore a normal, fully grounded result.
 
-Deliberately duck-typed (no ``google.genai`` / ADK import): the shapes here are
-plain attribute reads, so this is unit-testable against SimpleNamespace fakes
-and stays usable from either the plugin layer or the executor. Every read goes
-through ``getattr``-with-default because these are pydantic *declared* fields —
-the attribute always exists and the VALUE is what's missing, the same trap
-documented on ``LangfusePlugin._extract_token_usage``.
+The module imports neither ``google.genai`` nor ADK, so it can be tested
+against SimpleNamespace fakes. Every read uses ``getattr`` with a default
+because these are pydantic declared fields: the attribute always exists and
+only the value is missing.
 
-Lives in ``common/`` rather than ``core/`` because ``plugins.langfuse_plugin``
-is its first caller and ``core/__init__`` imports the executor, which imports
-the plugin back — a ``core`` home makes that a circular import.
+It lives in ``common/`` and not ``core/`` because ``plugins.langfuse_plugin``
+calls it, and ``core/__init__`` imports the executor, which imports the
+plugin: a ``core`` home would be a circular import.
 """
 
 from __future__ import annotations
@@ -83,9 +73,8 @@ class SearchSource:
     def host(self) -> str:
         """Hostname of ``uri`` ('' when unparseable).
 
-        Note: Gemini returns redirect URIs under a vertexaisearch host rather
-        than the publisher's own domain, so this is a coarse signal for logs —
-        useful for "are the sources varied", not for "which publisher".
+        Gemini returns redirect URIs under a vertexaisearch host, not the
+        publisher's own domain, so this does not say which publisher it was.
         """
         try:
             return urlparse(self.uri).hostname or ""
@@ -103,9 +92,7 @@ class SearchMetadata:
     def hosts(self) -> Tuple[str, ...]:
         """Distinct source hostnames, order-preserved.
 
-        Logs take these rather than full URIs: the URI set is long, and the
-        queries themselves embed user-supplied book titles, which the log
-        allowlist in ``common/logging.py`` exists to keep out of Sentry.
+        Logs take these instead of full URIs, which are long.
         """
         seen: list[str] = []
         for source in self.sources:
@@ -139,10 +126,10 @@ def _clean_queries(raw: object) -> Tuple[str, ...]:
 def _clean_sources(raw: object) -> Tuple[SearchSource, ...]:
     """Web sources from grounding chunks, deduped by URI, order preserved.
 
-    A chunk carrying no ``web`` block is skipped rather than treated as a
-    source: ``GroundingChunk`` also covers maps and retrieved-context
-    variants, and only the web one is a citable page. A web block with no
-    ``uri`` is likewise skipped — a title alone cannot be linked or verified.
+    A chunk with no ``web`` block is skipped: ``GroundingChunk`` also covers
+    maps and retrieved-context variants, and only the web one is a citable
+    page. A web block with no ``uri`` is skipped too, because a title alone
+    cannot be linked or verified.
     """
     if not isinstance(raw, (list, tuple)):
         return ()
@@ -172,15 +159,13 @@ def _clean_sources(raw: object) -> Tuple[SearchSource, ...]:
 def _clean_tool_call_queries(content: object) -> Tuple[str, ...]:
     """Search queries from server-side tool-call parts, order preserved.
 
-    The second reporting channel (see the module docstring): when
-    ``include_server_side_tool_invocations`` is on, the search surfaces as a
-    ``tool_call`` part rather than in ``grounding_metadata``.
+    This is the second reporting channel (see the module docstring).
 
-    Matched on the tool type rather than the part's position: a response may
-    interleave search calls with ordinary function calls (``set_model_response``
-    is itself one), and only ``GOOGLE_SEARCH*`` types are a web search. The
-    check is a substring on ``str(...)`` because the value arrives as an enum
-    whose exact member name is Google's to change.
+    Parts are matched on the tool type: a response may mix search calls with
+    ordinary function calls (``set_model_response`` is one), and only
+    ``GOOGLE_SEARCH*`` types are a web search. The check is a substring on
+    ``str(...)`` because the value is an enum whose member name Google may
+    change.
     """
     parts = _get(content, "parts")
     if not isinstance(parts, (list, tuple)):
@@ -202,15 +187,12 @@ def _clean_tool_call_queries(content: object) -> Tuple[str, ...]:
 def extract_search_metadata(response: object) -> Optional[SearchMetadata]:
     """Pull search receipts off a model response, from either channel.
 
-    Returns None when the response carries no usable grounding on *either*
-    channel — no queries and no web sources. That None is the "this response
-    did not search" signal; callers log it rather than treating it as a
-    routine empty value. Checking only ``grounding_metadata`` would report
-    every server-side-invocation agent as unsearched, which is the exact
-    defect this function exists to detect.
+    Returns None when the response has no queries and no web sources on
+    either channel. That None means "this response did not search", and
+    callers log it.
 
-    Never raises: this runs on every model response, and losing observability
-    is strictly better than failing a user's request over a shape change.
+    Never raises: this runs on every model response, and a shape change must
+    not fail a user's request.
     """
     try:
         metadata = _get(response, "grounding_metadata")

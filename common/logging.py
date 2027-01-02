@@ -14,14 +14,11 @@ import sys
 
 import structlog
 
-# Attribute keys safe to forward to Sentry Logs. ALLOWLIST, deliberately:
-# info/warning logs carry user-supplied content (book titles/authors,
-# local-atmosphere locations, place queries) and occasionally infra values
-# (connection strings) — the same classes of data api/sentry.py refuses to
-# attach to events (send_default_pii=False, max_request_body_size="never").
-# Unknown keys are DROPPED and recorded in `redacted_keys`, so a new log
-# site can never leak by default; extend this set only with keys that are
-# provably not user content or secrets.
+# Attribute keys that may be forwarded to Sentry. This is an allowlist because
+# logs carry user-supplied content (book titles, authors, locations, place
+# queries) and sometimes infra values (connection strings). Unknown keys are
+# dropped and named in `redacted_keys`, so a new log site cannot leak by
+# default. Add a key only when it can never hold user content or a secret.
 _SENTRY_SAFE_LOG_ATTR_KEYS = frozenset(
     {
         "level",
@@ -48,16 +45,12 @@ _SENTRY_SAFE_LOG_ATTR_KEYS = frozenset(
         "traces_sample_rate",
         "logs_enabled",
         "metrics_enabled",
-        # Search-grounding observability. All derived, never user content:
-        # agent/model names come from a fixed in-code vocabulary, the rest are
-        # counts and result hostnames. The search QUERIES are deliberately
-        # absent — they embed the user-supplied book title.
+        # Search grounding: agent and model names from a fixed in-code
+        # vocabulary, counts and result hostnames. The search queries are
+        # absent because they embed the user-supplied book title.
         "agent",
-        # Plural sibling of "agent": discovery_unverified_payloads names the
-        # researchers that skipped the search, and that offender list IS the
-        # event's actionable payload -- dropped, the Sentry log says only
-        # redacted_keys=agents and nobody can tell which researcher it was.
-        # Same fixed in-code vocabulary as "agent"; never user content.
+        # discovery_unverified_payloads names the researchers that skipped the
+        # search; same fixed vocabulary as "agent".
         "agents",
         "model",
         "query_count",
@@ -67,15 +60,13 @@ _SENTRY_SAFE_LOG_ATTR_KEYS = frozenset(
         "total",
         "kind",
         "captured_chars",
-        # Composer truncation diagnostics (ai-private#33, ADR #29): an SDK
-        # finish-reason enum name, the generated text's length and the retry
-        # attempt number. Never user content.
+        # Composer truncation (ai-private#33): an SDK finish-reason enum name,
+        # the generated text's length and the retry attempt number.
         "finish_reason",
         "output_length",
         "attempt",
         # SSE abandonment (sse_stream_abandoned, api/streaming.py): the route
-        # name, the last SSE event type sent, booleans and counts. All fixed
-        # in-code vocabulary or numbers, never user content.
+        # name, the last SSE event type sent, booleans and counts.
         "flow",
         "last_event",
         "result_sent",
@@ -86,11 +77,11 @@ _SENTRY_SAFE_LOG_ATTR_KEYS = frozenset(
 
 
 def _sentry_attributes(event_dict: dict) -> dict:
-    """The log fields that may leave the process, plus the NAMES of the others.
+    """The log fields that may leave the process, plus the names of the others.
 
-    One filter for both paths (ai-private#18). The error path used to forward
-    every field, and nearly every error site passes ``error=str(e)``: text that can
-    hold a keyed URL or what a reader typed.
+    One filter for both the log path and the error path (ai-private#18):
+    nearly every error site passes ``error=str(e)``, text that can hold a keyed
+    URL or what a reader typed.
     """
     attributes = {k: v for k, v in event_dict.items() if k in _SENTRY_SAFE_LOG_ATTR_KEYS}
     redacted = sorted(k for k in event_dict if k != "event" and k not in _SENTRY_SAFE_LOG_ATTR_KEYS)
@@ -101,21 +92,17 @@ def _sentry_attributes(event_dict: dict) -> dict:
 
 def _sentry_error_processor(logger, method_name, event_dict):
     """
-    Forward structlog events to Sentry: error/critical as EVENTS (alerting),
-    info/warning as Sentry LOGS (searchable), debug local-only. Every
+    Forward structlog events to Sentry: error/critical as events (alerting),
+    info/warning as Sentry Logs (searchable), debug stays local. Every
     non-debug event is also counted as the `log.events` metric with
-    {event, level} attributes — event names are a fixed vocabulary in code,
-    so cardinality is bounded and timeouts / cache hits / workflow failures
-    become chartable without per-site instrumentation.
+    {event, level} attributes; event names are a fixed vocabulary in code, so
+    cardinality is bounded.
 
     structlog here uses PrintLoggerFactory (straight to stdout), so the Sentry
-    SDK's stdlib logging integration never sees these events — without this
-    processor, handled workflow failures (caught + logger.error + streamed as
-    a WorkflowError) would stay docker-log-only. When called inside an except
+    SDK's stdlib logging integration never sees these events. Inside an except
     block the live exception is captured with its traceback; otherwise the
-    event message is captured. Every capture_*/logger call is a no-op unless
-    init_sentry() actually initialized the SDK (no SENTRY_DSN → no client),
-    so local dev and CI still never report.
+    event message is captured. Every call is a no-op unless init_sentry()
+    initialized the SDK, so local dev and CI never report.
     """
     if method_name in ("error", "critical", "exception"):
         import sentry_sdk
@@ -133,10 +120,8 @@ def _sentry_error_processor(logger, method_name, event_dict):
                 level = "critical" if method_name == "critical" else "error"
                 sentry_sdk.capture_message(str(event_dict.get("event")), level=level)
     elif method_name in ("info", "warning"):
-        # Ship info/warning to Sentry Logs (searchable, no alerting). Same
-        # PrintLoggerFactory rationale as above; no-op unless init_sentry ran
-        # with enable_logs. DEBUG stays local-only by design — full LLM
-        # prompts can appear at that level.
+        # No-op unless init_sentry ran with enable_logs. DEBUG stays local
+        # because full LLM prompts can appear at that level.
         from sentry_sdk import logger as sentry_logger
 
         attributes = _sentry_attributes(event_dict)
@@ -181,10 +166,8 @@ _LEVEL_NAMES = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 def resolve_log_level(level: str) -> tuple[int, bool]:
     """``(numeric level, whether the name was known)``.
 
-    storyland-ai-private#34: this was ``getattr(logging, level.upper(),
-    logging.INFO)``, so a mistyped LOG_LEVEL silently became INFO (and any
-    ``logging`` attribute, such as ``basicConfig``, was accepted as a level).
-    Unknown names still fall back to INFO, and ``configure_logging`` says so.
+    Only the five standard names are levels (storyland-ai-private#34). An
+    unknown name falls back to INFO, and ``configure_logging`` warns about it.
     """
     name = (level or "").strip().upper()
     if name in _LEVEL_NAMES:
@@ -241,21 +224,3 @@ def get_logger(name: str) -> structlog.BoundLogger:
         Structured logger instance
     """
     return structlog.get_logger(name)
-
-
-def setup_logger(name: str, level: int = logging.INFO) -> logging.Logger:
-    """
-    Set up a standard Python logger (backwards compatible).
-    """
-    logger = logging.getLogger(name)
-    if not logger.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(
-            logging.Formatter(
-                "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-                datefmt="%Y-%m-%d %H:%M:%S",
-            )
-        )
-        logger.addHandler(handler)
-        logger.setLevel(level)
-    return logger

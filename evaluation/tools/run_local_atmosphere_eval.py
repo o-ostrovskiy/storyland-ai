@@ -518,8 +518,7 @@ async def run(max_cases: Optional[int], register: bool, output_dir: str) -> Dict
     return summary
 
 
-# Release floor (2026-11-19 audit): the runner used to exit 0 at any score. 85% is the shared starting floor;
-# raise it once a few runs confirm the baseline.
+# Release floor: 85% is the shared starting floor; raise it once a few runs confirm the baseline.
 MIN_PASS_RATE = 0.85
 
 

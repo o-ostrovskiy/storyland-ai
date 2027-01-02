@@ -1,9 +1,8 @@
 """A region's name must be true of every town in it (storyland-ai-private#171).
 
-The region analyzer names a region after the book's main setting and then puts the
-author's birthplace or a filming town under it. So Geelong (Victoria) was offered
-under "New South Wales, Australia", and Wollongong, on Dharawal Country, under
-"Wiradjuri Country, New South Wales".
+The region analyzer names a region after the book's main setting and may then put the
+author's birthplace or a filming town under it: Geelong (Victoria) under "New South
+Wales, Australia", or Wollongong, on Dharawal Country, under "Wiradjuri Country".
 
 ``region_name_problems`` finds two kinds of false name:
 

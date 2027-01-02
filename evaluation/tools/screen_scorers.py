@@ -2,7 +2,7 @@
 
 The screen path's specific failure is saying "set here" about a place that was
 only a filming location: invisible in a demo, obvious to a fan. These scorers
-measure it from day one, offline, with no LLM judge.
+measure it offline, with no LLM judge.
 
 Two metrics, both in [0, 1]:
 
@@ -38,8 +38,7 @@ One check of the places linked to the work (ai-private#140), hard as well:
   case lists under ``never_linked`` (a filming place, the director's home); else 0.0. No
   linked stop makes no unsourced claim: 1.0, and most works have none. ``n_linked`` counts them.
 
-Two coverage checks (ai-private#141, Olga 2026-12-13: Star Wars came back as
-two Tunisian towns plus a palace from another film, The Grinch as two places):
+Two coverage checks (ai-private#141):
 
 * **place coverage** -- for a case that lists ``must_visit`` (the work's
   best-known real places), the share of them that the journey reaches: a
@@ -241,10 +240,10 @@ def named_claims(stops: List[Dict[str, Any]], required: List[Dict[str, str]]) ->
     """Share of the case's named places that are present AND carry the required claim.
 
     A named place that never appears counts as missed: the eval names it because
-    a good journey for that title goes there. Since 2026-12-10 one stop with the
-    claim is enough: QA 49 (2026-12-09) made a stop whose own text describes
-    filming ``filmed_here`` even in a city the story is set in, so a city-level
-    named place ("Bruges") now rightly holds both claims.
+    a good journey for that title goes there. One stop with the claim is enough:
+    a stop whose own text describes filming is ``filmed_here`` even in a city the
+    story is set in, so a city-level named place ("Bruges") rightly holds both
+    claims.
     """
     if not required:
         return 1.0

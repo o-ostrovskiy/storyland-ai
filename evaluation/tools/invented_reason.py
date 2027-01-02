@@ -1,32 +1,29 @@
 """A deterministic check for an invented reason (storyland-ai-private#75).
 
-Our Porto page once said: "The author's descriptions of Porto's historic
-riverside are so evocative that the city awarded him its Medal of Honour."
-The award is real; the reason is ours. None of the six judge dimensions looks
-for this, so this check does, with no model call and no running cost.
+Example: "The author's descriptions of Porto's historic riverside are so
+evocative that the city awarded him its Medal of Honour." The award is real;
+the reason is ours. None of the six judge dimensions looks for this, so this
+check does, with no model call and no running cost.
 
-It flags a sentence that joins a real-world event (an award, a medal, a
-statue, a street named after someone) to a literary judgement (evocative
-descriptions, vivid prose, a loving portrait) with a causal connective
-("because", "so ... that", "which is why", "earned"), with the connective
-between the two. A connective that opens the sentence ("Because his
-descriptions are so evocative, the city awarded him ...") counts when the
-judgement is in its clause, before the first comma, and the event comes after
-that comma. The same fact without the causal clause passes, and so does an
-ordinary causal sentence about a book's plot, which has no real-world event
-in it.
+It flags a sentence that joins a real-world event (an award, a statue, a
+street named after someone) to a literary judgement (evocative descriptions,
+vivid prose) with a causal connective ("because", "so ... that", "earned").
+``check_sentence`` holds the exact rule. The same fact without the causal
+clause passes, and so does an ordinary causal sentence about a book's plot,
+which has no real-world event in it.
 
-It is a tripwire, not a fact-checker: it finds the shape of the Porto
-sentence, not every unsupported claim. It reads word lists and word order, not
+It is a tripwire, not a fact-checker. It reads word lists and word order, not
 grammar, so it also flags two shapes that make no causal claim about the
 writing (known limits; the flag is a report line, never a gate):
 - the judgement describes the event's subject, not its cause: "Porto's
   riverside, so vividly described by Zimler, earned UNESCO status in 1996."
 - the "so ... that" clause has another result, and the event follows in a
   separate clause: "His descriptions of Porto are so evocative that readers
-  flock there, and he won a prize." It runs in the unit suite over recorded
-place->book blurbs and as a report line in the scheduled eval. It is not an
-always-on check over production output.
+  flock there, and he won a prize."
+
+It runs in the unit suite over recorded place->book blurbs and as a report
+line in the scheduled eval. It is not an always-on check over production
+output.
 """
 
 from __future__ import annotations

@@ -14,7 +14,6 @@ BEFORE any real Gemini/Runner call -- so this never needs live model access,
 while still exercising the exact write this ticket fixes.
 """
 
-import pytest
 
 from core.events import JobStarted
 from core.types import ExecutorConfig

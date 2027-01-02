@@ -1,30 +1,24 @@
 """
 Application-level load-shedding for the expensive AI endpoints.
 
-The discovery chain (``/discover``, ``/compose``, ``/expand``,
-``/local-atmosphere``, ``/recommend-books``, ``/place-to-book``) drives a full
-multi-agent Gemini workflow per call on a single-process uvicorn box. Without a
-guard, one authenticated caller (or a misbehaving gateway) can issue unbounded
-distinct-query searches and run many heavy chains in parallel — inflating Gemini
-spend and exhausting the one Lightsail box (OOM / cascading workflow timeouts).
-The result cache only absorbs *identical* repeats, not a flood of distinct
-titles.
+Each call to the discovery chain (``/discover``, ``/compose``, ``/expand``,
+``/local-atmosphere``, ``/recommend-books``, ``/place-to-book``) runs a full
+multi-agent Gemini workflow on a single-process uvicorn box. The result cache
+absorbs only identical repeats, so a flood of distinct titles from one caller
+could inflate Gemini spend and exhaust the box.
 
-Two independent, in-process, additive guards live here. Both are config-gated
-and **disabled by default** (limit ``<= 0``), so production behaviour is
-unchanged until limits are set via env — additive and reversible:
+Two independent in-process guards live here. Both are disabled by default
+(limit ``<= 0``) and are switched on through env:
 
-1. :class:`SlidingWindowRateLimiter` — per-identity request-rate cap. Caps the
-   number of requests one user/IP may make per rolling window (HTTP 429 when
-   exceeded). Bounds worst-case spend per caller.
-2. :class:`InFlightLimiter` — bounded concurrent-in-flight cap. Limits how many
-   heavy chains run at once (HTTP 503 when full). It **sheds** load immediately
-   rather than queueing, so excess requests fail fast instead of piling onto the
-   single event loop.
+1. :class:`SlidingWindowRateLimiter` caps the requests one user or IP may
+   make per rolling window (HTTP 429 when exceeded).
+2. :class:`InFlightLimiter` caps how many heavy chains run at once (HTTP 503
+   when full). It rejects excess requests at once instead of queueing them
+   onto the single event loop.
 
-Single-process design note: a plain ``int`` counter and per-key ``deque`` are
-safe here because the asyncio event loop is single-threaded and none of these
-methods ``await`` between the capacity check and the mutation.
+A plain ``int`` counter and a per-key ``deque`` are safe here because the
+asyncio event loop is single-threaded and none of these methods ``await``
+between the capacity check and the mutation.
 """
 
 from __future__ import annotations

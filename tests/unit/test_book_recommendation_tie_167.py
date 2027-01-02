@@ -10,7 +10,6 @@ import pytest
 
 import core.executor as executor_module
 from agents.book_ties import drop_untied_books, names_a_tie
-from agents.orchestrator import create_book_recommendation_workflow
 from core.events import BookRecommendationsReady
 from core.executor import APP_NAME, WorkflowExecutor
 from core.session_state import SessionStateKeys

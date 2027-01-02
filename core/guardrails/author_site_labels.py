@@ -1,10 +1,10 @@
-"""An author site or a visitor experience is never "in the book" (QA 2026-12-09).
+"""An author site or a visitor experience is never "in the book".
 
-Rebecca's journey labeled the "Daphne du Maurier Literary Centre" ``literal``,
-so the page called a visitor centre "In the book". The book never names it:
-it is a place about the author. Discovery already knows that. The creator
-researcher lists it under ``author_sites``, or the landmark formatter labels
-it ``experience`` (prompt v8). Only the composer's own ``match_type`` lost it.
+A visitor centre about the author (the "Daphne du Maurier Literary Centre" in
+a Rebecca journey) is not a place the book names. Discovery knows that: the
+creator researcher lists it under ``author_sites``, or the landmark formatter
+labels it ``experience``. The composer's own ``match_type`` can still call it
+``literal``, which the page shows as "In the book".
 
 ``cap_literal_on_author_sites`` lowers ``literal`` to ``historical`` (tied to
 the book's history or its author) on a book stop whose name matches one of

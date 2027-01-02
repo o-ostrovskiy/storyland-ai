@@ -1,31 +1,18 @@
 """Persistent, async-safe TTL cache backed by ``diskcache`` (SQLite on disk).
 
-This is the persistent sibling of the in-process :class:`core.cache.TTLCache`.
-It exposes the *same* async interface (``get`` / ``set`` / ``clear`` /
-``close`` / ``len``) so it is a drop-in replacement for the Discovery result
-cache, but stores entries in a SQLite database under a directory that is mounted
-on a docker volume. Entries therefore survive:
+The persistent sibling of the in-process :class:`core.cache.TTLCache`, with the
+same async interface (``get`` / ``set`` / ``clear`` / ``close`` / ``len``). It
+stores entries in a SQLite database under a directory mounted on a docker
+volume, so they survive a container restart and a redeploy, and all worker
+processes on the box share them.
 
-* container restart, and
-* redeploy (image rebuild),
-
-which fixes the cold-on-restart failure mode where every deploy re-paid live
-Gemini + Google Books cost. A single on-disk store is also shared across worker
-processes on the box, so a hit computed by one worker serves them all.
-
-Design notes:
-
-* ``diskcache`` is synchronous, so every operation is dispatched to a worker
-  thread via ``asyncio.to_thread`` to avoid blocking the event loop.
-* TTL is enforced by diskcache's per-entry ``expire``; staleness is bounded by
-  the TTL exactly as before.
-* Growth is bounded by a byte ``size_limit`` derived from ``max_entries`` with
-  least-recently-used eviction. The bound moves from an exact entry *count* (the
-  old process-local dict) to an equivalent on-disk *byte budget* — the right
-  primitive for a shared, persistent store. Region-analysis entries are small
-  (a few KB), so the budget comfortably holds ``max_entries`` of them.
-* Values are returned as-is; callers cache only already-validated data, so a hit
-  can never introduce a new fabrication (identical guarantee to TTLCache).
+* ``diskcache`` is synchronous, so every operation runs in a worker thread
+  (``asyncio.to_thread``) and does not block the event loop.
+* TTL is enforced by diskcache's per-entry ``expire``.
+* Growth is bounded by a byte ``size_limit`` derived from ``max_entries``, with
+  least-recently-used eviction. The bound is a byte budget, not an exact entry
+  count.
+* Values are returned as-is. Callers cache only validated data.
 """
 
 from __future__ import annotations

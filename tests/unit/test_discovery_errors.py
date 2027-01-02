@@ -15,8 +15,6 @@ import json
 
 import pytest
 
-from google.adk.events import Event
-from google.adk.events.event_actions import EventActions
 from google.adk.workflow import Workflow
 
 from core.discovery_errors import (
@@ -28,7 +26,6 @@ from core.discovery_errors import (
 )
 from core.events import RegionsReady, WorkflowError, WorkflowComplete
 from core.types import ExecutorConfig
-from core.session_state import SessionStateKeys
 
 # The opaque strings that must NEVER reach a client.
 _LEAK_MARKERS = ("TaskGroup", "ExceptionGroup", "sub-exception", "Traceback")

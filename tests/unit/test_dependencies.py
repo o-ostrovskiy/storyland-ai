@@ -16,7 +16,6 @@ intended 2.x line, turning a latent supply-chain risk into a red test.
 
 from importlib import metadata
 
-import pytest
 from packaging.version import Version
 
 

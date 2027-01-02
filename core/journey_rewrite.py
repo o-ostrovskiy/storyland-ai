@@ -1,15 +1,13 @@
-"""Rewrite a saved journey's text and keep its stops (services#378, 2026-12-10).
+"""Rewrite a saved journey's text and keep its stops (services#378).
 
-Olga: «Мы все пересчитываем… И текст тоже переписываем.» Every Library journey
-goes to prod with current text. For some journeys the old stops are better
-than a fresh composition (Harry Potter's Glenfinnan Viaduct, The Raven's
-Richmond and Charlottesville), so this rewrites only the words a reader reads:
-the headline, the opening, each town's overview, each stop's reason, hook and
-tip (``notes``), and the travel note. Towns, stops, order, days, addresses, labels and screen
-claims are kept exactly; code checks that, and refuses an answer that changed
-them or still writes the old language ("This itinerary", "Tailored for",
-"your preference", a budget or pace line) anywhere in the journey's text, the
-tips included (QA 155), or opens with the stock "This journey…" (QA 156).
+For some journeys the saved stops are better than a fresh composition, so this
+rewrites only the words a reader reads: the headline, the opening, each town's
+overview, each stop's reason, hook and tip (``notes``), and the travel note.
+Towns, stops, order, days, addresses, labels and screen claims are kept
+exactly. Code checks that, and refuses an answer that changed them, that still
+writes the old language ("This itinerary", "Tailored for", "your preference",
+a budget or pace line) anywhere in the journey's text, or that opens with the
+stock "This journey…".
 """
 
 from __future__ import annotations
@@ -33,8 +31,7 @@ from core.reading_highlights import (
 logger = get_logger("storyland.core.journey_rewrite")
 
 #: The rewrite prompt's version: agents/prompts/<version>.json holds every fixed
-#: word of it (2026-12-13, "every prompt we use must be versioned"). A wording
-#: change is a new file and a bump here, with an entry in
+#: word of it. A wording change is a new file and a bump here, with an entry in
 #: evaluation/PROMPT_CHANGELOG.md and a run of ``make eval-journey-rewrite``.
 JOURNEY_REWRITE_PROMPT_VERSION = "journey_rewrite_v3"
 _PROMPTS_DIR = Path(__file__).resolve().parents[1] / "agents" / "prompts"
@@ -57,28 +54,24 @@ def journey_rewrite_prompt_hash(version: str = JOURNEY_REWRITE_PROMPT_VERSION) -
 OLD_LANGUAGE = re.compile(
     r"\bthis itinerary\b|\btailored (?:for|to)\b|\byour preferences?\b|\bbudget\b|\bmoderate pace\b|"
     r"\brelaxed pace\b|\bfast-paced\b|\bbudget-conscious\b|\bpace\b|\bpreferences?\b|\btravel style\b|"
-    # QA 162 (Olga, 2026-12-10: "journey", never "trip", everywhere on the site).
+    # QA 162: "journey", never "trip", everywhere on the site.
     r"\btrips?\b",
     re.IGNORECASE,
 )
-#: QA 156 and 161: a sentence that talks about the journey instead of the
-#: story. Any sentence of the opening, the headline, a town's overview or the
-#: travel note, not only the first: after QA 156, eight of nine openings moved
-#: "This journey follows…" to their second sentence.
+#: QA 156: a sentence that talks about the journey instead of the story. Any
+#: sentence of the opening, the headline, a town's overview or the travel
+#: note, not only the first.
 STOCK_OPENING = re.compile(
     r"(?:^|[.!?:;]\s+)(?:this|the|our|your)\s+(?:journey|trip|route|itinerary|tour)\b|\byou will (?:see|visit|walk|follow)\b",
     re.IGNORECASE,
 )
 #: QA 161: the opening is about the story, so it does not name the journey at
-#: all. Told only "no sentence starts with This journey", the model wrote it in
-#: the second sentence eight times out of nine, three tries each.
+#: all.
 FRAME_WORD = re.compile(r"\b(?:journey|journeys|trip|trips|route|routes|itinerary|tour)\b", re.IGNORECASE)
-#: ai-private#183 (Olga's rule): no text says that a story is "set in" a place. "Prague
-#: serves as the location for the scenes set in Zurich" was on prod. The story has to be
-#: what is set: "Lines from the book are set in the pavement", "a series of plaques is set
-#: in the wall", "Emma is set on finding a husband", "a film set in Malta" and "the fog sets
-#: the scene" are ordinary sentences, and each false hit costs a paid rewrite
-#: (``_story_set_in``).
+#: ai-private#183: no text says that a story is "set in" a place ("the scenes set in
+#: Zurich"). The story has to be what is set: "Lines from the book are set in the
+#: pavement", "Emma is set on finding a husband" and "a film set in Malta" are ordinary
+#: sentences, and each false hit costs a paid rewrite (``_story_set_in``).
 _STORY = (
     r"(?:scenes?|stor(?:y|ies)|novels?|novellas?|books?|films?|movies?|series(?!\s+of\b)|chapters?|episodes?|plots?|"
     r"memoirs?|plays?|poems?|tales?|sagas?|sequences?|finale|adaptation)"
@@ -93,10 +86,9 @@ _WHERE = rf"(?:in\b{_NO_PLACE}|(?:on|at)\s+{_NAME})"
 #: Before the story's word: then something else is set ("Lines from the book are set").
 _PART_OF_IT = re.compile(r"\b(?P<of>from|of|in|to|by|with|on|about)\s+(?:(?:the|this|that|his|her|its|their|a|an)\s+)?$", re.IGNORECASE)
 _SHARE = re.compile(r"\b(?:much|most|half|parts?|all|some|rest|bulk|third|quarter|end|beginning|opening|start)\s+$", re.IGNORECASE)
-#: QA 167 (design review round 8): stock travel words and the AI fingerprints
-#: from storyland_marketing's ANTI-AI-WRITING-GUIDE §1, §1b ("real" and its
-#: family) and §1c (travel-copy clichés). "Towering peaks echo the isolation and
-#: grandeur…" on Atlas Shrugged read as generated.
+#: QA 167: stock travel words and the AI fingerprints from storyland_marketing's
+#: ANTI-AI-WRITING-GUIDE §1, §1b ("real" and its family) and §1c (travel-copy
+#: clichés).
 STOCK_WORDS = re.compile(
     r"\b(?:hidden gems?|off the beaten path|tucked away|treasure trove|nestled|bustling|sprawling|lush|serene|"
     r"picturesque|quaint|charming|breathtaking|stunning|unforgettable|magical(?! realism)|enchanting|iconic|"
@@ -142,11 +134,10 @@ IMPERATIVE = re.compile(
 MODEL_CLAIM = re.compile(r"\b(?:served as|serves as|was|were|is|are)\s+(?:the|a)\s+(?:\w+\s+)?(?:model|inspiration)\b", re.IGNORECASE)
 ATTRIBUTED = re.compile(r"\b(?:readers|often|said|believed|thought|named|likely|may|might|according)\b", re.IGNORECASE)
 #: ai-private#143: a film's "story happens here" stop whose text says the film
-#: was shot there ("The film used these spaces…" at Sands Point, while The
-#: Great Gatsby 2013 was shot in Sydney). Deliberately not ``_FILMING_TEXT`` in
-#: core/guardrails/screen_claims.py: that one DEMOTES the stop to filmed_here,
-#: which then drops it for having no scene, and the story place is lost. Here
-#: the stop stays and only its text is rewritten.
+#: was shot there ("The film used these spaces…"). Not ``_FILMING_TEXT`` from
+#: core/guardrails/screen_claims.py: that one demotes the stop to filmed_here,
+#: which then drops it for having no scene. Here the stop stays and only its
+#: text is rewritten.
 FILMED_CLAIM = re.compile(
     r"\b(?:the\s+)?(?:film|movie|production|filmmakers?|crew|director)\s+(?:used|uses|shot|filmed|showed|shows|recreated|captured)\b"
     r"|\b(?:location|locations|set|spaces?)\s+used\s+(?:for|as|to)\b"
@@ -160,9 +151,8 @@ _YEAR = re.compile(r"\b(1[0-9]{3}|20[0-9]{2})\b")
 
 
 def new_years(old: dict, old_note: str, new: dict, new_note: str) -> list[str]:
-    """Years the rewrite added. QA 169: "Ayn Rand visited Ouray in 1951" came
-    from the prompt's own example, and 1816 and 1985 arrived with no source;
-    a text-only rewrite adds no new fact, so no new year either."""
+    """Years the rewrite added (QA 169). A text-only rewrite adds no new fact,
+    so no new year either."""
     before = set(_YEAR.findall(" ".join(_texts(old) + [old_note or ""])))
     return sorted(set(_YEAR.findall(" ".join(_texts(new) + [new_note or ""]))) - before)
 
@@ -172,7 +162,7 @@ _NOT_PROSE = {"name", "address", "country", "type", "source", "match_type", "gro
               "time_of_day", "screen_claim", "url", "image_url", "place_id"}
 #: Prose that the rewrite sends along and never changes (``merge``). A word in it is no
 #: reason to ask for a rewrite: the answer would be refused three times for a text it may
-#: not touch, and the reader would lose the good new texts too (Codex on ai#401).
+#: not touch, and the reader would lose the good new texts too (ai#401).
 _KEPT_AS_IS = {"filming_scene", "world_name"}
 _BROKEN = re.compile(r"%[0-9a-fA-F]{2}|�|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
@@ -224,9 +214,7 @@ def _story_set_in(text: str, title: str = "") -> Optional[re.Match]:
 
 def old_phrases(itinerary: dict, travel_note: str = "", title: str = "") -> list[str]:
     """The banned phrases the old text itself uses, so the prompt can name them.
-    Told only the rules, the model copied "the real places that inspired…" and a
-    town overview's "You will see…" from the old text three tries in a row (7 of
-    24 Library journeys, 2026-12-11)."""
+    Told only the rules, the model copies such phrases from the old text."""
     titled = re.compile(rf"\b{re.escape(title.strip())}\b", re.IGNORECASE) if title.strip() else None
     found: list[str] = []
     for text in _texts(itinerary) + _texts(travel_note):
@@ -434,7 +422,7 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
         raise RewriteError(
             f"stock opening: summary_text tells the reader to {command.group(1)!r}; write statements about the story"
         )
-    word = FRAME_WORD.search(opening := itinerary.get("summary_text") or "")
+    word = FRAME_WORD.search(itinerary.get("summary_text") or "")
     if word:
         raise RewriteError(
             f"stock opening: the word {word.group(0)!r} in summary_text; write it about the characters and places only"
@@ -442,8 +430,7 @@ def check(itinerary: dict, travel_note: str, title: str = "") -> None:
     for where, text in framing:
         hit = STOCK_OPENING.search(text or "")
         if hit:
-            # Named, so the retry can say which text to change: the model kept a
-            # travel note's "This journey…" three times when told only the phrase.
+            # The text is named, so the retry can say which one to change.
             raise RewriteError(
                 f"stock opening: {hit.group(0).strip(' .!?:;')!r} in {where}; "
                 "rewrite that sentence about the story and its places"
@@ -512,14 +499,12 @@ async def rewrite_journey_text(
 
     ``generate(prompt) -> str`` is the model call (``gemini_generate`` in
     production). An unusable answer is tried again, up to ``attempts`` calls in
-    all, and each retry tells the model why the last answer was refused (a
-    "You will see" opening came back three times out of nine without it); then
+    all, and each retry tells the model why the last answer was refused; then
     RewriteError.
 
     ``travel_note=None`` is a journey with no travel note (a fresh composition,
     QA 186): none is asked for, and any the model writes anyway is dropped
-    unchecked. On staging, three tries of a fresh Jamaica Inn composition were
-    each refused for a "This journey…" travel note that nothing would show.
+    unchecked, because nothing would show it.
     """
     if not isinstance(itinerary, dict) or not itinerary.get("cities"):
         raise RewriteError("no journey to rewrite")

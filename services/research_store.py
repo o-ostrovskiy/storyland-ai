@@ -6,8 +6,8 @@ Two tables in one file, ``<CACHE_DIR>/research/research.db``:
 * ``places``: one row per place per work (``PlaceEntity``), plain columns, so
   the knowledge graph can read it with SQL.
 
-Rows are kept for good (Olga, 2026-12-16). ``found_at`` is when the SEARCH ran;
-neither reuse nor reformatting moves it.
+Rows are kept for good. ``found_at`` is when the search ran; neither reuse nor
+reformatting moves it.
 """
 
 from __future__ import annotations
@@ -90,17 +90,19 @@ class ResearchStore:
     def migrate_work_ids(self) -> int:
         """Give every row the ``work_id`` that today's rules give its work; return how many moved.
 
-        Runs on every start, and changes nothing once every id is current, so it
-        is safe to run again. ADR #54 changed the title key, so rows saved
-        before it can carry an old id. The id is computed from each place row's
-        own kind, title and creator. A finding stores no title, so it takes the
-        new id of the old one: the new title key folds the old one, so an old
-        id never stands for two works. A finding whose work has no place row
-        yet (a book that failed its region checks) keeps its old id until it is
-        read: ``ResearchRun`` then moves it. A moved place that repeats one
-        already saved under the new id (same researcher, kind, role, name and
-        city) is dropped, so the work keeps one row per place, the one saved
-        under the new id.
+        Runs on every start and changes nothing once every id is current. Rows
+        saved before a change to the title key (ADR #54) can carry an old id.
+
+        * A place row's id is computed from its own kind, title and creator.
+        * A finding stores no title, so it takes the new id of its old one.
+          The new title key folds the old one, so an old id never stands for
+          two works.
+        * A finding whose work has no place row yet (a book that failed its
+          region checks) keeps its old id until it is read: ``ResearchRun``
+          then moves it.
+        * A moved place that repeats one already saved under the new id (same
+          researcher, kind, role, name and city) is dropped, so the work keeps
+          one row per place.
         """
         with self._lock, self._db:
             works = self._db.execute(

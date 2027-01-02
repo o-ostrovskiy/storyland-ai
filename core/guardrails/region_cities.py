@@ -1,8 +1,8 @@
 """A region holds only cities that the discovery found (storyland-ai-private#47).
 
 The region analyzer groups the discovered cities with its own knowledge of the
-world, and nothing checked its list. A city no researcher named could be offered
-to the reader as part of the book's world, and then be saved and replayed.
+world, so it can add a city that no researcher named. This check keeps such a
+city from being offered to the reader, saved and replayed.
 
 A city stays when one of this discovery's outputs names it: the city list, a
 landmark, an author site or the book's context. Names are compared as whole

@@ -20,7 +20,6 @@ no network or credentials are involved.
 
 from types import SimpleNamespace
 
-import pytest
 
 from plugins.langfuse_plugin import LangfusePlugin
 
