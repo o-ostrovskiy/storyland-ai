@@ -104,10 +104,7 @@ class TestModelDefault:
         for k, v in {
             "GOOGLE_API_KEY": "k",
             "USE_DATABASE": "false",
-            "SESSION_MAX_EVENTS": "100",
-            "MAX_CONTEXT_TOKENS": "1000",
             "WORKFLOW_TIMEOUT": "300",
-            "AGENT_TIMEOUT": "60",
             "LOG_LEVEL": "INFO",
             "ENABLE_ADK_DEBUG": "false",
         }.items():

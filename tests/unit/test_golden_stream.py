@@ -85,8 +85,8 @@ def _make_executor(monkeypatch):
     from core.executor import WorkflowExecutor
     from services.session_service import create_session_service
 
-    monkeypatch.setattr(ex, "create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow"))
-    monkeypatch.setattr(ex, "create_book_to_place_composition_workflow", lambda *a, **k: Workflow(name="stub_workflow"))
+    monkeypatch.setattr("core.flows.discovery.create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow"))
+    monkeypatch.setattr("core.flows.composition.create_book_to_place_composition_workflow", lambda *a, **k: Workflow(name="stub_workflow"))
 
     config = ExecutorConfig(
         model_name="gemini-2.0-flash",
@@ -301,10 +301,10 @@ class TestComposerExplicitGrounding:
         from services.session_service import create_session_service
 
         monkeypatch.setattr(
-            ex, "create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
+            "core.flows.discovery.create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
         )
         monkeypatch.setattr(
-            ex, "create_book_to_place_composition_workflow", lambda *a, **k: Workflow(name="stub_workflow")
+            "core.flows.composition.create_book_to_place_composition_workflow", lambda *a, **k: Workflow(name="stub_workflow")
         )
         config = ExecutorConfig(
             model_name="gemini-2.0-flash",

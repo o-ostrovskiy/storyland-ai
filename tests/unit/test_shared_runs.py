@@ -241,7 +241,7 @@ async def test_a_result_that_may_not_be_cached_is_not_shared(monkeypatch):
     desk = Desk(monkeypatch)
     film = {"work": WorkRef(kind="film", title="Rebecca", creator="Alfred Hitchcock"), "author": "Alfred Hitchcock"}
     desk.unsearched.add("landmark_researcher")
-    monkeypatch.setattr("core.executor.keep_evidenced_screen_regions", lambda analysis, *_: (analysis, []))
+    monkeypatch.setattr("core.flows.discovery.keep_evidenced_screen_regions", lambda analysis, *_: (analysis, []))
     first = await desk.first_reader(**film)
     second = await desk.arrive(**film)
     await desk.finish(first, second)

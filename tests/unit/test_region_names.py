@@ -8,7 +8,6 @@ import time
 
 import pytest
 
-import core.executor as ex
 from core.disk_cache import DiskTTLCache
 from core.events import RegionsReady
 from core.guardrails.region_names import correct_region_names, region_name_problems
@@ -197,7 +196,7 @@ async def test_the_region_checks_never_block_the_event_loop(monkeypatch):
         return analysis
 
     threads = []
-    monkeypatch.setattr(ex, "correct_region_names", slow)
+    monkeypatch.setattr("core.flows.discovery.correct_region_names", slow)
     desk = FlowDesk(monkeypatch)
     await desk.run("discover", "Ulysses", "James Joyce")
     await desk.run("discover", "Ulysses", "James Joyce")

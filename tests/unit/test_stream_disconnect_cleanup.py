@@ -267,7 +267,7 @@ def _make_executor(monkeypatch, tmp_path, runner_behavior):
     from services.session_service import create_session_service
 
     monkeypatch.setattr(
-        ex, "create_book_to_place_discovery_workflow",
+        "core.flows.discovery.create_book_to_place_discovery_workflow",
         lambda *a, **k: Workflow(name="stub_workflow"),
     )
 

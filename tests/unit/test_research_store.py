@@ -17,7 +17,6 @@ from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
 import agents.orchestrator as orchestrator
-import core.executor as ex
 from agents.prompts import load_prompts
 from agents.saved_research import ResearchRun, finding_from_responses, replay, work_id
 from common.search_grounding import extract_search_metadata, is_reused_research
@@ -111,7 +110,7 @@ class World:
             }
             return workflow
 
-        monkeypatch.setattr(ex, "create_book_to_place_discovery_workflow", build)
+        monkeypatch.setattr("core.flows.discovery.create_book_to_place_discovery_workflow", build)
         settings = {"cache_enabled": False, "research_store_enabled": True, **config}
         self.executor = WorkflowExecutor(
             config=ExecutorConfig(model_name="gemini-test", google_api_key="k", **settings),
@@ -445,8 +444,8 @@ def test_the_app_turns_it_on_and_cache_enabled_turns_it_off(monkeypatch):
     from common.config import load_config
 
     for key, value in {
-        "GOOGLE_API_KEY": "k", "USE_DATABASE": "false", "SESSION_MAX_EVENTS": "1", "MAX_CONTEXT_TOKENS": "1",
-        "WORKFLOW_TIMEOUT": "1", "AGENT_TIMEOUT": "1", "LOG_LEVEL": "INFO", "ENABLE_ADK_DEBUG": "false",
+        "GOOGLE_API_KEY": "k", "USE_DATABASE": "false",
+        "WORKFLOW_TIMEOUT": "1", "LOG_LEVEL": "INFO", "ENABLE_ADK_DEBUG": "false",
     }.items():
         monkeypatch.setenv(key, value)
     for key in ("RESEARCH_STORE_ENABLED", "CACHE_ENABLED"):

@@ -32,7 +32,7 @@ class TestBookMetadataPersistsAcrossGetSession:
                 "before this, and this test must not need a real Gemini call"
             )
 
-        monkeypatch.setattr(ex, "create_book_to_place_discovery_workflow", _boom)
+        monkeypatch.setattr("core.flows.discovery.create_book_to_place_discovery_workflow", _boom)
         monkeypatch.setattr(ex, "Runner", _boom)
 
         session_service = create_session_service(use_database=False)
@@ -76,7 +76,7 @@ class TestBookMetadataPersistsAcrossGetSession:
                 "Gemini call"
             )
 
-        monkeypatch.setattr(ex, "create_local_atmosphere_workflow", _boom)
+        monkeypatch.setattr("core.flows.local_atmosphere.create_local_atmosphere_workflow", _boom)
         monkeypatch.setattr(ex, "Runner", _boom)
 
         session_service = create_session_service(use_database=False)

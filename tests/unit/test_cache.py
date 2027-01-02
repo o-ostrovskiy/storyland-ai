@@ -100,7 +100,7 @@ class TestDiscoveryCacheKey:
         # same book again (ADR #53). Once the block says something, they do.
         epic, cozy = {"mood": "epic"}, {"mood": "cozy"}
         assert self._key("Dune", "Herbert", epic) == self._key("Dune", "Herbert", None)
-        monkeypatch.setattr("core.executor.preferences_block", lambda p: str(p or ""))
+        monkeypatch.setattr("core.flows.discovery.preferences_block", lambda p: str(p or ""))
         assert self._key("Dune", "Herbert", epic) != self._key("Dune", "Herbert", cozy)
         assert self._key("Dune", "Herbert", epic) != self._key("Dune", "Herbert", None)
 
@@ -205,7 +205,7 @@ class TestExecutorCacheHit:
         def _boom(*args, **kwargs):
             raise AssertionError("discovery chain invoked on a cache hit")
 
-        monkeypatch.setattr(ex, "create_book_to_place_discovery_workflow", _boom)
+        monkeypatch.setattr("core.flows.discovery.create_book_to_place_discovery_workflow", _boom)
         monkeypatch.setattr(ex, "Runner", _boom)
 
         config = ExecutorConfig(
@@ -301,11 +301,8 @@ def _base_env(monkeypatch) -> None:
     required = {
         "GOOGLE_API_KEY": "test-key",
         "USE_DATABASE": "false",
-        "SESSION_MAX_EVENTS": "20",
-        "MAX_CONTEXT_TOKENS": "30000",
         "MODEL_NAME": "gemini-test",
         "WORKFLOW_TIMEOUT": "600",
-        "AGENT_TIMEOUT": "120",
         "LOG_LEVEL": "INFO",
         "ENABLE_ADK_DEBUG": "false",
     }

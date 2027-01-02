@@ -375,13 +375,15 @@ class TestScreenClaim:
             job_id = getattr(ev, "job_id", job_id)
 
         built_kinds = []
-        real_factory = ex.create_book_to_place_composition_workflow
+        import core.flows.composition as composition_flow
+
+        real_factory = composition_flow.create_book_to_place_composition_workflow
 
         def spy(model, work_kind="book", **kw):
             built_kinds.append(work_kind)
             return real_factory(model, work_kind=work_kind, **kw)
 
-        monkeypatch.setattr(ex, "create_book_to_place_composition_workflow", spy)
+        monkeypatch.setattr("core.flows.composition.create_book_to_place_composition_workflow", spy)
         monkeypatch.setattr(
             ex,
             "Runner",

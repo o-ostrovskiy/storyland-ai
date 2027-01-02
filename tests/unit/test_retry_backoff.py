@@ -109,11 +109,8 @@ class TestEnvDrivenConfig:
         base_env = {
             "GOOGLE_API_KEY": "k",
             "USE_DATABASE": "false",
-            "SESSION_MAX_EVENTS": "100",
-            "MAX_CONTEXT_TOKENS": "1000",
             "MODEL_NAME": "gemini-2.5-flash-lite",
             "WORKFLOW_TIMEOUT": "300",
-            "AGENT_TIMEOUT": "60",
             "LOG_LEVEL": "INFO",
             "ENABLE_ADK_DEBUG": "false",
         }

@@ -15,7 +15,6 @@ Two halves, both offline (no Gemini):
 import json
 from pathlib import Path
 
-import core.executor as executor_module
 from agents.book_recommendation_agent import (
     clean_book_recommendations,
     replace_source_book,
@@ -127,9 +126,9 @@ async def test_recommend_books_sends_the_cleaned_books(monkeypatch):
     async def no_usage(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(executor_module, "create_book_recommendation_workflow", lambda *a, **k: object())
-    monkeypatch.setattr(executor_module, "pump_events", no_agent_events)
-    monkeypatch.setattr(executor_module, "collect_token_usage", no_usage)
+    monkeypatch.setattr("core.flows.book_recommendations.create_book_recommendation_workflow", lambda *a, **k: object())
+    monkeypatch.setattr("core.flows.book_recommendations.pump_events", no_agent_events)
+    monkeypatch.setattr("core.flows.book_recommendations.collect_token_usage", no_usage)
     executor = WorkflowExecutor(
         config=ExecutorConfig(model_name="gemini-2.0-flash", google_api_key="test-key"),
         session_service=create_session_service(use_database=False),

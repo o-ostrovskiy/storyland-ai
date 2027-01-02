@@ -17,7 +17,7 @@ message is never the raw exception text, ``error_type`` is
 ``"DiscoveryComposeError"``, and ``reason`` is the classifier's verdict.
 """
 
-import core.executor as executor_module
+from core.flows import book_recommendations, composition, discovery, expansion, local_atmosphere
 from core.executor import APP_NAME, WorkflowExecutor
 from core.session_state import SessionStateKeys
 from core.types import ExecutorConfig
@@ -35,7 +35,8 @@ def _capture_guard_spec(monkeypatch):
         return
         yield  # pragma: no cover - makes this an async generator function
 
-    monkeypatch.setattr(executor_module, "run_guarded", spy)
+    for flow in (discovery, composition, local_atmosphere, expansion, book_recommendations):
+        monkeypatch.setattr(flow, "run_guarded", spy)
     return captured
 
 

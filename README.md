@@ -289,10 +289,7 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `SOURCE_LINK_MAX_AGE_DAYS` | A stop that claims a place in the book links the web page behind it, when the search that found it is at most this many days old (ai-private#9). `0` adds no links | `30` |
 | `USE_DATABASE` | Enable SQLite persistence | `false` |
 | `DATABASE_URL` | SQLite database path | `sqlite+aiosqlite:///storyland_sessions_v2.db` |
-| `SESSION_MAX_EVENTS` | Max events in session | `20` |
-| `MAX_CONTEXT_TOKENS` | Max tokens for context window | `30000` |
 | `WORKFLOW_TIMEOUT` | Max seconds for entire workflow | `300` |
-| `AGENT_TIMEOUT` | Max seconds per agent | `60` |
 | `LOG_LEVEL` | Logging level (DEBUG/INFO/WARNING/ERROR) | `INFO` |
 | `ENABLE_ADK_DEBUG` | Enable ADK internal debug logging | `false` |
 | `LANGFUSE_SECRET_KEY` | Langfuse secret key (optional) | — |
@@ -306,6 +303,23 @@ All configuration is via environment variables in `.env`. Copy `.env.example` to
 | `ENVIRONMENT` | `production` makes the service log JSON lines (`structlog` `JSONRenderer`); any other value logs coloured console text. Also the Sentry environment tag. | `local` |
 | `INTERNAL_API_SECRET` | Shared secret with the gateway service — when set, all itinerary endpoints require an `X-Internal-Secret` header with this value. The health endpoint (`/health`) is always open. Leaving it empty (standalone/dev use) also requires `REQUIRE_GATEWAY_SECRET=false`, otherwise the service refuses to start. | — |
 | `REQUIRE_GATEWAY_SECRET` | Fail-closed switch for gateway auth: when `true`, an empty `INTERNAL_API_SECRET` is a fatal boot error instead of an open service that trusts the forgeable `X-User-ID` header. Set `false` explicitly for standalone/dev use without a gateway (`.env.example` ships this opt-out). | `true` |
+| `ALLOW_DEV_USER` | Local development only. When `true`, a request with no trusted `X-User-ID` header is treated as the shared user `dev_user`. When `false`, such a request gets 403 | `false` |
+| `CACHE_ENABLED` | Master switch for the saved answers (discover, compose, expansion, near-me outing, book recommendations). `false` runs every request live and also turns the research store off | `true` |
+| `CACHE_TTL_SECONDS` | How long a saved answer is served. A change to a flow's prompts or code still drops that flow's saved answers earlier, through the version hash in the key | `2592000` (30 days) |
+| `CACHE_MAX_ENTRIES` | Most entries one cache store keeps; the oldest are dropped first | `5000` |
+| `CACHE_BACKEND` | `disk` keeps answers in a SQLite store under `CACHE_DIR`, so they survive a restart or redeploy; `memory` keeps them in the process | `disk` |
+| `CACHE_DIR` | Directory of the disk store (a docker volume in production) | `/app/.cache/discovery` |
+| `RATE_LIMIT_REQUESTS` | Most requests one user or IP may send to the expensive endpoints in one window; `0` turns the limit off | `0` |
+| `RATE_LIMIT_WINDOW_SECONDS` | Length of the rate-limit window, in seconds | `60` |
+| `MAX_INFLIGHT_REQUESTS` | Most expensive requests that may run at the same time; `0` turns the limit off | `0` |
+| `SESSION_TTL_SECONDS` | A session older than this many seconds is removed by the retention sweep; `0` turns the sweep off | `86400` (24 hours) |
+| `SESSION_MAX_ENTRIES` | Most sessions kept in memory; the oldest are removed first | `10000` |
+| `SESSION_SWEEP_INTERVAL_SECONDS` | How often the retention sweep runs, in seconds | `300` |
+| `PLACE_FILMS_ENABLED` | Also search films and series for a place, beside its books. Off means no film search, no cost, and `stories: null` in the answer. The gateway has its own switch of the same name | `false` |
+| `REC_MIN_RESULTS` | Fewest book recommendations the formatter may return, so a thin search result is never padded with an invented book | `3` |
+| `RETRY_ATTEMPTS` | How many times a failed Gemini call is tried in all | `4` |
+| `RETRY_EXP_BASE` | Base of the exponential wait between those tries | `2.0` |
+| `RETRY_MAX_DELAY` | Longest wait between two tries, in seconds | `12.0` |
 
 Free tier includes 15 RPM and 200 requests/day — sufficient for development.
 
@@ -376,7 +390,14 @@ storyland-ai/
 │       └── screen_v5.json        # v4 + no filming words on a story-only stop, every listed place kept in a region
 │
 ├── core/                # Transport-agnostic orchestration & SDK
-│   ├── executor.py      # WorkflowExecutor (discover/compose/expand/recommend)
+│   ├── executor.py      # WorkflowExecutor: the constructor and what the flows share (model and runner builders, side-flow cache helpers, session locks)
+│   ├── flows/           # One module per flow; WorkflowExecutor inherits a class from each
+│   │   ├── discovery.py            # discover
+│   │   ├── composition.py          # compose
+│   │   ├── local_atmosphere.py     # local_atmosphere (near me)
+│   │   ├── expansion.py            # expand, expand_stored
+│   │   ├── book_recommendations.py # recommend_books
+│   │   └── shared.py               # The logger, the app name and the helpers more than one flow uses
 │   ├── run_harness.py   # Shared ADK runner scaffold (event pump, timeout/error policy)
 │   ├── place_to_book.py # PlaceToBookResolver (place→book reverse routing)
 │   ├── place_stories.py # PlaceStoryResolver: the books plus films and series, and the claim check

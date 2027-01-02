@@ -202,12 +202,11 @@ def _with_search_receipts(monkeypatch, executor, *agents):
 
 
 def _make_executor(monkeypatch, cache_enabled):
-    import core.executor as ex
     from core.executor import WorkflowExecutor
     from services.session_service import create_session_service
 
     monkeypatch.setattr(
-        ex, "create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
+        "core.flows.discovery.create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow")
     )
     return WorkflowExecutor(
         config=ExecutorConfig(
@@ -301,7 +300,7 @@ class TestExecutorWiring:
                 if False:
                     yield None
 
-        monkeypatch.setattr(ex, "create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow"))
+        monkeypatch.setattr("core.flows.discovery.create_book_to_place_discovery_workflow", lambda *a, **k: Workflow(name="stub_workflow"))
         monkeypatch.setattr(ex, "Runner", _SilentRunner)
         executor = _make_executor(monkeypatch, cache_enabled=False)
 
