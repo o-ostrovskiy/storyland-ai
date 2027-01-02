@@ -307,10 +307,10 @@ class TestLocalAtmosphereIsExempt:
             seen.append(kwargs)
             return None
 
-        monkeypatch.setattr(ex, "create_local_atmosphere_workflow", lambda *a, **k: object())
+        monkeypatch.setattr("core.flows.local_atmosphere.create_local_atmosphere_workflow", lambda *a, **k: object())
         monkeypatch.setattr(ex.WorkflowExecutor, "_build_runner", lambda self, *a, **k: object())
-        monkeypatch.setattr(ex, "pump_events", _no_events)
-        monkeypatch.setattr(ex, "extract_itinerary_from_response", spy)
+        monkeypatch.setattr("core.flows.local_atmosphere.pump_events", _no_events)
+        monkeypatch.setattr("core.flows.local_atmosphere.extract_itinerary_from_response", spy)
 
         executor = ex.WorkflowExecutor(
             config=ExecutorConfig(model_name="gemini-2.0-flash", google_api_key="test-key"),

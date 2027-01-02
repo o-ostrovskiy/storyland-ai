@@ -167,7 +167,7 @@ def _fake_expansion_runner(state_delta):
 def _make_executor(monkeypatch, real_service, *, wrap_for_race=False):
     import core.executor as ex
 
-    monkeypatch.setattr(ex, "create_expansion_workflow", lambda *a, **k: Workflow(name="stub_workflow"))
+    monkeypatch.setattr("core.flows.expansion.create_expansion_workflow", lambda *a, **k: Workflow(name="stub_workflow"))
 
     config = ExecutorConfig(model_name="gemini-2.0-flash", google_api_key="test-key")
     executor = ex.WorkflowExecutor(

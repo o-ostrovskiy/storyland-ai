@@ -390,7 +390,14 @@ storyland-ai/
 │       └── screen_v5.json        # v4 + no filming words on a story-only stop, every listed place kept in a region
 │
 ├── core/                # Transport-agnostic orchestration & SDK
-│   ├── executor.py      # WorkflowExecutor (discover/compose/expand/recommend)
+│   ├── executor.py      # WorkflowExecutor: the constructor and what the flows share (model and runner builders, side-flow cache helpers, session locks)
+│   ├── flows/           # One module per flow; WorkflowExecutor inherits a class from each
+│   │   ├── discovery.py            # discover
+│   │   ├── composition.py          # compose
+│   │   ├── local_atmosphere.py     # local_atmosphere (near me)
+│   │   ├── expansion.py            # expand, expand_stored
+│   │   ├── book_recommendations.py # recommend_books
+│   │   └── shared.py               # The logger, the app name and the helpers more than one flow uses
 │   ├── run_harness.py   # Shared ADK runner scaffold (event pump, timeout/error policy)
 │   ├── place_to_book.py # PlaceToBookResolver (place→book reverse routing)
 │   ├── place_stories.py # PlaceStoryResolver: the books plus films and series, and the claim check

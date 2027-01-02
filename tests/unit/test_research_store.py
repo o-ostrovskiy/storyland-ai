@@ -17,7 +17,6 @@ from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
 import agents.orchestrator as orchestrator
-import core.executor as ex
 from agents.prompts import load_prompts
 from agents.saved_research import ResearchRun, finding_from_responses, replay, work_id
 from common.search_grounding import extract_search_metadata, is_reused_research
@@ -111,7 +110,7 @@ class World:
             }
             return workflow
 
-        monkeypatch.setattr(ex, "create_book_to_place_discovery_workflow", build)
+        monkeypatch.setattr("core.flows.discovery.create_book_to_place_discovery_workflow", build)
         settings = {"cache_enabled": False, "research_store_enabled": True, **config}
         self.executor = WorkflowExecutor(
             config=ExecutorConfig(model_name="gemini-test", google_api_key="k", **settings),

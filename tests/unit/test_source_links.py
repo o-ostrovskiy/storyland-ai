@@ -6,7 +6,6 @@ import pytest
 from google.genai import types
 from structlog.testing import capture_logs
 
-import core.executor as ex
 from core.events import ItineraryReady
 from core.research_places import _backing, build_places
 from core.source_links import attach_source_links
@@ -220,7 +219,7 @@ async def test_a_fault_costs_the_links_and_not_the_journey(monkeypatch):
     def broken(*_args):
         raise RuntimeError("bug")
 
-    monkeypatch.setattr(ex, "attach_source_links", broken)
+    monkeypatch.setattr("core.flows.composition.attach_source_links", broken)
     assert (await _composed(_desk(monkeypatch)))["Sweny's Pharmacy"] == "Chapter 5"
 
 

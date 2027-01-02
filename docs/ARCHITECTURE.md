@@ -1382,7 +1382,7 @@ A dropped stream's last DB statement still runs to completion (milliseconds on S
 
 ### Decision
 - `scripts/latency_report.py` reads p50/p95 latency per UTC day, with the sample size, from `GET /api/public/v2/metrics` (one call per wait and window, through the SDK's bare `LangfuseAPI` REST client, so no tracer starts and nothing is written). Keys come from the repo's `.env` when not exported; an exported variable wins.
-- **First region** = the `book_to_place_discovery_invocation` root: `RegionsReady` is yielded when the discovery workflow ends (`core/executor.py`), so that root's latency is the wait. **Full journey** = the `book_to_place_composition_invocation` root. Only the `*_invocation` root counts (each trace also has an `invoke_workflow <name>` root). Environment `production` by default.
+- **First region** = the `book_to_place_discovery_invocation` root: `RegionsReady` is yielded when the discovery workflow ends (`core/flows/discovery.py`), so that root's latency is the wait. **Full journey** = the `book_to_place_composition_invocation` root. Only the `*_invocation` root counts (each trace also has an `invoke_workflow <name>` root). Environment `production` by default.
 - A discovery-cache hit runs no workflow and writes no trace, so the numbers are **fresh runs only**: the slow path, which is the one worth tracking.
 - Fewer than 20 runs in a row prints "too few", and no runs prints "no data", never 0 s. An API error, a missing data list or a malformed row (a daily row with runs but no day in the window included) exits 2 (`latency unverified`), the same contract as Ops Watch's `langfuse_health.py`.
 

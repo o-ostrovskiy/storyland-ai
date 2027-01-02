@@ -174,7 +174,7 @@ async def test_an_upstream_error_leaves_nothing_cached(monkeypatch):
 
 
 async def test_a_film_with_searched_landmarks_is_a_hit(monkeypatch):
-    monkeypatch.setattr("core.executor.keep_evidenced_screen_regions", lambda analysis, *_: (analysis, []))
+    monkeypatch.setattr("core.flows.discovery.keep_evidenced_screen_regions", lambda analysis, *_: (analysis, []))
     desk = Counter(monkeypatch)
     assert regions(await desk.ask(**FILM)).cached is False
     assert regions(await desk.ask(**FILM, cache_only=True)).cached is True
@@ -184,7 +184,7 @@ async def test_a_film_with_searched_landmarks_is_a_hit(monkeypatch):
 
 async def test_a_film_the_cache_may_not_serve_is_a_miss(monkeypatch):
     """ai-private#150: the entry exists, but its landmark search never ran."""
-    monkeypatch.setattr("core.executor.keep_evidenced_screen_regions", lambda analysis, *_: (analysis, []))
+    monkeypatch.setattr("core.flows.discovery.keep_evidenced_screen_regions", lambda analysis, *_: (analysis, []))
     desk = Counter(monkeypatch)
     await desk.ask(**FILM)
     (key,) = desk.executor._discovery_cache._store

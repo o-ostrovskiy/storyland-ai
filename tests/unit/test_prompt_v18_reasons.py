@@ -74,7 +74,7 @@ def test_too_few_tied_books_are_filled_with_real_ones_and_no_made_up_tie():
 
 
 def test_the_placeholders_for_a_missing_city_or_theme_are_not_a_tie():
-    source = Path("core/executor.py").read_text(encoding="utf-8")
+    source = Path("core/flows/book_recommendations.py").read_text(encoding="utf-8")
     assert 'or "unknown"' in source and 'else "literary fiction"' in source
     for instruction in _book_instructions():
         assert '"unknown" is not a city and "literary fiction" is not a theme' in instruction
