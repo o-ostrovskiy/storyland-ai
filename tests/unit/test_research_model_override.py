@@ -34,11 +34,8 @@ def _base_env(monkeypatch, model="gemini-test"):
     for key, value in {
         "GOOGLE_API_KEY": "test-key",
         "USE_DATABASE": "false",
-        "SESSION_MAX_EVENTS": "20",
-        "MAX_CONTEXT_TOKENS": "30000",
         "MODEL_NAME": model,
         "WORKFLOW_TIMEOUT": "600",
-        "AGENT_TIMEOUT": "120",
         "LOG_LEVEL": "INFO",
         "ENABLE_ADK_DEBUG": "false",
     }.items():
@@ -146,7 +143,7 @@ def test_the_candidate_research_models_are_priced_and_flash_lite_is_unchanged():
     from plugins.langfuse_plugin import _pricing_for
 
     assert _pricing_for("gemini-3.1-pro-preview") == (2.00, 12.00)
-    assert _pricing_for("gemini-3.8-flash") == (0.75, 3.75)
+    assert _pricing_for("gemini-3.8-flash") == (1.50, 7.50)
     assert _pricing_for("gemini-3.1-flash-lite") == (0.25, 1.50)
     assert _pricing_for("gemini-3.1-flash-lite-preview") == (0.25, 1.50)
 

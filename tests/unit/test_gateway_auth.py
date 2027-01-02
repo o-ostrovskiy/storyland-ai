@@ -289,11 +289,8 @@ async def test_require_gateway_secret_boots_normally_when_secret_present(boot):
 _REQUIRED_ENV = {
     "GOOGLE_API_KEY": "test-key",
     "USE_DATABASE": "false",
-    "SESSION_MAX_EVENTS": "20",
-    "MAX_CONTEXT_TOKENS": "30000",
     "MODEL_NAME": "test-model",
     "WORKFLOW_TIMEOUT": "300",
-    "AGENT_TIMEOUT": "60",
     "LOG_LEVEL": "INFO",
     "ENABLE_ADK_DEBUG": "false",
 }
