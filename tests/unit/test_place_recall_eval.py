@@ -369,7 +369,7 @@ def _saved_run(tmp_path):
 
 
 @pytest.mark.parametrize("model, per_call", [
-    ("gemini-3.8-flash", 0.75 + 0.375),  # $0.75 in, $3.75 out per 1M; 0.1M out with thinking
+    ("gemini-3.8-flash", 1.50 + 0.75),  # $1.50 in, $7.50 out per 1M; 0.1M out with thinking
     ("gemini-3.1-pro-preview", 2.00 + 1.20),
 ])
 def test_the_cost_line_uses_the_price_of_the_judge_that_ran(model, per_call, tmp_path, monkeypatch, capsys):

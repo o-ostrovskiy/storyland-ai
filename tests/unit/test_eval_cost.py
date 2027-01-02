@@ -180,7 +180,7 @@ def test_batch_sends_one_job_and_matches_answers_by_position(tmp_path):
     assert (judge.calls, judge.cost_usd()) == (2, 0.008)
 
 
-@pytest.mark.parametrize("model, cost", [("gemini-3.8-flash", 0.0026), ("gemini-9-none", None)])
+@pytest.mark.parametrize("model, cost", [("gemini-3.8-flash", 0.0052), ("gemini-9-none", None)])
 def test_a_batch_costs_half_the_price_of_the_model_that_ran(model, cost, tmp_path):
     """ai-private#116: the batch price was pro's for every judge."""
     judge = _judge(tmp_path, FakeBatches(lambda p: _row("x")), model=model)
